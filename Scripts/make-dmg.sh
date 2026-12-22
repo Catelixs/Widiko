@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-ditto "$ROOT/Widiko.app" "$STAGE/Widiko.app"
+ditto "$ROOT/.build/Widiko.app" "$STAGE/Widiko.app"
 xattr -cr "$STAGE/Widiko.app"
 codesign --verify --deep --strict "$STAGE/Widiko.app"
 ln -s /Applications "$STAGE/Applications"

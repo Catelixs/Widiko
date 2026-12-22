@@ -83,6 +83,6 @@ if grep -rqaF "$HOME" "$APP"; then
   echo "Stopped: the app contains the path of your home folder." >&2
   exit 1
 fi
-rm -rf "$ROOT/Widiko.app"
-ditto "$APP" "$ROOT/Widiko.app"
-echo "Built $ROOT/Widiko.app"
+rm -rf "$ROOT/.build/Widiko.app"
+ditto "$APP" "$ROOT/.build/Widiko.app"
+echo "Built $ROOT/.build/Widiko.app"

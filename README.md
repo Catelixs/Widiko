@@ -42,8 +42,8 @@ No account, no ads, no tracking. Your widgets and photos stay on your Mac. Once 
 Needs macOS 13 or newer and the Command Line Tools (`xcode-select --install`); Xcode is not required.
 
 ```sh
-Scripts/build-app.sh                              # makes Widiko.app
-Widiko.app/Contents/MacOS/Widiko --self-test      # runs the tests
+Scripts/build-app.sh                              # makes .build/Widiko.app
+.build/Widiko.app/Contents/MacOS/Widiko --self-test      # runs the tests
 ```
 
 Your widgets are kept in `~/Library/Application Support/Widiko`.
