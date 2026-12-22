@@ -61,7 +61,7 @@ final class Tour: ObservableObject {
     func start() {
         let editor = Editor.shared
         editor.chooseNothing()
-        (editor.isEditing, editor.isAdding, editor.query, editor.category) = (false, false, "", nil)
+        (editor.isEditing, editor.isPlanning, editor.isAdding, editor.query, editor.category) = (false, false, false, "", nil)
         go(to: .welcome)
     }
 
@@ -86,6 +86,11 @@ final class Tour: ObservableObject {
         AppSettings.shared.change { $0.knowsBasics = true }
     }
 
+    func beginWithPlan() {
+        finish()
+        Editor.shared.plan()
+    }
+
     func beginWithExamples() {
         Presets.addStarter()
         finish()
@@ -99,7 +104,7 @@ final class Tour: ObservableObject {
         case 53: finish()
         case 124: if step != .begin { next() }
         case 123: back()
-        case 36, 76: if step == .begin { finish(Store.shared.document.widgets.isEmpty ? .gallery : .widgets) } else { next() }
+        case 36, 76: if step == .begin { if Store.shared.document.widgets.isEmpty { beginWithPlan() } else { finish() } } else { next() }
         default: break
         }
         // Nothing below the tour may react, such as the key that removes a widget.
@@ -214,8 +219,8 @@ struct TourView: View {
 
     @ViewBuilder private var choices: some View {
         if store.document.widgets.isEmpty {
-            choice("plus.square.dashed", L("Choose my own widgets"), L("Start with an empty desktop"), isMain: true) { tour.finish(.gallery) }
-            choice("rectangle.3.group", L("Begin with an example"), L("A clock, a calendar and system meters"), isMain: false) { tour.beginWithExamples() }
+            choice("wand.and.stars", L("Let Widiko set up my desktop"), L("You say what for, your wallpaper decides the rest"), isMain: true) { tour.beginWithPlan() }
+            choice("plus.square.dashed", L("Choose my own widgets"), L("Start with an empty desktop"), isMain: false) { tour.finish(.gallery) }
         } else {
             Button { tour.finish() } label: { Text(L("Begin")).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
         }

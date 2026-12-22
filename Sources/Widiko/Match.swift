@@ -5,32 +5,55 @@ import SwiftUI
 struct WallpaperScene {
     static let wide = 64
     let high: Int
-    private(set) var light: [Double] = []
+    /// For every moment that was looked at: one for a photo, several for a video.
+    private(set) var moments: [[Double]] = []
     private var rough: [Double] = []
+    /// How much a place changes during the video.
+    private var motion: [Double] = []
     /// Hues, the strongest first. Empty for a grey wallpaper.
     private(set) var hues: [Double] = []
 
     /// `aspect`: of the screen, because the wallpaper fills it and loses its edges.
-    init?(_ image: CGImage, aspect: Double) {
-        let wide = Self.wide
-        high = max(8, Int(Double(wide) / max(0.3, aspect)))
+    init?(_ images: [CGImage], aspect: Double) {
+        high = Self.rows(aspect)
+        let pictures = images.compactMap { Self.colours($0, high) }, count = Double(pictures.count)
+        guard let first = pictures.first else { return nil }
+        // 0 black, 1 white, by what the eye sees.
+        moments = pictures.map { $0.map { 1.05 / WidgetStyle.contrastWithWhite($0) - 0.05 } }
+        rough = [Double](repeating: 0, count: first.count)
+        motion = rough
+        for light in moments {
+            for i in light.indices {
+                let right = i % Self.wide < Self.wide - 1 ? light[i + 1] : light[i], up = i + Self.wide < light.count ? light[i + Self.wide] : light[i]
+                rough[i] += max(abs(light[i] - right), abs(light[i] - up)) / count
+            }
+        }
+        for i in first.indices {
+            // By eye again: the difference between dark shades counts as well.
+            let values = moments.map { max(0, $0[i]).squareRoot() }, mean = values.reduce(0, +) / count
+            motion[i] = values.reduce(0) { $0 + abs($1 - mean) } / count
+        }
+        hues = Self.hues(pictures.flatMap { $0 })
+    }
+
+    static func rows(_ aspect: Double) -> Int { max(8, Int(Double(wide) / max(0.3, aspect))) }
+
+    /// The picture as it fills the screen, in a few large dots. Row 0 is the lowest, as on the screen.
+    static func colours(_ image: CGImage, _ high: Int) -> [NSColor]? {
         guard let context = CGContext(data: nil, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.interpolationQuality = .high
         let scale = max(Double(wide) / Double(image.width), Double(high) / Double(image.height)), size = CGSize(width: Double(image.width) * scale, height: Double(image.height) * scale)
         context.draw(image, in: CGRect(x: (Double(wide) - size.width) / 2, y: (Double(high) - size.height) / 2, width: size.width, height: size.height))
         guard let data = context.data?.bindMemory(to: UInt8.self, capacity: wide * high * 4) else { return nil }
-        // The first row in memory is the highest; here row 0 is the lowest, as on the screen.
-        let colours = (0..<wide * high).map { index -> NSColor in
+        // The first row in memory is the highest.
+        return (0..<wide * high).map { index -> NSColor in
             let i = ((high - 1 - index / wide) * wide + index % wide) * 4
             return NSColor(srgbRed: Double(data[i]) / 255, green: Double(data[i + 1]) / 255, blue: Double(data[i + 2]) / 255, alpha: 1)
         }
-        // 0 black, 1 white, by what the eye sees.
-        light = colours.map { 1.05 / WidgetStyle.contrastWithWhite($0) - 0.05 }
-        rough = light.indices.map { i in
-            let right = i % wide < wide - 1 ? light[i + 1] : light[i], up = i + wide < light.count ? light[i + wide] : light[i]
-            return max(abs(light[i] - right), abs(light[i] - up))
-        }
+    }
+
+    private static func hues(_ colours: [NSColor]) -> [Double] {
         var weights = [Double](repeating: 0, count: 12), turns = [(x: Double, y: Double)](repeating: (0, 0), count: 12)
         for colour in colours {
             let spread = colour.saturationComponent * colour.brightnessComponent
@@ -40,16 +63,26 @@ struct WallpaperScene {
             turns[group].x += cos(hue * 2 * .pi) * weight
             turns[group].y += sin(hue * 2 * .pi) * weight
         }
-        hues = weights.indices.filter { weights[$0] > Double(colours.count) * 0.002 }.sorted { weights[$0] > weights[$1] }.map {
+        return weights.indices.filter { weights[$0] > Double(colours.count) * 0.002 }.sorted { weights[$0] > weights[$1] }.map {
             let turn = atan2(turns[$0].y, turns[$0].x) / (2 * .pi)
             return turn < 0 ? turn + 1 : turn
         }
     }
 
     /// The light in a part of the screen (0...1, from the lower left corner), from dark to light.
-    func light(in area: CGRect) -> [Double] { cells(area).map { light[$0] }.sorted() }
+    func light(in area: CGRect) -> [Double] {
+        let all = cells(area)
+        return moments.flatMap { light in all.map { light[$0] } }.sorted()
+    }
 
-    private func cells(_ area: CGRect) -> [Int] {
+    /// From the darkest to the lightest it gets there at any moment, without a few odd dots.
+    func extremes(in area: CGRect) -> ClosedRange<Double> {
+        let all = cells(area), sorted = moments.map { light in all.map { light[$0] }.sorted() }
+        let low = sorted.map { $0[$0.count / 20] }.min() ?? 0, high = sorted.map { $0[$0.count - 1 - $0.count / 20] }.max() ?? 1
+        return low...max(low, high)
+    }
+
+    func cells(_ area: CGRect) -> [Int] {
         func span(_ low: Double, _ high: Double, _ count: Int) -> Range<Int> {
             let first = min(max(0, Int(low * Double(count))), count - 1)
             return first..<min(max(first + 1, Int((high * Double(count)).rounded(.up))), count)
@@ -62,11 +95,17 @@ struct WallpaperScene {
     /// Calm enough for letters without a background: how well they can be read at nearly the worst spot.
     func contrast(of hex: String, in area: CGRect) -> Double {
         let own = 1.05 / WidgetStyle.contrastWithWhite(NSColor(hex: hex))
-        let all = light(in: area).map { max(own, $0 + 0.05) / min(own, $0 + 0.05) }.sorted()
-        return all[all.count / 8]
+        let places = cells(area)
+        // In a video: at its worst moment.
+        return moments.map { light in
+            let all = places.map { max(own, light[$0] + 0.05) / min(own, light[$0] + 0.05) }.sorted()
+            return all[all.count / 8]
+        }.min() ?? 1
     }
 
-    func isCalm(in area: CGRect) -> Bool { let all = cells(area); return all.reduce(0) { $0 + rough[$1] } / Double(all.count) < 0.045 }
+    func roughness(in area: CGRect) -> Double { let all = cells(area); return all.reduce(0) { $0 + rough[$1] } / Double(all.count) }
+    func motion(in area: CGRect) -> Double { let all = cells(area); return all.reduce(0) { $0 + motion[$1] } / Double(all.count) }
+    func isCalm(in area: CGRect) -> Bool { roughness(in: area) < 0.045 && motion(in: area) < 0.07 }
 
     /// Colours for widgets made from the wallpaper; always readable. `turn`: start with another hue.
     func theme(dark: Bool, turn: Int = 0) -> Theme {

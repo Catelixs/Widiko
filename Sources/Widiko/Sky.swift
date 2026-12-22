@@ -17,7 +17,7 @@ struct WallpaperSky: Equatable {
         return SkyMask(image: mask, frame: CGRect(x: (screen.midX - size.width / 2 - frame.minX) * k, y: (frame.maxY - screen.midY - size.height / 2) * k, width: size.width * k, height: size.height * k))
     }
 
-    private static let context = CIContext()
+    static let context = CIContext()
     /// Busy pictures give many small pieces, and an outline that is wrong.
     private static let mostFigures = 6
     /// Changes when the search gets better, so older answers are not used.
@@ -71,7 +71,7 @@ struct WallpaperSky: Equatable {
         return context.createCGImage(white.applyingFilter("CISourceOutCompositing", parameters: [kCIInputBackgroundImageKey: figure]), from: area)
     }
 
-    private static func figure(_ photo: CGImage) -> CIImage? {
+    static func figure(_ photo: CGImage) -> CIImage? {
         guard #available(macOS 14, *) else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest(), handler = VNImageRequestHandler(cgImage: photo)
         guard (try? handler.perform([request])) != nil, let found = request.results?.first, !found.allInstances.isEmpty, found.allInstances.count <= mostFigures,

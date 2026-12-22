@@ -50,8 +50,11 @@ struct Velieko: Decodable {
     /// The file it shows on a screen; nil when it shows nothing there or draws the wallpaper itself.
     func source(for key: String, resources: URL) -> Wallpaper.Source? {
         guard target == "desktop" || target == "both" else { return nil }
-        let own = perDisplay == true ? screenAssignments?[key] : nil
+        var own = perDisplay == true ? screenAssignments?[key] : nil
         if own == "off" { return nil }
+        // As in Velieko: from an older version, or a wallpaper that was removed.
+        if own == "animated" { own = "template:\(templateID ?? "")" }
+        if let given = own, !given.hasPrefix("template:"), playlist?.contains(where: { $0.id == given }) != true { own = nil }
         let choice = own ?? (mode == "video" ? selectedVideoID : nil) ?? "template:\(templateID ?? "")"
         if let item = playlist?.first(where: { $0.id == choice }) {
             let url = URL(fileURLWithPath: item.path)
@@ -82,7 +85,9 @@ final class Wallpaper: ObservableObject {
     @Published private(set) var leaning: Set<String> = []
     /// Screens where the search for a landscape is done.
     @Published private(set) var searched: Set<String> = []
-    private(set) var scenes: [String: WallpaperScene] = [:]
+    @Published private(set) var scenes: [String: WallpaperScene] = [:]
+    /// Screens where the colours were looked for, also when the file could not be read.
+    private(set) var looked: Set<String> = []
     /// The window is there.
     var isOpen = false
     private struct Search: Equatable { let source: Source; var pictures: Bool, sky: Bool }
@@ -110,13 +115,22 @@ final class Wallpaper: ObservableObject {
             if source == nil, let url = NSWorkspace.shared.desktopImageURL(for: screen), !Self.asksPermission(url) { source = .picture(url) }
             // For tests and pictures for the website: never someone's own wallpaper.
             if let test = ProcessInfo.processInfo.environment["WIDIKO_WALLPAPER"] { source = .picture(URL(fileURLWithPath: test)) }
-            guard let source else { continue }
+            guard let source else {
+                // Unknown now: what was there before would be wrong.
+                if asked.removeValue(forKey: key) != nil { (pictures[key], skies[key], scenes[key]) = (nil, nil, nil) }
+                looked.remove(key)
+                searched.remove(key)
+                continue
+            }
             let old = asked[key], isSame = old?.source == source
             // Only the window shows pictures; only the window and widgets behind the landscape need to know where that is.
             let wish = Search(source: source, pictures: isOpen || isSame && old?.pictures == true, sky: isOpen || hidesWidgets || isSame && old?.sky == true)
             guard wish != old else { continue }
             asked[key] = wish
-            if !isSame { searched.remove(key) }
+            if !isSame {
+                searched.remove(key)
+                looked.remove(key)
+            }
             let aspect = screen.frame.width / max(1, screen.frame.height)
             let needsPicture = wish.pictures && !(isSame && old?.pictures == true), needsScene = !isSame, needsSky = wish.sky && !(isSame && old?.sky == true)
             queue.async { [weak self] in
@@ -124,7 +138,7 @@ final class Wallpaper: ObservableObject {
                     guard needsPicture || needsScene else { return }
                     let image = Self.image(source, 1920)
                     let picture = needsPicture ? image.map { Picture(large: NSImage(cgImage: $0, size: .zero), small: NSImage(cgImage: Self.smaller($0, 420), size: .zero)) } : nil
-                    let mood = needsPicture ? image.flatMap(WallpaperMood.init) : nil, scene = needsScene ? image.flatMap { WallpaperScene($0, aspect: aspect) } : nil
+                    let mood = needsPicture ? image.flatMap(WallpaperMood.init) : nil, scene = needsScene ? WallpaperScene(Self.moments(source, or: image), aspect: aspect) : nil
                     DispatchQueue.main.async {
                         guard let self, self.asked[key]?.source == source else { return }
                         // The window may have closed meanwhile.
@@ -134,6 +148,7 @@ final class Wallpaper: ObservableObject {
                         }
                         guard needsScene else { return }
                         let isNew = self.scenes[key] != nil
+                        self.looked.insert(key)
                         self.scenes[key] = scene
                         if isNew || !self.hasFollowed { self.hasFollowed = true; Editor.shared.followWallpaper() }
                     }
@@ -177,6 +192,28 @@ final class Wallpaper: ObservableObject {
     /// macOS asks the user before an app may read these folders. A preview is not worth that question.
     private static func asksPermission(_ url: URL) -> Bool {
         ["Desktop", "Documents", "Downloads"].contains { url.path.hasPrefix(NSHomeDirectory() + "/\($0)/") }
+    }
+
+    /// What is on a screen now, as far as it is known.
+    func source(on key: String) -> Source? { asked[key]?.source }
+
+    /// Moments spread over a whole video, small. A place that is dark now can be bright a little later.
+    static func moments(_ source: Source, or image: CGImage?, _ count: Int = 8) -> [CGImage] {
+        guard case .video(let url, let start, let end) = source else { return image.map { [$0] } ?? [] }
+        let asset = AVURLAsset(url: url), length = asset.duration.seconds
+        let last = end > start ? min(end, length.isFinite ? length : end) : length
+        guard last.isFinite, last - start > 0.5 else { return image.map { [$0] } ?? [] }
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 512, height: 512)
+        // Any picture near that moment will do, that is much less work.
+        let near = CMTime(seconds: (last - start) / Double(count) / 2, preferredTimescale: 600)
+        (generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter) = (near, near)
+        // Not the very start and end, where many videos fade.
+        let found = (0..<count).compactMap { step in
+            autoreleasepool { try? generator.copyCGImage(at: CMTime(seconds: start + (last - start) * (Double(step) + 0.5) / Double(count), preferredTimescale: 600), actualTime: nil) }
+        }
+        return found.isEmpty ? image.map { [$0] } ?? [] : found
     }
 
     static func image(_ source: Source, _ pixels: Int) -> CGImage? {

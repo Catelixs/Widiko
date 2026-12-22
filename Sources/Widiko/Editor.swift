@@ -15,7 +15,9 @@ final class Editor: ObservableObject {
     /// The list of parts to add is open.
     @Published var isAdding = false
     /// One widget fills the page, instead of the whole desktop.
-    @Published var isEditing = false { didSet { if !isEditing { elementID = nil } } }
+    @Published var isEditing = false { didSet { if isEditing { isPlanning = false } else { elementID = nil } } }
+    /// Widiko puts a whole desktop together, see `Arranger.swift`.
+    @Published var isPlanning = false
     /// What the list of widgets is limited to.
     @Published var query = ""
     /// The groups with more options that are open.
@@ -50,8 +52,16 @@ final class Editor: ObservableObject {
 
     /// Back to the desktop, to see what was added.
     func show() {
+        isPlanning = false
         isEditing = false
         tab = .widgets
+    }
+
+    /// The page where Widiko makes a complete desktop.
+    func plan() {
+        show()
+        chooseNothing()
+        isPlanning = true
     }
 
     func chooseClock() {

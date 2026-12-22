@@ -302,10 +302,10 @@ enum SelfTest {
             }
             return context.makeImage()!
         }
-        let half = WallpaperScene(paint([.black, .white]), aspect: 1.6)!
+        let half = WallpaperScene([paint([.black, .white])], aspect: 1.6)!
         check("light and dark parts of a wallpaper", half.isDark(in: CGRect(x: 0.2, y: 0.1, width: 0.3, height: 0.2)) && !half.isDark(in: CGRect(x: 0.2, y: 0.7, width: 0.3, height: 0.2)) && half.hues.isEmpty)
         check("matching colours can always be read", stride(from: 0.0, to: 1, by: 0.05).allSatisfy { hue in
-            let scene = WallpaperScene(paint([NSColor(colorSpace: .sRGB, hue: hue, saturation: 0.8, brightness: 0.7, alpha: 1), NSColor(colorSpace: .sRGB, hue: (hue + 0.4).truncatingRemainder(dividingBy: 1), saturation: 0.6, brightness: 0.9, alpha: 1)]), aspect: 1.6)!
+            let scene = WallpaperScene([paint([NSColor(colorSpace: .sRGB, hue: hue, saturation: 0.8, brightness: 0.7, alpha: 1), NSColor(colorSpace: .sRGB, hue: (hue + 0.4).truncatingRemainder(dividingBy: 1), saturation: 0.6, brightness: 0.9, alpha: 1)])], aspect: 1.6)!
             return [true, false].allSatisfy { dark in
                 let theme = scene.theme(dark: dark), paper = NSColor(hex: theme.background)
                 return Widget.contrast(NSColor(hex: theme.text), paper) > 9 && [theme.muted, theme.accent, theme.accent2].allSatisfy { Widget.contrast(NSColor(hex: $0), paper) > 4.4 }
@@ -350,6 +350,37 @@ enum SelfTest {
         check("nothing moves when no screen is away", Desktop.findGuests(crowd, before: guests, shows: true) == Guests() && Desktop.findGuests(lost, before: Guests(), shows: true) == Guests())
         let carried = crowd[0].carried(from: CGSize(width: 1440, height: 900), to: CGSize(width: 2880, height: 1800))
         check("a layout keeps its proportions on a larger screen", carried.scale == crowd[0].scale * 2 && carried.centerX == crowd[0].centerX)
+
+        // A whole desktop: black on the left, a restless and changing right side with something important in it.
+        func striped(_ phase: Int) -> CGImage {
+            let context = CGContext(data: nil, width: 640, height: 400, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.setFillColor(NSColor(srgbRed: 0.05, green: 0.07, blue: 0.16, alpha: 1).cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: 640, height: 400))
+            context.setFillColor(NSColor.white.cgColor)
+            for step in 0..<8 { context.fill(CGRect(x: 330 + step * 40 + phase * 20, y: 0, width: 20, height: 400)) }
+            return context.makeImage()!
+        }
+        let film = WallpaperScene([striped(0), striped(1)], aspect: 1.6)!, busy = CGRect(x: 0.6, y: 0.2, width: 0.3, height: 0.5), still = CGRect(x: 0.05, y: 0.2, width: 0.3, height: 0.5)
+        check("a video is judged at all its moments", film.moments.count == 2 && film.motion(in: busy) > 0.2 && film.motion(in: still) < 0.01 && film.isCalm(in: still) && !film.isCalm(in: busy) && film.contrast(of: "#FFFFFF", in: busy) < 1.2)
+        let whole = CGRect(x: 0, y: 0, width: 1600, height: 1000), free = CGRect(x: 0, y: 60, width: 1600, height: 900), its = CGRect(x: 550, y: 600, width: 500, height: 200)
+        let planner = Arranger(key: "", frame: whole, visible: free, clock: [its], taken: [], scene: film, focus: nil)
+        let plans = Goal.allCases.flatMap { goal in (0..<3).map { planner.ideas(goal, $0) } }
+        check("a desktop for every goal and amount", plans.allSatisfy { !$0.isEmpty })
+        check("on the calm side first", plans.allSatisfy { $0[0].widgets.allSatisfy { $0.centerX < 0.5 } })
+        check("in one piece, clear of each other and of Velieko's clock", plans.joined().allSatisfy { idea in
+            let areas = idea.widgets.map { CGRect(x: $0.centerX * 1600 - $0.width * $0.scale / 2, y: $0.centerY * 1000 - $0.height * $0.scale / 2, width: $0.width * $0.scale, height: $0.height * $0.scale) }
+            return areas.indices.allSatisfy { a in free.insetBy(dx: -1, dy: -1).contains(areas[a]) && !areas[a].intersects(its) && areas.indices.allSatisfy { $0 == a || !areas[a].intersects(areas[$0]) } }
+        })
+        check("glass gets thicker until it can be read", !Arranger.canRead(film.theme(dark: true), 0.3, 0...1) && Arranger.canRead(film.theme(dark: true), 0.95, 0...1))
+        let kept = Arranger(key: "", frame: whole, visible: free, clock: [], taken: [its], hasClock: true, scene: film, focus: nil).ideas(.glance, 1)
+        check("nor next to a clock that stays", !kept.isEmpty && kept.allSatisfy { !$0.widgets.contains { $0.preset == "Clock with date" } })
+        let around = Arranger(key: "", frame: whole, visible: free, clock: [], taken: [its], hasClock: true, present: ["Month calendar"], scene: film, focus: nil).ideas(.glance, 1)
+        check("what is there already does not come twice", !around.isEmpty && around.allSatisfy { !$0.widgets.contains { $0.preset == "Month calendar" } })
+        let assigned = try? JSONDecoder().decode(Velieko.self, from: Data(#"{"target":"both","mode":"video","selectedVideoID":"A","templateID":"aurora","playlist":[{"id":"A","path":"/x/a.mp4"}],"perDisplay":true,"screenAssignments":{"old":"animated","gone":"B"}}"#.utf8))
+        check("a wallpaper that was removed, and one from an older Velieko", assigned?.source(for: "gone", resources: place) == .video(URL(fileURLWithPath: "/x/a.mp4"), 0, 0) && assigned?.source(for: "old", resources: place) == .video(place.appendingPathComponent("LiveVideos/aurora.mp4"), 0, 0))
+        let blind = Goal.allCases.flatMap { Arranger(key: "", frame: whole, visible: free, clock: [], taken: [], scene: nil, focus: nil).ideas($0, 1) }.flatMap(\.widgets)
+        check("no loose letters on a wallpaper that cannot be read", !blind.isEmpty && blind.allSatisfy { $0.backdrop.shape != .none })
+        check("a second clock is never added", plans.joined().allSatisfy { !$0.widgets.contains { $0.preset == "Clock with date" } })
 
         var remembered = both
         (remembered.followsWallpaper, remembered.looks) = (true, [template1])
@@ -465,6 +496,14 @@ enum Snapshots {
             ("1a-aside", { editor.widgetID = Store.shared.document.widgets[0].id; editor.moveAside(editor.widgetID!) }),
             ("1a-screen-away", { Store.shared.changeWidget(Store.shared.document.widgets[0].id) { $0.screen = "unplugged" } }),
             ("1a-screen-stays", { editor.move(editor.widgetID!, to: NSScreen.screens[0].key) }),
+            ("1e-plan", { editor.plan() }),
+            ("1e-plan-looking", { Planner.shared.goal = .productive }),
+            ("1e-plan-productive", {}),
+            ("1e-plan-more", { Planner.shared.more() }),
+            ("1e-plan-many", { Planner.shared.goal = .glance; Planner.shared.amount = 2 }),
+            ("1e-plan-keep", { Planner.shared.amount = 0; Planner.shared.keepsOwn = true }),
+            ("1e-plan-used", { Planner.shared.keepsOwn = false; Planner.shared.amount = 1; Planner.shared.use(Planner.shared.page[0]) }),
+            ("1e-plan-back", { Store.shared.undo() }),
             ("1b-clock", { Neighbour.shared.change { $0.isOn = true }; editor.chooseClock(); editor.opened = ["velieko", "veliekodate"] }),
             ("1b-clock-changed", { Neighbour.shared.change { $0.size = 0.3; $0.fadesTo = "#FF5CA8"; $0.y = 0.62; $0.kind = "digital" } }),
             ("1b-clock-rounded", { settings.change { $0.uiLook.letters = .rounded } }),
@@ -535,7 +574,9 @@ enum Snapshots {
             ("8-blur", { editor.tab = .widgets; look(.blur) }),
             ("9-aurora", { look(.aurora) }),
             ("9a-small", { look(.standard, .light); window?.setContentSize(NSSize(width: 920, height: 640)) }),
-            ("9a-small-edit", { editor.isEditing = true }),
+            ("9a-small-plan", { editor.plan(); Planner.shared.goal = .study }),
+            ("9a-small-plan-2", {}),
+            ("9a-small-edit", { editor.isPlanning = false; editor.widgetID = Store.shared.document.widgets.last?.id; editor.isEditing = true }),
             ("9a-small-gallery", { editor.isEditing = false; editor.tab = .gallery }),
             ("9b-empty", { editor.tab = .widgets; window?.setContentSize(NSSize(width: 1120, height: 728));  look(.standard); Store.shared.change { $0.widgets = [] } })
         ]
@@ -647,7 +688,11 @@ enum MouseTest {
                 check("drag the corner of a widget", new.scale > old.scale + 0.05 && abs(a.minX - b.minX) < 2 && abs(a.maxY - b.maxY) < 2)
                 store.undo()
             }),
-            ({ click(303, 607) }, { check("click on a card selects the widget", editor.widgetID == store.document.widgets[1].id) }),
+            ({ click(419, 607) }, { check("click on a card selects the widget", editor.widgetID == store.document.widgets[1].id) }),
+            ({ click(187, 607) }, { check("the wand opens the page for a whole desktop", editor.isPlanning) }),
+            ({ click(105, 126) }, { check("click on a goal", Planner.shared.goal == .productive) }),
+            ({ }, { check("ideas for this wallpaper", Planner.shared.page.count == 4) }),
+            ({ click(390, 290) }, { check("click on an idea uses it", !editor.isPlanning && store.document.widgets != before.widgets && store.document.widgets.count > 2); store.undo(); check("and undo brings everything back", store.document.widgets == before.widgets) }),
             ({ click(72, 607) }, { check("the plus goes to the ready-made widgets", editor.tab == .gallery) }),
             ({ click(247, 182) }, { check("click on a ready-made widget adds it and shows the desktop", store.document.widgets.count == before.widgets.count + 1 && editor.tab == .widgets && editor.widgetID == store.document.widgets.last?.id); store.undo(); editor.widgetID = store.document.widgets[2].id }),
             ({ click(955, 125) }, { check("Edit widget opens the editor", editor.isEditing); before = store.document }),
@@ -711,7 +756,7 @@ enum MouseTest {
             }
             steps = [
                 ({ store.change { $0.widgets = [] }; neighbour.change { $0 = VeliekoClock(); $0.isOn = true } }, { old = neighbour.clock }),
-                ({ click(187, 607) }, { check("click on the card of the clock", editor.isClock) }),
+                ({ click(303, 607) }, { check("click on the card of the clock", editor.isClock) }),
                 ({ editor.chooseNothing(); let (x, y) = spot(false); drag(x, y, 90, 60) }, {
                     check("drag Velieko's clock", editor.isClock && neighbour.clock.x > old.x + 0.05 && neighbour.clock.y < old.y - 0.05)
                 }),

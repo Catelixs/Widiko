@@ -32,7 +32,7 @@ struct MainView: View {
             Group {
                 switch editor.tab {
                 case .widgets:
-                    if editor.isEditing, let widget = editor.widget { EditPage(widget: widget, store: store, editor: editor) } else { DesktopPage(store: store, editor: editor) }
+                    if editor.isEditing, let widget = editor.widget { EditPage(widget: widget, store: store, editor: editor) } else if editor.isPlanning { PlanPage(store: store, editor: editor) } else { DesktopPage(store: store, editor: editor) }
                 case .gallery: GalleryPage(store: store, editor: editor)
                 case .look: LookPage(settings: settings)
                 case .settings: SettingsPage(settings: settings, store: store)
@@ -86,7 +86,7 @@ struct MainView: View {
                     Button { editor.addEmpty() } label: { Label(L("Make your own widget"), systemImage: "plus") }
                 } else if editor.isEditing {
                     Button(L("Done")) { editor.isEditing = false }.buttonStyle(.borderedProminent)
-                } else {
+                } else if !editor.isPlanning {
                     Button(L("Arrange on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
                 }
             }
@@ -130,30 +130,41 @@ private struct DesktopPage: View {
         }
     }
 
-    /// An empty desktop: one thing to do.
+    /// An empty desktop: how to begin.
     private var first: some View {
-        Button { editor.tab = .gallery } label: {
-            Label(L("Put your first widget on the desktop"), systemImage: "plus").font(.system(size: 14, weight: .semibold))
-                .foregroundColor(style.onAccent).padding(.horizontal, 18).frame(height: 40).background(Capsule().fill(style.accentColor)).contentShape(Capsule())
+        VStack(spacing: 10) {
+            Button { editor.plan() } label: {
+                Label(L("Let Widiko set up my desktop"), systemImage: "wand.and.stars").font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(style.onAccent).padding(.horizontal, 18).frame(height: 40).background(Capsule().fill(style.accentColor)).contentShape(Capsule())
+            }
+            Button { editor.tab = .gallery } label: {
+                Label(L("Choose widgets myself"), systemImage: "plus").font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.white).padding(.horizontal, 16).frame(height: 34).background(Capsule().fill(Color.black.opacity(0.55))).contentShape(Capsule())
+            }
         }
         .buttonStyle(.plain).shadow(color: .black.opacity(0.3), radius: 8, y: 2)
+    }
+
+    private func begin(_ icon: String, _ name: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                style.shape(0.75).fill(style.accentColor.opacity(0.16))
+                    .overlay(style.shape(0.75).strokeBorder(style.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+                    .overlay(Image(systemName: icon).font(.system(size: 20, weight: .medium)).foregroundColor(style.accentColor))
+                    .aspectRatio(1.6, contentMode: .fit)
+                if style.showsNames { Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).frame(width: 104).help(help).accessibilityLabel(help)
     }
 
     /// All your widgets in a row, also the hidden ones.
     private var strip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 12) {
-                Button { editor.tab = .gallery } label: {
-                    VStack(spacing: 6) {
-                        style.shape(0.75).fill(style.accentColor.opacity(0.16))
-                            .overlay(style.shape(0.75).strokeBorder(style.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
-                            .overlay(Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundColor(style.accentColor))
-                            .aspectRatio(1.6, contentMode: .fit)
-                        if style.showsNames { Text(L("Add")).font(.system(size: 12, weight: .semibold)) }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).frame(width: 104).help(L("Add widgets")).accessibilityLabel(L("Add widgets"))
+                begin("plus", L("Add"), L("Add widgets")) { editor.tab = .gallery }
+                begin("wand.and.stars", L("Set up for me"), L("Widiko makes a complete desktop that suits your wallpaper")) { editor.plan() }
                 VeliekoCard(screen: editor.screen, theme: store.document.theme)
                 ForEach(store.document.widgets) { widget in
                     Card(title: widget.name, isSelected: widget.id == editor.widgetID, onRemove: { editor.remove(widget.id) }, choose: { editor.choose(widget) }) {

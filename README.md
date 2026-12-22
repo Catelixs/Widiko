@@ -10,6 +10,7 @@ macOS 13 or newer · Apple Silicon and Intel · free
 
 <img src="docs/venster.png" width="640" alt="The Widiko window">
 
+- **Let Widiko set it up**: say what you use your Mac for, and it puts together complete desktops on the calmest places of your wallpaper, also when that is a video
 - A preview of your own desktop, where you put the widgets in place
 - More than one screen? Each has its own widgets; copy a layout with one click, and unplugging a screen loses nothing
 - 54 ready-made widgets: clocks, calendar and agenda, weather, countdowns, system meters, text and photos
@@ -42,7 +43,7 @@ You only do this once; updates from inside the app don't show the warning again.
 
 Widiko is part of a family of small, free apps for your Mac. They share one style and work together.
 
-**Coming soon: Nuviko.** It will install and update all of them with one click, and after Nuviko itself you don't see the macOS warning again.
+**Try [Nuviko](https://github.com/catelixs/Nuviko)** (beta): it installs and updates all of them with one click, and after Nuviko itself you don't see the macOS warning again.
 
 | App | What it does |
 |---|---|

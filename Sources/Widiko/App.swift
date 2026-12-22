@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         makeMainMenu()
         showStatusItem(settings.values.showsMenuIcon)
         // Someone new begins with an empty desktop and the tour. The tests need something to work with.
-        let isTest = ["--snapshot", "--mouse-test", "--settings-test", "--screens-test"].contains(where: CommandLine.arguments.contains)
+        let isTest = ["--snapshot", "--mouse-test", "--settings-test", "--screens-test", "--plan-test"].contains(where: CommandLine.arguments.contains)
         if store.isFirstStart {
             if isTest { Presets.addStarter() } else { store.saveNow() }
             store.forgetHistory()
@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         #if DEBUG
         if CommandLine.arguments.contains("--update-now") { Updater.check { if case let .newer(release) = $0 { Updates.shared.install(release) } else { print("no update") } } }
+        if let index = CommandLine.arguments.firstIndex(of: "--plan-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PlanTest.run(Array(CommandLine.arguments[(index + 1)...])) } }
         if CommandLine.arguments.contains("--screens-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { ScreensTest.run() } }
         if CommandLine.arguments.contains("--settings-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SettingsTest.run() } }
         #endif
