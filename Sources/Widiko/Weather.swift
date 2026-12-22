@@ -1,0 +1,264 @@
+import Foundation
+import SwiftUI
+
+struct Place: Codable, Equatable, Hashable {
+    var name: String
+    var latitude: Double, longitude: Double
+    /// Region and country, only to tell places with the same name apart.
+    var detail: String?
+}
+
+struct Forecast: Codable, Equatable {
+    struct Day: Codable, Equatable {
+        var date: Date
+        var code: Int
+        var high: Double, low: Double
+        var rain: Int?
+        var sunrise: Date?, sunset: Date?
+    }
+
+    var place: Place
+    var fetched: Date
+    var temperature: Double, feels: Double, wind: Double
+    var humidity: Int
+    var code: Int
+    var isDay: Bool
+    var isMetric: Bool
+    /// Seconds from GMT, for sunrise and sunset in the time of the place itself.
+    var offset: Int
+    var days: [Day]
+
+    /// Shown in the list of ready-made widgets, so choosing one needs no internet.
+    static var sample: Forecast {
+        let start = Calendar.current.startOfDay(for: Date())
+        let days = [(2, 18, 11, 10), (0, 21, 12, 0), (61, 16, 10, 80), (3, 17, 9, 20), (80, 15, 8, 60), (1, 19, 10, 5), (0, 22, 13, 0), (3, 18, 11, 25)].enumerated().map { index, day in
+            let date = start.addingTimeInterval(Double(index) * 86400)
+            return Day(date: date, code: day.0, high: Double(day.1), low: Double(day.2), rain: day.3, sunrise: date.addingTimeInterval(6.6 * 3600), sunset: date.addingTimeInterval(20.2 * 3600))
+        }
+        return Forecast(place: Place(name: "Amsterdam", latitude: 52.37, longitude: 4.89), fetched: Date(), temperature: 17, feels: 16, wind: 14, humidity: 62,
+                        code: 2, isDay: true, isMetric: true, offset: TimeZone.current.secondsFromGMT(), days: days)
+    }
+
+    static func symbol(_ code: Int, day: Bool = true) -> String {
+        switch code {
+        case 0: return day ? "sun.max.fill" : "moon.stars.fill"
+        case 1, 2: return day ? "cloud.sun.fill" : "cloud.moon.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51...57: return "cloud.drizzle.fill"
+        case 61...67: return "cloud.rain.fill"
+        case 71...77, 85, 86: return "cloud.snow.fill"
+        case 80...82: return "cloud.heavyrain.fill"
+        case 95...99: return "cloud.bolt.rain.fill"
+        default: return "cloud.fill"
+        }
+    }
+
+    static func words(_ code: Int) -> String {
+        switch code {
+        case 0: return L("Clear")
+        case 1: return L("Mostly clear")
+        case 2: return L("Partly cloudy")
+        case 3: return L("Cloudy")
+        case 45, 48: return L("Fog")
+        case 51...57: return L("Drizzle")
+        case 61...67: return L("Rain")
+        case 71...77: return L("Snow")
+        case 80...82: return L("Showers")
+        case 85, 86: return L("Snow showers")
+        case 95...99: return L("Thunderstorm")
+        default: return "–"
+        }
+    }
+
+    static func degrees(_ value: Double) -> String { "\(Int(value.rounded()))°" }
+
+    func text(_ part: WeatherPart, now: Date = Date()) -> String {
+        // After midnight the first day is yesterday.
+        let today = days.last { $0.date <= now } ?? days.first
+        func clock(_ date: Date?) -> String {
+            guard let date else { return "–" }
+            return Formats.formatter("jmm", template: true, zone: TimeZone(secondsFromGMT: offset) ?? .current).string(from: date)
+        }
+        switch part {
+        case .temperature: return Self.degrees(temperature)
+        case .feels: return Self.degrees(feels)
+        case .condition: return Self.words(code)
+        case .highLow: return today.map { "↑\(Self.degrees($0.high)) ↓\(Self.degrees($0.low))" } ?? "–"
+        case .rain: return today?.rain.map { "\($0)%" } ?? "–"
+        case .wind: return "\(Int(wind.rounded())) \(isMetric ? L("km/h") : "mph")"
+        case .humidity: return "\(humidity)%"
+        case .place: return place.name
+        case .sunrise: return clock(today?.sunrise)
+        case .sunset: return clock(today?.sunset)
+        case .symbol, .forecast: return ""
+        }
+    }
+}
+
+/// The weather from Open-Meteo (CC BY 4.0). No account and no key; only a rounded
+/// place is sent. Free for apps without subscriptions or advertising, see docs/BRONNEN.md.
+final class Weather: ObservableObject {
+    static let shared = Weather()
+    static let site = URL(string: "https://open-meteo.com/")!
+    /// The source asks for a link where its data is shown, so a click on a weather widget opens it.
+    static let link = Click(.website, "https://open-meteo.com")
+
+    @Published private(set) var forecast: Forecast?
+    @Published private(set) var problem: String?
+    private var timer: Timer?
+    private var isLoading = false
+    private let file = AppInfo.support.appendingPathComponent("weather.json")
+
+    private init() {
+        forecast = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Forecast.self, from: $0) }
+    }
+
+    /// Old weather is worse than none.
+    var current: Forecast? {
+        guard let forecast, Date().timeIntervalSince(forecast.fetched) < 6 * 3600 else { return nil }
+        return forecast
+    }
+
+    func setActive(_ active: Bool) {
+        if !active {
+            timer?.invalidate()
+            timer = nil
+        } else if timer == nil {
+            let timer = Timer(timeInterval: 300, repeats: true) { [weak self] _ in self?.refresh() }
+            timer.tolerance = 60
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+            refresh()
+        }
+    }
+
+    private static var isMetric: Bool { Locale.current.measurementSystem != .us }
+
+    /// Asks for new weather when what we have is older than half an hour or for another place.
+    func refresh() {
+        guard timer != nil, !isLoading else { return }
+        let place = AppSettings.shared.values.place
+        if let forecast, forecast.place == place, forecast.isMetric == Self.isMetric, Date().timeIntervalSince(forecast.fetched) < 1800 { return }
+        isLoading = true
+        Task { @MainActor in
+            var again = false
+            defer {
+                isLoading = false
+                if again { refresh() }
+            }
+            do {
+                let place: Place = if let place { place } else { try await guess() }
+                let new = try await Self.load(place, metric: Self.isMetric)
+                problem = nil
+                forecast = new
+                try? JSONEncoder().encode(new).write(to: file, options: .atomic)
+                // Another place was chosen meanwhile.
+                if let wanted = AppSettings.shared.values.place, wanted != place { again = true }
+            } catch {
+                problem = L("The weather is not available right now.")
+            }
+        }
+    }
+
+    /// The city of the time zone, so it works without asking where you are.
+    @MainActor private func guess() async throws -> Place {
+        let city = (TimeZone.current.identifier.split(separator: "/").last.map(String.init) ?? "London").replacingOccurrences(of: "_", with: " ")
+        guard let place = try await Self.search(city).first else { throw URLError(.cannotFindHost) }
+        if AppSettings.shared.values.place == nil { AppSettings.shared.values.place = place }
+        return AppSettings.shared.values.place ?? place
+    }
+
+    private static func get<T: Decodable>(_ host: String, _ path: String, _ query: [String: String]) async throws -> T {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = host
+        parts.path = path
+        parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        var request = URLRequest(url: parts.url!)
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func search(_ name: String) async throws -> [Place] {
+        struct Answer: Decodable {
+            struct Result: Decodable { let name: String, latitude: Double, longitude: Double, country: String?, admin1: String? }
+            let results: [Result]?
+        }
+        let language = L("language code")
+        let answer: Answer = try await get("geocoding-api.open-meteo.com", "/v1/search", ["name": name, "count": "6", "language": language])
+        return (answer.results ?? []).map {
+            // About a kilometre is precise enough for the weather.
+            Place(name: $0.name, latitude: ($0.latitude * 100).rounded() / 100, longitude: ($0.longitude * 100).rounded() / 100,
+                  detail: [$0.admin1, $0.country].compactMap { $0 }.joined(separator: ", "))
+        }
+    }
+
+    struct Answer: Decodable {
+        struct Current: Decodable {
+            let temperature_2m, apparent_temperature, wind_speed_10m, relative_humidity_2m: Double
+            let weather_code, is_day: Int
+        }
+        struct Daily: Decodable {
+            let time: [Double]
+            let weather_code: [Int?]
+            let temperature_2m_max, temperature_2m_min, precipitation_probability_max, sunrise, sunset: [Double?]
+        }
+        let utc_offset_seconds: Int
+        let current: Current
+        let daily: Daily
+
+        func forecast(_ place: Place, metric: Bool) -> Forecast {
+            let days = daily.time.indices.compactMap { i -> Forecast.Day? in
+                func at<T>(_ list: [T?]) -> T? { list.indices.contains(i) ? list[i] : nil }
+                guard let code = at(daily.weather_code), let high = at(daily.temperature_2m_max), let low = at(daily.temperature_2m_min) else { return nil }
+                // 0 means the sun does not rise or set that day.
+                func time(_ list: [Double?]) -> Date? { at(list).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil } }
+                return Forecast.Day(date: Date(timeIntervalSince1970: daily.time[i]), code: code, high: high, low: low,
+                                    rain: at(daily.precipitation_probability_max).map { Int($0) }, sunrise: time(daily.sunrise), sunset: time(daily.sunset))
+            }
+            return Forecast(place: place, fetched: Date(), temperature: current.temperature_2m, feels: current.apparent_temperature, wind: current.wind_speed_10m,
+                            humidity: Int(current.relative_humidity_2m), code: current.weather_code, isDay: current.is_day == 1, isMetric: metric, offset: utc_offset_seconds, days: days)
+        }
+    }
+
+    private static func load(_ place: Place, metric: Bool) async throws -> Forecast {
+        var query = [
+            "latitude": "\(place.latitude)", "longitude": "\(place.longitude)", "timezone": "auto", "timeformat": "unixtime", "forecast_days": "8",
+            "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m",
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
+        ]
+        if !metric { query["temperature_unit"] = "fahrenheit"; query["wind_speed_unit"] = "mph" }
+        let answer: Answer = try await get("api.open-meteo.com", "/v1/forecast", query)
+        return answer.forecast(place, metric: metric)
+    }
+}
+
+/// The phase of the moon, worked out here from the average length of a month (at most some hours off).
+struct Moon {
+    /// 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter.
+    let phase: Double
+
+    init(_ date: Date) {
+        let newMoon = Date(timeIntervalSince1970: 947_182_440) // 6 January 2000, 18:14 GMT
+        let months = date.timeIntervalSince(newMoon) / (29.530588853 * 86400)
+        phase = months - floor(months)
+    }
+
+    var light: Double { (1 - cos(phase * 2 * .pi)) / 2 }
+
+    var name: String {
+        switch Int((phase * 8).rounded()) % 8 {
+        case 0: return L("New moon")
+        case 1: return L("Waxing crescent")
+        case 2: return L("First quarter")
+        case 3: return L("Waxing moon")
+        case 4: return L("Full moon")
+        case 5: return L("Waning moon")
+        case 6: return L("Last quarter")
+        default: return L("Waning crescent")
+        }
+    }
+}

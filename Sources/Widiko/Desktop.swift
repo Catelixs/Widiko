@@ -1,0 +1,385 @@
+import AppKit
+import Combine
+import SwiftUI
+
+extension NSScreen {
+    /// Stays the same when screens are unplugged or change places. Velieko uses the same key.
+    var key: String {
+        guard let number = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else { return "" }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+
+    static func with(key: String) -> NSScreen? { screens.first { $0.key == key } ?? screens.first }
+}
+
+/// Shows every widget in a small window of its own, just above the wallpaper
+/// (and above Velieko) and below the desktop icons.
+final class Desktop: ObservableObject {
+    static let shared = Desktop()
+
+    /// While arranging, widgets float above everything and can be dragged.
+    @Published private(set) var isArranging = false
+    var onEdit: ((UUID) -> Void)?
+    var onArrangingEnded: (() -> Void)?
+
+    private var panels: [UUID: WidgetPanel] = [:]
+    private var bar: NSPanel?
+    private var subscriptions = Set<AnyCancellable>()
+    private var screenSleeps = false
+    /// The preview in the window shows the widgets as well.
+    var isWindowOpen = false { didSet { if isWindowOpen != oldValue { updateStats(Store.shared.document) } } }
+
+    /// Room around the widget for its shadow and the selection.
+    static let margin = 24.0
+
+    func start() {
+        // The new value: `$document` reports before the store itself changes.
+        Store.shared.$document.sink { [weak self] in self?.show($0) }.store(in: &subscriptions)
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in self?.show(Store.shared.document) }.store(in: &subscriptions)
+        let wallpaper = Wallpaper.shared
+        wallpaper.$skies.map { _ in }.merge(with: wallpaper.$leaning.map { _ in }).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.show(Store.shared.document) }.store(in: &subscriptions)
+        // Completely behind other windows: nobody sees the meters.
+        NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification).sink { [weak self] note in
+            if note.object is WidgetPanel { self?.updateStats(Store.shared.document) }
+        }.store(in: &subscriptions)
+        let workspace = NSWorkspace.shared.notificationCenter
+        for (name, sleeps) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+            workspace.publisher(for: name).sink { [weak self] _ in
+                self?.screenSleeps = sleeps
+                self?.updateStats(Store.shared.document)
+            }.store(in: &subscriptions)
+        }
+        for name in [NSNotification.Name.NSSystemTimeZoneDidChange, NSLocale.currentLocaleDidChangeNotification, .NSSystemClockDidChange, .NSCalendarDayChanged] {
+            NotificationCenter.default.publisher(for: name).receive(on: DispatchQueue.main).sink { [weak self] _ in
+                Formats.reset()
+                self?.redraw()
+            }.store(in: &subscriptions)
+        }
+    }
+
+    private func show(_ document: Document) {
+        let shown = document.showsWidgets || isArranging ? document.widgets.filter(\.visible) : []
+        for (id, panel) in panels where !shown.contains(where: { $0.id == id }) {
+            panel.orderOut(nil)
+            panels[id] = nil
+        }
+        for widget in shown {
+            let panel = panels[widget.id] ?? WidgetPanel(desktop: self)
+            panels[widget.id] = panel
+            panel.show(widget, document.theme, arranging: isArranging)
+        }
+        updateStats(document)
+    }
+
+    func redraw() { panels.values.forEach { $0.redraw() } }
+
+    private func updateStats(_ document: Document) {
+        let parts = screenSleeps || !document.showsWidgets ? [] : document.widgets.filter(\.visible).flatMap(\.elements)
+        // The window shows them all, also what is hidden or behind it.
+        let seen = screenSleeps ? [] : document.widgets.filter { isWindowOpen || document.showsWidgets && $0.visible && panels[$0.id]?.isCovered == false }.flatMap(\.elements)
+        SystemStats.shared.setActive(Set(seen.filter { $0.kind == .stat && !$0.stat.isClock && $0.stat != .uptime }.map(\.stat)))
+        Weather.shared.setActive(parts.contains { $0.kind == .weather })
+        Agenda.shared.setActive(Set(parts.filter { $0.kind == .agenda }.map { $0.reminders ? .reminder : .event }))
+    }
+
+    func setArranging(_ on: Bool) {
+        guard on != isArranging else { return }
+        isArranging = on
+        show(Store.shared.document)
+        if on { showBar() } else {
+            bar?.orderOut(nil)
+            bar = nil
+            onArrangingEnded?()
+        }
+    }
+
+    private func showBar() {
+        guard let screen = NSScreen.main else { return }
+        let view = NSHostingView(rootView: ArrangeBar { [weak self] in self?.setArranging(false) })
+        let size = view.fittingSize
+        let area = screen.visibleFrame
+        let panel = NSPanel(contentRect: NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 16, width: size.width, height: size.height),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.contentView = view
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces]
+        panel.orderFrontRegardless()
+        bar = panel
+    }
+
+    // MARK: Places
+
+    /// The rectangle of the widget itself on the desktop, without its margin.
+    static func frame(of widget: Widget) -> CGRect {
+        let area = NSScreen.with(key: widget.screen)?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let width = widget.width * widget.scale, height = widget.height * widget.scale
+        return CGRect(x: (area.minX + area.width * widget.centerX - width / 2).rounded(),
+                      y: (area.minY + area.height * widget.centerY - height / 2).rounded(), width: width, height: height)
+    }
+
+    /// Remembers where the widget was put down.
+    static func place(_ widget: inout Widget, at frame: CGRect) {
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.with(key: widget.screen) else { return }
+        widget.screen = screen.key
+        // Never completely out of reach.
+        widget.centerX = min(max((center.x - screen.frame.minX) / screen.frame.width, 0.01), 0.99)
+        widget.centerY = min(max((center.y - screen.frame.minY) / screen.frame.height, 0.01), 0.99)
+    }
+
+    /// The new place and size when the bottom right corner is dragged; the top left corner stays.
+    static func resized(_ widget: Widget, _ start: CGRect, _ scale: Double, dx: Double, dy: Double) -> (CGRect, Double) {
+        let wish = scale * max((start.width + dx) / start.width, (start.height + dy) / start.height)
+        let new = min(max(wish, widget.scaleRange.lowerBound), widget.scaleRange.upperBound)
+        let width = widget.width * new, height = widget.height * new
+        return (CGRect(x: start.minX, y: start.maxY - height, width: width, height: height), new)
+    }
+
+    /// Moves a dragged widget a little, so it lines up with the screen or another widget,
+    /// and tells with which lines.
+    func snap(_ frame: CGRect, moving id: UUID, reach: Double = 8) -> (frame: CGRect, x: Double?, y: Double?) {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }) else { return (frame, nil, nil) }
+        let area = screen.visibleFrame.insetBy(dx: 20, dy: 20), gap = 16.0
+        let others = Store.shared.document.widgets.filter { $0.id != id && $0.visible }.map(Self.frame).filter { $0.intersects(screen.frame) }
+
+        func nearest(_ mine: [Double], _ lines: [(Int, Double)]) -> (shift: Double, line: Double)? {
+            lines.map { ($0.1 - mine[$0.0], $0.1) }.filter { abs($0.0) <= reach }.min { abs($0.0) < abs($1.0) }
+        }
+        // 0: left or bottom, 1: middle, 2: right or top.
+        var x: [(Int, Double)] = [(0, area.minX), (1, screen.frame.midX), (2, area.maxX)]
+        var y: [(Int, Double)] = [(0, area.minY), (1, screen.frame.midY), (2, area.maxY)]
+        for other in others {
+            x += [(0, other.minX), (1, other.midX), (2, other.maxX), (0, other.maxX + gap), (2, other.minX - gap)]
+            y += [(0, other.minY), (1, other.midY), (2, other.maxY), (0, other.maxY + gap), (2, other.minY - gap)]
+        }
+        let byX = nearest([frame.minX, frame.midX, frame.maxX], x), byY = nearest([frame.minY, frame.midY, frame.maxY], y)
+        return (frame.offsetBy(dx: byX?.shift ?? 0, dy: byY?.shift ?? 0), byX?.line, byY?.line)
+    }
+
+    func panel(_ id: UUID) -> WidgetPanel? { panels[id] }
+
+    var diagnostics: [[String: Any]] {
+        panels.values.map { ["name": $0.widget?.name ?? "", "frame": NSStringFromRect($0.frame), "level": $0.level.rawValue, "visible": $0.isVisible] }
+    }
+}
+
+private struct ArrangeBar: View {
+    let done: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text(L("Drag to move, drag the corner to resize, double-click to edit")).font(.callout).foregroundColor(.white)
+            Button(L("Done"), action: done).buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Capsule().fill(Color.black.opacity(0.8)))
+        .fixedSize()
+    }
+}
+
+/// Reacts to the first click, also while another app is in front.
+private final class ClickHostingView: NSHostingView<WidgetView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+final class WidgetPanel: NSPanel {
+    private(set) var widget: Widget?
+    /// Nothing of it can be seen, because other windows are in front of it.
+    var isCovered: Bool { !occlusionState.contains(.visible) }
+    private var theme = Theme()
+    private var sky: SkyMask?
+    private let hosting: NSHostingView<WidgetView>
+    private let grip: GripView
+
+    init(desktop: Desktop) {
+        hosting = ClickHostingView(rootView: WidgetView(widget: Widget(name: ""), theme: Theme(), k: 1))
+        grip = GripView(desktop: desktop)
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        // Only a note takes the keyboard, and Widiko does not come to the front for it.
+        becomesKeyOnlyIfNeeded = true
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        hosting.sizingOptions = []
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        content.addSubview(hosting)
+        content.addSubview(grip)
+        grip.autoresizingMask = [.width, .height]
+        grip.frame = content.bounds
+        contentView = content
+        grip.panel = self
+    }
+
+    override var canBecomeKey: Bool { widget?.elements.contains { $0.kind == .note } == true && !ignoresMouseEvents }
+
+    override func sendEvent(_ event: NSEvent) {
+        // Escape: done writing.
+        if event.type == .keyDown, event.keyCode == 53 {
+            makeFirstResponder(nil)
+            return resignKey()
+        }
+        super.sendEvent(event)
+    }
+
+    /// The menus belong to the widgets themselves; here these keys are for the text of the note.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let text = firstResponder as? NSTextView, event.modifierFlags.contains(.command), let key = event.charactersIgnoringModifiers?.lowercased() else { return super.performKeyEquivalent(with: event) }
+        switch key {
+        case "x": text.cut(nil)
+        case "c": text.copy(nil)
+        case "v": text.pasteAsPlainText(nil)
+        case "a": text.selectAll(nil)
+        case "z": if event.modifierFlags.contains(.shift) { text.undoManager?.redo() } else { text.undoManager?.undo() }
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
+    // Widgets may hang partly over the edge of the screen.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    func show(_ new: Widget, _ theme: Theme, arranging: Bool) {
+        // While it is being moved it is on top of everything.
+        let sky = arranging ? nil : Wallpaper.shared.sky(for: new)
+        if new != widget || theme != self.theme || sky != self.sky {
+            widget = new
+            self.sky = sky
+            self.theme = theme
+            redraw()
+        }
+        let place = Desktop.frame(of: new)
+        if !grip.isBusy { put(place) }
+        // The desktop icons lie in one large window that takes every click below it, so a widget
+        // that can be clicked has to be above them.
+        level = arranging ? .floating : NSWindow.Level(Int(CGWindowLevelForKey(new.isInteractive ? .desktopIconWindow : .desktopWindow)) + 1)
+        ignoresMouseEvents = !arranging && !new.isInteractive
+        grip.isHidden = !arranging
+        if !isVisible { orderFrontRegardless() }
+    }
+
+    func redraw() {
+        guard let widget else { return }
+        hosting.rootView = WidgetView(widget: widget, theme: theme, k: widget.scale, sky: sky)
+    }
+
+    /// Shows the size while dragging the corner, before it is saved.
+    func preview(scale: Double, _ place: CGRect) {
+        guard let widget else { return }
+        hosting.rootView = WidgetView(widget: widget, theme: theme, k: scale)
+        put(place)
+    }
+
+    func put(_ place: CGRect) {
+        let frame = place.insetBy(dx: -Desktop.margin, dy: -Desktop.margin)
+        if frame != self.frame { setFrame(frame, display: true) }
+        let inner = CGRect(x: Desktop.margin, y: Desktop.margin, width: place.width, height: place.height)
+        if hosting.frame != inner { hosting.frame = inner }
+        grip.needsDisplay = true
+    }
+}
+
+/// Lies over a widget while arranging: shows its edge and handles the mouse.
+private final class GripView: NSView {
+    private unowned let desktop: Desktop
+    weak var panel: WidgetPanel?
+    private var start: (mouse: NSPoint, frame: CGRect, scale: Double, resizes: Bool)?
+    private var last: (frame: CGRect, scale: Double)?
+    var isBusy: Bool { start != nil }
+
+    init(desktop: Desktop) {
+        self.desktop = desktop
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    private var edge: CGRect { bounds.insetBy(dx: Desktop.margin - 3, dy: Desktop.margin - 3) }
+    private var corner: CGRect { CGRect(x: edge.maxX - 8, y: edge.minY - 8, width: 16, height: 16) }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Nearly invisible, but it makes the whole widget react to the mouse.
+        NSColor.black.withAlphaComponent(0.02).setFill()
+        edge.fill()
+        let line = NSBezierPath(roundedRect: edge, xRadius: 6, yRadius: 6)
+        line.lineWidth = 1.5
+        NSColor.controlAccentColor.setStroke()
+        line.stroke()
+        let dot = NSBezierPath(ovalIn: corner.insetBy(dx: 2, dy: 2))
+        NSColor.white.setFill()
+        dot.fill()
+        dot.stroke()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(edge, cursor: .openHand)
+        addCursorRect(corner, cursor: .crosshair)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let widget = panel?.widget else { return }
+        if event.clickCount == 2 {
+            start = nil
+            desktop.onEdit?(widget.id)
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        start = (NSEvent.mouseLocation, Desktop.frame(of: widget), widget.scale, corner.insetBy(dx: -6, dy: -6).contains(point))
+        last = nil
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start, let panel, let widget = panel.widget else { return }
+        let dx = NSEvent.mouseLocation.x - start.mouse.x, dy = NSEvent.mouseLocation.y - start.mouse.y
+        if start.resizes {
+            let (frame, scale) = Desktop.resized(widget, start.frame, start.scale, dx: dx, dy: -dy)
+            panel.preview(scale: scale, frame)
+            last = (frame, scale)
+        } else {
+            let moved = start.frame.offsetBy(dx: dx, dy: dy)
+            // Hold Command to place it freely.
+            let frame = event.modifierFlags.contains(.command) ? moved : desktop.snap(moved, moving: widget.id).frame
+            panel.put(frame)
+            last = (frame, start.scale)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        start = nil
+        guard let last, let id = panel?.widget?.id else { return }
+        self.last = nil
+        Store.shared.changeWidget(id) {
+            $0.scale = last.scale
+            Desktop.place(&$0, at: last.frame)
+        }
+        // At the edge of the screen its place may not have changed, while the window did move.
+        if let panel, let widget = Store.shared.widget(id) { panel.put(Desktop.frame(of: widget)) }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = NSMenu()
+        for (title, action) in [(L("Edit…"), #selector(edit)), (L("Duplicate"), #selector(duplicate)), (L("Remove"), #selector(remove))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func edit() { if let id = panel?.widget?.id { desktop.onEdit?(id) } }
+    @objc private func duplicate() { if let id = panel?.widget?.id { Editor.shared.duplicate(id) } }
+    @objc private func remove() { if let id = panel?.widget?.id { Editor.shared.remove(id) } }
+}

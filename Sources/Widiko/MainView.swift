@@ -1,0 +1,797 @@
+import ServiceManagement
+import SwiftUI
+
+enum Tab: String, CaseIterable {
+    case widgets, gallery, look, settings
+
+    var title: String {
+        switch self {
+        case .widgets: return L("Desktop")
+        case .gallery: return L("Add widgets")
+        case .look: return L("App style")
+        case .settings: return L("Settings")
+        }
+    }
+}
+
+/// The window: a name, the tabs, the page and a row with the actions that always apply.
+struct MainView: View {
+    @ObservedObject private var store = Store.shared
+    @ObservedObject private var editor = Editor.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var wallpaper = Wallpaper.shared
+    @ObservedObject private var neighbour = Neighbour.shared
+    @ObservedObject private var updates = Updates.shared
+    @ObservedObject private var tour = Tour.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let style = Style(settings.values, dark: colorScheme == .dark, mood: wallpaper.mood)
+        VStack(spacing: 0) {
+            header(style).frame(height: 52)
+            Group {
+                switch editor.tab {
+                case .widgets:
+                    if editor.isEditing, let widget = editor.widget { EditPage(widget: widget, store: store, editor: editor) } else { DesktopPage(store: store, editor: editor) }
+                case .gallery: GalleryPage(store: store, editor: editor)
+                case .look: LookPage(settings: settings)
+                case .settings: SettingsPage(settings: settings, store: store)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).tourSpot(.page)
+            footer.padding(.horizontal, 20).frame(height: 56)
+        }
+        .accessibilityHidden(tour.step != nil)
+        .overlayPreferenceValue(TourSpots.self) { TourView(spots: $0) }
+        .frame(minWidth: 920, minHeight: 640)
+        .background(ThemeBackground(style: style))
+        .environment(\.style, style)
+        .tint(style.accentColor)
+        .fontDesign(settings.values.uiLook.letters.design)
+        .ignoresSafeArea()
+        // Every text is made again in the new language.
+        .id(settings.values.language)
+    }
+
+    private func header(_ style: Style) -> some View {
+        ZStack {
+            HStack(spacing: 7) {
+                Text(AppInfo.name).font(.system(size: 13, weight: .semibold))
+                Text("Beta").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(style.accentColor.opacity(0.28)))
+                Spacer()
+            }
+            .padding(.leading, 86).allowsHitTesting(false)
+            Picker(L("Page"), selection: $editor.tab) { ForEach(Tab.allCases, id: \.self) { Text($0.title).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.large).fixedSize()
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            if let message = store.message {
+                Text(message).foregroundColor(.orange)
+                Button(L("OK")) { store.message = nil }.controlSize(.small)
+            } else {
+                Text(L("Everything is saved automatically")).font(.system(size: 12)).foregroundColor(.secondary)
+                if let release = updates.available { Button(L("Version %@ is available", release.version)) { editor.tab = .settings }.buttonStyle(.link).font(.system(size: 12)) }
+            }
+            Spacer()
+            if [.widgets, .gallery].contains(editor.tab) {
+                Button { editor.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .disabled(!editor.canUndo).help(L("Undo")).accessibilityLabel(L("Undo"))
+                Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .disabled(!editor.canRedo).help(L("Redo")).accessibilityLabel(L("Redo"))
+                if editor.tab == .gallery {
+                    Button { editor.addEmpty() } label: { Label(L("Make your own widget"), systemImage: "plus") }
+                } else if editor.isEditing {
+                    Button(L("Done")) { editor.isEditing = false }.buttonStyle(.borderedProminent)
+                } else {
+                    Button(L("Arrange on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
+                }
+            }
+        }
+        .controlSize(.large)
+    }
+}
+
+// MARK: - Widgets: the desktop
+
+private struct DesktopPage: View {
+    @ObservedObject var store: Store
+    @ObservedObject var editor: Editor
+    @ObservedObject private var wallpaper = Wallpaper.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @Environment(\.style) private var style
+
+    var body: some View {
+        GeometryReader { space in
+            let screen = editor.screen, size = screen?.frame.size ?? CGSize(width: 16, height: 10)
+            let height = max(100, min((space.size.width - 40 - 16 - 290) * size.height / size.width, space.size.height - 6 - 14 - 92))
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 16) {
+                    DesktopPreview(screen: screen, store: store, editor: editor)
+                        .frame(width: height * size.width / size.height, height: height)
+                        .clipShape(style.shape())
+                        .overlay(style.shape().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                        .overlay(alignment: .bottom) { screens.padding(10) }
+                        .overlay { if store.document.widgets.isEmpty { first } }
+                        .tourSpot(.preview)
+                    ScrollView { side.padding(16) }
+                        .frame(maxWidth: .infinity).frame(height: height)
+                        .background(style.shape().fill(Color(nsColor: style.box)))
+                        .overlay(style.shape().strokeBorder(Color(nsColor: style.border), lineWidth: 1))
+                        .tourSpot(.side)
+                }
+                strip
+            }
+            .padding(.horizontal, 20).padding(.top, 6)
+        }
+    }
+
+    /// An empty desktop: one thing to do.
+    private var first: some View {
+        Button { editor.tab = .gallery } label: {
+            Label(L("Put your first widget on the desktop"), systemImage: "plus").font(.system(size: 14, weight: .semibold))
+                .foregroundColor(style.onAccent).padding(.horizontal, 18).frame(height: 40).background(Capsule().fill(style.accentColor)).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).shadow(color: .black.opacity(0.3), radius: 8, y: 2)
+    }
+
+    /// All your widgets in a row, also the hidden ones.
+    private var strip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 12) {
+                Button { editor.tab = .gallery } label: {
+                    VStack(spacing: 6) {
+                        style.shape(0.75).fill(style.accentColor.opacity(0.16))
+                            .overlay(style.shape(0.75).strokeBorder(style.accentColor, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+                            .overlay(Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundColor(style.accentColor))
+                            .aspectRatio(1.6, contentMode: .fit)
+                        if style.showsNames { Text(L("Add")).font(.system(size: 12, weight: .semibold)) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).frame(width: 104).help(L("Add widgets")).accessibilityLabel(L("Add widgets"))
+                VeliekoCard(screen: editor.screen, theme: store.document.theme)
+                ForEach(store.document.widgets) { widget in
+                    Card(title: widget.name, isSelected: widget.id == editor.widgetID, onRemove: { editor.remove(widget.id) }, choose: { editor.choose(widget) }) {
+                        Thumbnail(widget: widget, theme: store.document.theme, stage: .picture).opacity(widget.visible ? 1 : 0.4)
+                    }
+                    .frame(width: 104)
+                    .contextMenu { WidgetMenu(widget: widget, store: store, editor: editor) }
+                }
+            }
+        }
+        .frame(height: 92, alignment: .top)
+    }
+
+    @ViewBuilder private var screens: some View {
+        if NSScreen.screens.count > 1 {
+            Picker(L("Screen"), selection: Binding(get: { editor.screen?.key ?? "" }, set: { editor.screenKey = $0 })) {
+                ForEach(NSScreen.screens, id: \.key) { Text($0.localizedName).tag($0.key) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+        }
+    }
+
+    /// Only what belongs to the chosen widget, or the colours of all of them.
+    @ViewBuilder private var side: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if editor.isClock { VeliekoClockPanel() } else if let widget = editor.widget {
+                HStack {
+                    Text(widget.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    Spacer()
+                    Toggle(L("Show on desktop"), isOn: Binding(get: { widget.visible }, set: { on in store.changeWidget(widget.id) { $0.visible = on } }))
+                        .toggleStyle(.switch).labelsHidden().help(L("Show on desktop"))
+                }
+                VeliekoNotice(widget: widget)
+                if let photo = widget.elements.first(where: { $0.kind == .image }) {
+                    PhotoList(element: photo, widget: widget, editor: editor)
+                    AlbumSettings(element: photo, widget: widget, standard: widget.original(of: photo, in: widget.reference))
+                }
+                Button { editor.isEditing = true } label: { Label(L("Edit widget"), systemImage: "slider.horizontal.3").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                Amount(title: L("Size on desktop"), value: Binding(get: { widget.scale }, set: { new in store.changeWidget(widget.id, group: "scale\(widget.id)") { $0.scale = new } }),
+                       range: widget.scaleRange, percent: true)
+                if wallpaper.canHide(on: widget.screen) {
+                    SwitchRow(L("Behind the landscape"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
+                        .help(L("The mountains, trees or person on your wallpaper cover a part of the widget."))
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Heading(L("Style"))
+                    MagicButtons(title: L("Style"), match: { editor.match(widget.id) }, surprise: { editor.surprise(widget.id) })
+                    StylePicker(widget: widget, store: store, columns: 4)
+                }
+                TemplatePicker(widget: widget, store: store)
+                Button { editor.chooseNothing() } label: { Label(L("Colours of all widgets"), systemImage: "paintpalette") }.buttonStyle(.link)
+            } else {
+                if !store.document.widgets.isEmpty { Text(L("Click a widget to change it")).foregroundColor(.secondary) }
+                WidgetColours(store: store)
+                if !store.document.widgets.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        MagicButtons(title: L("All widgets"), match: { editor.matchAll() }, surprise: { editor.surpriseAll() })
+                        SwitchRow(L("Follow my wallpaper"), Binding(get: { store.document.followsWallpaper }, set: { on in
+                            store.change { $0.followsWallpaper = on }
+                            editor.followWallpaper()
+                        }))
+                        Text(L("Another wallpaper? Then your widgets change colour along with it.")).font(.system(size: 12)).foregroundColor(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A widget on your wallpaper, as a picture in a list.
+private struct Thumbnail: View {
+    let widget: Widget
+    let theme: Theme
+    let stage: Stage
+    @ObservedObject private var editor = Editor.shared
+
+    var body: some View {
+        GeometryReader { space in
+            WidgetView(widget: widget, theme: theme, k: min(space.size.width * 0.78 / widget.width, space.size.height * 0.76 / widget.height), stage: stage)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(WallpaperPicture(screen: editor.screen?.key ?? "", theme: theme, small: true).overlay(Color.black.opacity(0.12)))
+    }
+}
+
+// MARK: - Add widgets
+
+private struct GalleryPage: View {
+    @ObservedObject var store: Store
+    @ObservedObject var editor: Editor
+    @Environment(\.style) private var style
+    @FocusState private var isSearching: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            filter
+            // Making one from scratch has its own button below.
+            let presets = Search.presets(editor.query, editor.category).filter { !$0.widget.elements.isEmpty }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    if presets.isEmpty {
+                        VStack(spacing: 10) {
+                            Text(L("No widgets found for “%@”", editor.query)).font(.system(size: 14, weight: .semibold))
+                            HStack {
+                                Button(L("Show all widgets")) { (editor.query, editor.category) = ("", nil) }
+                                Button(L("Make your own widget")) { editor.addEmpty() }
+                            }
+                        }
+                        .frame(maxWidth: .infinity).padding(.top, 60)
+                    } else if editor.category == nil && editor.query.isEmpty {
+                        ForEach(Category.allCases, id: \.self) { category in
+                            Heading(category.title)
+                            grid(presets.filter { $0.category == category }).padding(.bottom, 6)
+                        }
+                    } else { grid(presets) }
+                }
+                .padding(.bottom, 8)
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 6)
+    }
+
+    private var filter: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                TextField(L("Search widgets"), text: $editor.query).textFieldStyle(.plain).focused($isSearching).onExitCommand { editor.query = "" }
+                if !editor.query.isEmpty {
+                    Button { editor.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                        .buttonStyle(.plain).help(L("Clear search")).accessibilityLabel(L("Clear search"))
+                }
+            }
+            .padding(.horizontal, 9).frame(width: 190, height: 30)
+            .background(Capsule().fill(Color(nsColor: style.box)))
+            .overlay(Capsule().strokeBorder(isSearching ? style.accentColor : Color(nsColor: style.border), lineWidth: isSearching ? 2 : 1))
+            .background(Button("") { isSearching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    chip(nil, L("All"), "square.grid.2x2")
+                    ForEach(Category.allCases, id: \.self) { chip($0, $0.title, $0.icon) }
+                }
+            }
+        }
+        .frame(height: 30)
+    }
+
+    private func chip(_ category: Category?, _ title: String, _ icon: String) -> some View {
+        let on = editor.category == category
+        return Button { editor.category = category } label: {
+            HStack(spacing: 5) { Image(systemName: icon).font(.system(size: 11)); Text(title).font(.system(size: 12, weight: on ? .semibold : .regular)) }
+                .padding(.horizontal, 11).frame(height: 30).fixedSize()
+                .foregroundColor(on ? style.onAccent : .primary)
+                .background(Capsule().fill(on ? style.accentColor : Color(nsColor: style.box)))
+                .overlay(Capsule().strokeBorder(Color(nsColor: style.border), lineWidth: on ? 0 : 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func grid(_ presets: [Preset]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: style.pictures), spacing: 14)], alignment: .leading, spacing: 14) {
+            ForEach(presets) { preset in
+                Card(title: preset.widget.name, isSelected: false, choose: { editor.addFromGallery(preset.widget) }) { Thumbnail(widget: preset.widget, theme: store.document.theme, stage: .sample) }
+            }
+        }
+    }
+}
+
+private struct WidgetMenu: View {
+    let widget: Widget
+    let store: Store
+    let editor: Editor
+
+    var body: some View {
+        Button(L("Edit…")) { editor.widgetID = widget.id; editor.isEditing = true }
+        Button(widget.visible ? L("Hide") : L("Show")) { store.changeWidget(widget.id) { $0.visible.toggle() } }
+        Button(L("Duplicate")) { editor.duplicate(widget.id) }
+        Divider()
+        Button(L("Remove")) { editor.remove(widget.id) }
+    }
+}
+
+/// The theme of the widgets themselves.
+private struct WidgetColours: View {
+    @ObservedObject var store: Store
+    @Environment(\.style) private var style
+    @Local private var showsOwn = false
+
+    var body: some View {
+        let current = store.document.theme
+        VStack(alignment: .leading, spacing: 10) {
+            Heading(L("Colours of your widgets"))
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 10) {
+                ForEach(Theme.all, id: \.id) { theme in
+                    Button { store.change { $0.theme = theme; $0.followsWallpaper = false } } label: {
+                        VStack(spacing: 3) {
+                            HStack(spacing: 4) { ForEach([Role.text, .accent, .accent2], id: \.self) { Circle().fill(Color(hex: theme[$0])).frame(width: 11, height: 11) } }
+                                .frame(maxWidth: .infinity).frame(height: 32)
+                                .background(style.shape(0.6).fill(Color(hex: theme.background)))
+                                .overlay(style.shape(0.6).strokeBorder(theme.id == current.id ? style.accentColor : Color.primary.opacity(0.12), lineWidth: theme.id == current.id ? 2.5 : 1))
+                            Text(theme.title).font(.system(size: 11, weight: theme.id == current.id ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(theme.title)
+                }
+            }
+            Button(L("Own colours…")) { showsOwn = true }
+                .popover(isPresented: $showsOwn, arrowEdge: .bottom) { own.padding(16).frame(width: 250) }
+        }
+    }
+
+    private var own: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Role.allCases, id: \.self) { role in
+                Row(role.title) {
+                    ColorPicker(role.title, selection: Binding(
+                        get: { Color(hex: store.document.theme[role]) },
+                        set: { colour in store.change(group: "theme\(role)") { $0.theme[role] = NSColor(colour).hex; $0.theme.id = Theme.customID; $0.followsWallpaper = false } }
+                    ))
+                }
+            }
+        }
+    }
+}
+
+/// The desktop as it is now: your wallpaper with the widgets, which can be dragged and resized here.
+private struct DesktopPreview: View {
+    let screen: NSScreen?
+    @ObservedObject var store: Store
+    @ObservedObject var editor: Editor
+    @ObservedObject private var wallpaper = Wallpaper.shared
+    @Environment(\.style) private var style
+    @Local private var drag: (frame: CGRect, scale: Double, name: String)?
+    @Local private var guides: (x: Double?, y: Double?) = (nil, nil)
+
+    var body: some View {
+        GeometryReader { space in
+            let area = screen?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900), k = space.size.width / area.width
+            ZStack(alignment: .topLeading) {
+                WallpaperPicture(screen: screen?.key ?? "", theme: store.document.theme).contentShape(Rectangle()).onTapGesture { editor.chooseNothing() }
+                if let screen {
+                    VeliekoClockView(screen: screen, k: k)
+                    VeliekoClockHandle(screen: screen, k: k, guides: $guides)
+                }
+                ForEach(store.document.widgets.filter { $0.visible && NSScreen.with(key: $0.screen)?.key == screen?.key }) { widget in
+                    let frame = Desktop.frame(of: widget)
+                    WidgetView(widget: widget, theme: store.document.theme, k: widget.scale * k, stage: .canvas, sky: wallpaper.sky(for: widget, k)).allowsHitTesting(false)
+                        .overlay { handle(widget, k, area) }
+                        .offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
+                }
+                // Always there, only not always visible: adding or removing a view would end a drag.
+                let chosen = editor.widget.flatMap { $0.visible && NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
+                let frame = chosen.map(Desktop.frame) ?? .zero, shows = chosen != nil && drag == nil
+                Tools(frame: CGRect(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k, width: frame.width * k, height: frame.height * k), space: space.size, buttons: [
+                        .init(icon: "slider.horizontal.3", title: L("Edit widget")) { editor.isEditing = true },
+                        .init(icon: "plus.square.on.square", title: L("Duplicate")) { if let id = chosen?.id { editor.duplicate(id) } },
+                        .init(icon: "trash", title: L("Remove")) { if let id = chosen?.id { editor.remove(id) } }
+                    ])
+                    .opacity(shows ? 1 : 0).allowsHitTesting(shows)
+                if let x = guides.x { Rectangle().fill(style.accentColor).frame(width: 1).offset(x: (x - area.minX) * k) }
+                if let y = guides.y { Rectangle().fill(style.accentColor).frame(height: 1).offset(y: (area.maxY - y) * k) }
+            }
+            .coordinateSpace(name: "desktop")
+            .dropDestination(for: URL.self) { urls, place in
+                let pictures = Images.files(in: urls)
+                guard !pictures.isEmpty else { return false }
+                editor.drop(pictures, at: CGPoint(x: area.minX + place.x / k, y: area.maxY - place.y / k))
+                return true
+            }
+        }
+    }
+
+    private func handle(_ widget: Widget, _ k: Double, _ area: CGRect) -> some View {
+        let selected = widget.id == editor.widgetID
+        return Rectangle().fill(Color.white.opacity(0.001))
+            .overlay { if selected { RoundedRectangle(cornerRadius: 4).stroke(style.accentColor, lineWidth: 1.5).padding(-3) } }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("desktop"))
+                .onChanged { move(widget, $0.translation, k, area) }.onEnded { _ in end() })
+            .onTapGesture { editor.widgetID = widget.id }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { editor.widgetID = widget.id; editor.isEditing = true })
+            .contextMenu { WidgetMenu(widget: widget, store: store, editor: editor) }
+            .overlay(alignment: .bottomTrailing) {
+                if selected {
+                    Circle().fill(Color.white).overlay(Circle().stroke(style.accentColor, lineWidth: 1.5)).frame(width: 10, height: 10)
+                        .padding(5).contentShape(Rectangle()).offset(x: 13, y: 13)
+                        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("desktop"))
+                            .onChanged { resize(widget, $0.translation, k) }.onEnded { _ in end() })
+                }
+            }
+            .accessibilityLabel(widget.name)
+    }
+
+    private func begin(_ widget: Widget) -> (frame: CGRect, scale: Double, name: String) {
+        if let drag { return drag }
+        let new = (Desktop.frame(of: widget), widget.scale, "desktop\(UUID())")
+        drag = new
+        editor.widgetID = widget.id
+        return new
+    }
+
+    private func move(_ widget: Widget, _ by: CGSize, _ k: Double, _ area: CGRect) {
+        let start = begin(widget)
+        let snapped = Desktop.shared.snap(start.frame.offsetBy(dx: by.width / k, dy: -by.height / k), moving: widget.id, reach: 5 / k)
+        guides = (snapped.x, snapped.y)
+        var frame = snapped.frame
+        // The middle stays on this screen, so the widget cannot disappear from the preview.
+        frame.origin.x = min(max(frame.midX, area.minX + 1), area.maxX - 1) - frame.width / 2
+        frame.origin.y = min(max(frame.midY, area.minY + 1), area.maxY - 1) - frame.height / 2
+        store.changeWidget(widget.id, group: start.name, within: .infinity) { Desktop.place(&$0, at: frame) }
+    }
+
+    private func resize(_ widget: Widget, _ by: CGSize, _ k: Double) {
+        let start = begin(widget)
+        let (frame, scale) = Desktop.resized(widget, start.frame, start.scale, dx: by.width / k, dy: by.height / k)
+        store.changeWidget(widget.id, group: start.name, within: .infinity) { $0.scale = scale; Desktop.place(&$0, at: frame) }
+    }
+
+    private func end() {
+        drag = nil
+        guides = (nil, nil)
+    }
+}
+
+// MARK: - Widgets: one widget
+
+private struct EditPage: View {
+    let widget: Widget
+    @ObservedObject var store: Store
+    @ObservedObject var editor: Editor
+    @Environment(\.style) private var style
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Button { editor.isEditing = false } label: { Label(L("Back"), systemImage: "chevron.left") }
+                    Text(widget.name).font(.system(size: 16, weight: .semibold)).lineLimit(1).padding(.leading, 6)
+                }
+                CanvasView(widget: widget, theme: store.document.theme, editor: editor).id(widget.id)
+                    .clipShape(style.shape())
+                    .overlay(style.shape().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                parts
+            }
+            ScrollView { Inspector(store: store, editor: editor).padding(.bottom, 8) }.frame(width: 290)
+        }
+        .padding(.horizontal, 20).padding(.top, 6)
+    }
+
+    /// What the widget consists of: click one to change it.
+    private var parts: some View {
+        HStack(spacing: 10) {
+            Button { editor.isAdding = true } label: { Label(L("Add a part"), systemImage: "plus") }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .popover(isPresented: $editor.isAdding, arrowEdge: .top) { AddPart(editor: editor) }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    chip(L("Whole widget"), "square.dashed", editor.elementID == nil) { editor.elementID = nil }
+                    ForEach(widget.elements) { element in
+                        chip(element.label, element.kind.icon, element.id == editor.elementID) { editor.elementID = element.id }
+                            .contextMenu {
+                                Button(L("Duplicate")) { editor.elementID = element.id; editor.duplicateElement() }
+                                Button(L("Remove")) { editor.elementID = element.id; editor.removeElement() }
+                            }
+                    }
+                }
+            }
+        }
+        .frame(height: 30)
+    }
+
+    private func chip(_ title: String, _ icon: String, _ on: Bool, _ choose: @escaping () -> Void) -> some View {
+        Button(action: choose) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11))
+                Text(title).font(.system(size: 12, weight: on ? .semibold : .regular)).lineLimit(1).frame(maxWidth: 130).fixedSize()
+            }
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(style.shape(0.6).fill(Color(nsColor: style.box)))
+            .overlay(style.shape(0.6).strokeBorder(on ? style.accentColor : Color(nsColor: style.border), lineWidth: on ? 2 : 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(title).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// Everything a widget can be made of, in groups.
+struct AddPart: View {
+    @ObservedObject var editor: Editor
+
+    private static let groups: [(String, [ElementKind])] = [
+        ("Time and date", [.time, .date, .analogClock, .calendar, .countdown, .agenda]),
+        ("Weather and Mac", [.weather, .moon, .stat]),
+        ("Text and pictures", [.text, .phrase, .image, .symbol, .shape, .gradient]),
+        ("To click on", [.button, .note, .timer, .habit, .wheel, .palette])
+    ]
+    static var all: [ElementKind] { groups.flatMap(\.1) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Self.groups, id: \.0) { title, kinds in
+                Text(L(title)).font(.system(size: 12, weight: .semibold)).foregroundColor(.secondary).padding(.top, 4)
+                // Not a lazy grid: the popover has to know the height at once.
+                HStack(spacing: 6) { ForEach(kinds, id: \.self) { AddTile(kind: $0, editor: editor) } }
+            }
+        }
+        .padding(16).fixedSize()
+    }
+}
+
+private struct AddTile: View {
+    let kind: ElementKind
+    let editor: Editor
+    @Local private var isHovered = false
+
+    var body: some View {
+        Button {
+            editor.isAdding = false
+            // The list closes first: choosing an image opens a window of its own.
+            DispatchQueue.main.async { editor.addElement(kind) }
+        } label: {
+            VStack(spacing: 5) {
+                Image(systemName: kind.icon).font(.system(size: 18)).frame(height: 22)
+                Text(kind.shortTitle).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 3).frame(width: 76, height: 54)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(isHovered ? 0.16 : 0.06)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { isHovered = $0 }.help(kind.title).accessibilityLabel(kind.title)
+    }
+}
+
+// MARK: - Look
+
+private struct LookPage: View {
+    @ObservedObject var settings: AppSettings
+    @Environment(\.style) private var style
+    private let velieko = Velieko.read()
+
+    private func bind<T>(_ path: WritableKeyPath<UILook, T>) -> Binding<T> {
+        Binding(get: { settings.values.uiLook[keyPath: path] }, set: { new in settings.change { $0.uiLook[keyPath: path] = new } })
+    }
+
+    var body: some View {
+        ScrollView {
+            HStack(alignment: .top, spacing: 24) {
+                VStack(spacing: 14) { themes }.frame(maxWidth: .infinity)
+                VStack(spacing: 14) { own }.frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 6).frame(maxWidth: 1100).frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder private var themes: some View {
+        Heading(title: L("Start with a theme")) {
+            Picker(L("Light or dark"), selection: Binding(get: { settings.values.uiAppearance }, set: { new in settings.change { $0.uiAppearance = new } })) {
+                ForEach(UIAppearance.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+        }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+            ForEach(UITheme.allCases, id: \.self) { theme in
+                Button { settings.change { $0.uiTheme = theme; $0.uiLook.followTheme() } } label: {
+                    VStack(spacing: 5) {
+                        ThemeCard(theme: theme, dark: style.dark).frame(height: 84)
+                            .clipShape(style.shape(0.75))
+                            .overlay(style.shape(0.75).strokeBorder(theme == settings.values.uiTheme ? style.accentColor : Color.primary.opacity(0.15), lineWidth: theme == settings.values.uiTheme ? 3 : 1))
+                        Text(theme.title).font(.system(size: 12, weight: theme == settings.values.uiTheme ? .semibold : .regular)).lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel(theme.title)
+            }
+        }
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L("Surprise me")).font(.system(size: 14, weight: .semibold))
+                Text(L("A new look with one click")).font(.system(size: 12))
+            }
+            Spacer()
+            if settings.beforeSurprise != nil { pill(L("Back")) { settings.undoSurprise() } }
+            pill(L("Try")) { settings.surprise() }
+        }
+        .foregroundColor(.white).padding(.horizontal, 16).frame(height: 60)
+        .background(style.shape().fill(LinearGradient(colors: ["#7A4DFF", "#D0336B", "#C2521D"].map { Color(hex: $0) }, startPoint: .leading, endPoint: .trailing)))
+        if let velieko, let theme = velieko.uiTheme {
+            Panel {
+                Row(L("Same look as Velieko")) {
+                    Button(L("Take over")) {
+                        settings.change { $0.uiTheme = theme; $0.uiLook = velieko.uiLook ?? UILook(); $0.uiAppearance = velieko.uiAppearance ?? .system }
+                    }
+                }
+            }
+        }
+    }
+
+    private func pill(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 13, weight: .semibold)).padding(.horizontal, 14).frame(height: 30)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.24))).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var own: some View {
+        let look = settings.values.uiLook
+        Heading(title: L("Make it your own")) { Button(L("Reset")) { settings.change { $0.uiLook = UILook() } }.controlSize(.small) }
+        Panel {
+            Text(L("Colour of buttons"))
+            HStack(spacing: 4) {
+                let themed = Color(nsColor: Style(settings.values.uiTheme, dark: style.dark).accent)
+                Swatch(colours: [themed, themed], isSelected: look.accent == UILook.theme, title: L("Colour of the theme")) { bind(\.accent).wrappedValue = UILook.theme }
+                Spacer(minLength: 0)
+                Swatch(colours: [.orange, .pink, .purple, .teal], isSelected: look.accent == UILook.wallpaper, title: L("Colour of the wallpaper"), symbol: "photo.fill") { bind(\.accent).wrappedValue = UILook.wallpaper }
+                Spacer(minLength: 0)
+                colours(bind(\.accent))
+            }
+            Row(L("Background")) {
+                Picker(L("Background"), selection: bind(\.background)) { ForEach(UILook.Background.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).fixedSize()
+            }
+            if look.background == .colour { HStack(spacing: 4) { colours(bind(\.colour)) } }
+        }
+        Panel {
+            Amount(title: L("Corners"), value: bind(\.corners), range: UILook.cornerRange)
+            Amount(title: L("Panels"), value: bind(\.panels), range: 0...1, percent: true)
+            Amount(title: L("Pictures"), value: bind(\.pictures), range: UILook.pictureRange)
+        }
+        Panel {
+            MenuRow(L("Letters"), bind(\.letters), UILook.Letters.allCases.map { ($0, $0.title) })
+            MenuRow(L("Effect"), bind(\.effect), UILook.Effect.allCases.map { ($0, $0.title) })
+            SwitchRow(L("Names below the pictures"), bind(\.showsNames))
+        }
+    }
+
+    @ViewBuilder private func colours(_ value: Binding<String>) -> some View {
+        ForEach(UILook.colours, id: \.self) { hex in
+            Swatch(colours: [Color(hex: hex), Color(hex: hex)], isSelected: value.wrappedValue == hex, title: hex) { value.wrappedValue = hex }
+            Spacer(minLength: 0)
+        }
+        ColorPicker(L("Own colour"), selection: Binding(
+            get: { value.wrappedValue.hasPrefix("#") ? Color(hex: value.wrappedValue) : style.accentColor },
+            set: { value.wrappedValue = String(NSColor($0).hex.prefix(7)) }
+        ), supportsOpacity: false).labelsHidden().help(L("Own colour"))
+    }
+}
+
+/// A theme as a small window.
+private struct ThemeCard: View {
+    let theme: UITheme
+    let dark: Bool
+
+    var body: some View {
+        let style = Style(theme, dark: dark), ink = dark ? Color.white : Color.black
+        style.gradient(style.isTranslucent ? style.swatch : nil).overlay(
+            Canvas { context, size in
+                if style.effect == .stars || style.effect == .snow {
+                    for index in 0..<16 {
+                        let x = Double((index * 61) % 100) / 100, y = Double((index * 37 + 11) % 100) / 100, d = (style.effect == .snow ? 2 : 1) + Double(index % 3) * 0.5
+                        context.fill(Path(ellipseIn: CGRect(x: x * size.width, y: y * size.height, width: d, height: d)), with: .color(.white.opacity(0.85)))
+                    }
+                }
+                func block(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ colour: Color) {
+                    context.fill(Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: 3), with: .color(colour))
+                }
+                let inside = size.width - 18, wide = floor(inside * 0.66), top = size.height - 39
+                block(9, 10, wide, top, ink.opacity(0.20))
+                block(9 + wide + 5, 10, inside - wide - 5, top, ink.opacity(0.11))
+                let small = (inside - 15) / 4
+                for index in 0..<4 { block(9 + Double(index) * (small + 5), size.height - 24, small, 15, index == 0 ? style.accentColor : ink.opacity(0.15)) }
+            }
+        )
+    }
+}
+
+// MARK: - Settings
+
+private struct SettingsPage: View {
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var store: Store
+    @Local private var opensAtLogin = SMAppService.mainApp.status == .enabled
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                SettingsGroup(L("General")) {
+                    MenuRow(L("Language"), Binding(get: { settings.values.language }, set: { new in settings.change { $0.language = new } }),
+                            [("system", L("Like my Mac")), ("en", "English"), ("nl", "Nederlands")])
+                    SwitchRow(L("Open at login"), Binding(get: { opensAtLogin }, set: { on in
+                        LoginItem.set(on)
+                        opensAtLogin = SMAppService.mainApp.status == .enabled
+                    }))
+                    SwitchRow(L("Icon in the menu bar"), Binding(get: { settings.values.showsMenuIcon }, set: { on in settings.change { $0.showsMenuIcon = on } }))
+                    if !settings.values.showsMenuIcon {
+                        Text(L("Your widgets stay when you close this window. Want to change something? Open Widiko again from Applications or with Spotlight.")).font(.system(size: 12)).foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    SwitchRow(L("Show widgets"), Binding(get: { store.document.showsWidgets }, set: { on in store.change { $0.showsWidgets = on } }))
+                }
+                SettingsGroup(L("Weather")) { PlacePicker() }
+                SettingsGroup("Velieko") { VeliekoStatus() }
+                SettingsGroup(L("About")) {
+                    Row(L("How it works")) {
+                        Button(L("Show me around")) { Tour.shared.start() }
+                    }
+                    UpdateSettings()
+                    Row(L("Your widgets and images")) {
+                        Button(L("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([AppInfo.support]) }
+                    }
+                }
+            }
+            .frame(maxWidth: 560).padding(.vertical, 6).frame(maxWidth: .infinity)
+        }
+    }
+}
+
+enum LoginItem {
+    static var isOn: Bool { SMAppService.mainApp.status == .enabled }
+
+    static func set(_ on: Bool) {
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {
+            Store.shared.message = L("Opening at login could not be changed: %@", error.localizedDescription)
+        }
+    }
+}
+
+/// How the two apps work together, in one line.
+private struct VeliekoStatus: View {
+    @ObservedObject private var neighbour = Neighbour.shared
+
+    var body: some View {
+        Row(L("Works together")) {
+            Label(neighbour.isRunning ? L("Connected") : L("Velieko is not running"), systemImage: neighbour.isRunning ? "checkmark.circle.fill" : "circle").foregroundColor(.secondary)
+        }
+        if neighbour.isRunning, !neighbour.canEdit { VeliekoTooOld() } else {
+            Text(L("Its clock is between your widgets, new widgets keep clear of it, and Find match looks at the wallpaper Velieko shows.")).font(.system(size: 12)).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

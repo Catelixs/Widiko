@@ -1,0 +1,271 @@
+import AppKit
+import AVFoundation
+import CoreImage
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// What Widiko reads from Velieko's settings. It never writes there.
+struct Velieko: Decodable {
+    static let bundleID = "io.github.catelixs.velieko"
+
+    struct Item: Decodable {
+        let id: String, path: String
+        let trimStart, trimEnd: Double?
+        /// The photo moves along with the mouse, in layers.
+        let depth: Bool?
+    }
+
+    var mode, selectedVideoID, templateID, target, language: String?
+    var perDisplay: Bool?
+    var screenAssignments: [String: String]?
+    var playlist: [Item]?
+    var uiTheme: UITheme?
+    var uiAppearance: UIAppearance?
+    var uiLook: UILook?
+    var clock: VeliekoClock?
+
+    static let file: URL = {
+        if let test = ProcessInfo.processInfo.environment["WIDIKO_VELIEKO"] { return URL(fileURLWithPath: test) }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Velieko/settings.json")
+    }()
+    /// Its settings while it is running. Tests bring their own, or do without.
+    static var current: Velieko? {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["WIDIKO_HOME"] != nil { return environment["WIDIKO_VELIEKO"] == nil ? nil : read() }
+        return app == nil ? nil : read()
+    }
+
+    static var app: NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first }
+
+    static func read() -> Velieko? {
+        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Velieko.self, from: $0) }
+    }
+
+    /// What is in front moves along with the mouse there.
+    func leans(on key: String) -> Bool {
+        let choice = (perDisplay == true ? screenAssignments?[key] : nil) ?? (mode == "video" ? selectedVideoID : nil)
+        return clock?.isOn == true && clock?.moves == true || playlist?.first { $0.id == choice }?.depth == true
+    }
+
+    /// The file it shows on a screen; nil when it shows nothing there or draws the wallpaper itself.
+    func source(for key: String, resources: URL) -> Wallpaper.Source? {
+        guard target == "desktop" || target == "both" else { return nil }
+        let own = perDisplay == true ? screenAssignments?[key] : nil
+        if own == "off" { return nil }
+        let choice = own ?? (mode == "video" ? selectedVideoID : nil) ?? "template:\(templateID ?? "")"
+        if let item = playlist?.first(where: { $0.id == choice }) {
+            let url = URL(fileURLWithPath: item.path)
+            let isPhoto = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true && url.pathExtension.lowercased() != "gif"
+            return isPhoto ? .picture(url) : .video(url, item.trimStart ?? 0, item.trimEnd ?? 0)
+        }
+        switch choice.replacingOccurrences(of: "template:", with: "") {
+        case "foto-forest": return .picture(resources.appendingPathComponent("FreeImages/photo-forest.jpg"))
+        case "mountain-day": return .colours(["#3B5B9A", "#C79FA8", "#F2B989", "#2A2F4A"])
+        case "space": return .colours(["#04030F", "#140A34", "#3A1050"])
+        case let id: return .video(resources.appendingPathComponent("LiveVideos/\(id).mp4"), 0, 0)
+        }
+    }
+}
+
+/// A picture of what is on the desktop now, for the previews in the window.
+final class Wallpaper: ObservableObject {
+    static let shared = Wallpaper()
+
+    enum Source: Equatable { case picture(URL), video(URL, Double, Double), colours([String]) }
+    struct Picture { let large: NSImage, small: NSImage }
+
+    @Published private(set) var pictures: [String: Picture] = [:]
+    @Published private(set) var mood: WallpaperMood?
+    /// What is behind the landscape on every screen, when there is a clear one.
+    @Published private(set) var skies: [String: WallpaperSky] = [:]
+    /// Screens where the landscape does not stay in its place, so a widget cannot stand behind it.
+    @Published private(set) var leaning: Set<String> = []
+    /// Screens where the search for a landscape is done.
+    @Published private(set) var searched: Set<String> = []
+    private(set) var scenes: [String: WallpaperScene] = [:]
+    /// The window is there.
+    var isOpen = false
+    private struct Search: Equatable { let source: Source; var pictures: Bool, sky: Bool }
+    private var asked: [String: Search] = [:]
+    private var hasFollowed = false
+    private let queue = DispatchQueue(label: "wallpaper", qos: .userInitiated), slow = DispatchQueue(label: "sky", qos: .utility)
+
+    func scene(for screen: String) -> WallpaperScene? { scenes[NSScreen.with(key: screen)?.key ?? ""] ?? scenes.values.first }
+
+    /// Only for a widget that wants to be behind the landscape.
+    func sky(for widget: Widget, _ k: Double = 1) -> SkyMask? {
+        guard widget.isBehind, let screen = NSScreen.with(key: widget.screen), canHide(on: screen.key) else { return nil }
+        return skies[screen.key]?.place(from: Desktop.frame(of: widget), on: screen.frame, k)
+    }
+
+    func canHide(on screen: String) -> Bool { let key = NSScreen.with(key: screen)?.key ?? ""; return skies[key] != nil && !leaning.contains(key) }
+
+    func refresh() {
+        let app = Velieko.app, velieko = app == nil ? nil : Velieko.read()
+        let moving = Set(NSScreen.screens.map(\.key).filter { velieko?.leans(on: $0) == true })
+        if moving != leaning { leaning = moving }
+        for screen in NSScreen.screens {
+            let key = screen.key
+            var source = velieko?.source(for: key, resources: app?.bundleURL?.appendingPathComponent("Contents/Resources") ?? AppInfo.support)
+            if source == nil, let url = NSWorkspace.shared.desktopImageURL(for: screen), !Self.asksPermission(url) { source = .picture(url) }
+            // For tests and pictures for the website: never someone's own wallpaper.
+            if let test = ProcessInfo.processInfo.environment["WIDIKO_WALLPAPER"] { source = .picture(URL(fileURLWithPath: test)) }
+            guard let source else { continue }
+            let old = asked[key], isSame = old?.source == source
+            // Only the window shows pictures; only the window and widgets behind the landscape need to know where that is.
+            let wish = Search(source: source, pictures: isOpen || isSame && old?.pictures == true, sky: isOpen || hidesWidgets || isSame && old?.sky == true)
+            guard wish != old else { continue }
+            asked[key] = wish
+            if !isSame { searched.remove(key) }
+            let aspect = screen.frame.width / max(1, screen.frame.height)
+            let needsPicture = wish.pictures && !(isSame && old?.pictures == true), needsScene = !isSame, needsSky = wish.sky && !(isSame && old?.sky == true)
+            queue.async { [weak self] in
+                autoreleasepool {
+                    guard needsPicture || needsScene else { return }
+                    let image = Self.image(source, 1920)
+                    let picture = needsPicture ? image.map { Picture(large: NSImage(cgImage: $0, size: .zero), small: NSImage(cgImage: Self.smaller($0, 420), size: .zero)) } : nil
+                    let mood = needsPicture ? image.flatMap(WallpaperMood.init) : nil, scene = needsScene ? image.flatMap { WallpaperScene($0, aspect: aspect) } : nil
+                    DispatchQueue.main.async {
+                        guard let self, self.asked[key]?.source == source else { return }
+                        // The window may have closed meanwhile.
+                        if needsPicture, self.asked[key]?.pictures == true {
+                            self.pictures[key] = picture
+                            if key == NSScreen.screens.first?.key || self.mood == nil { self.mood = mood }
+                        }
+                        guard needsScene else { return }
+                        let isNew = self.scenes[key] != nil
+                        self.scenes[key] = scene
+                        if isNew || !self.hasFollowed { self.hasFollowed = true; Editor.shared.followWallpaper() }
+                    }
+                }
+                Self.tidyMemory()
+                guard needsSky else { return }
+                // Takes longer, and the pictures do not have to wait for it.
+                self?.slow.async {
+                    let sky = autoreleasepool { WallpaperSky.find(source) }
+                    Self.tidyMemory()
+                    DispatchQueue.main.async {
+                        guard let self, self.asked[key]?.source == source, self.asked[key]?.sky == true else { return }
+                        if self.skies[key] != sky { self.skies[key] = sky }
+                        self.searched.insert(key)
+                    }
+                }
+            }
+        }
+    }
+
+    private var hidesWidgets: Bool { Store.shared.document.widgets.contains { $0.isBehind && $0.visible } }
+
+    /// Without the window nobody sees the pictures, and they are most of the memory.
+    func rest() {
+        isOpen = false
+        pictures = [:]
+        let keepsSky = hidesWidgets
+        for key in asked.keys {
+            asked[key]?.pictures = false
+            if !keepsSky { asked[key]?.sky = false }
+        }
+        if !keepsSky {
+            skies = [:]
+            searched = []
+        }
+    }
+
+    /// Large pictures leave empty places in the memory; macOS gets those back.
+    static func tidyMemory() { malloc_zone_pressure_relief(nil, 0) }
+
+    /// macOS asks the user before an app may read these folders. A preview is not worth that question.
+    private static func asksPermission(_ url: URL) -> Bool {
+        ["Desktop", "Documents", "Downloads"].contains { url.path.hasPrefix(NSHomeDirectory() + "/\($0)/") }
+    }
+
+    static func image(_ source: Source, _ pixels: Int) -> CGImage? {
+        switch source {
+        case .picture(let url):
+            let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                            kCGImageSourceThumbnailMaxPixelSize: pixels]
+            return CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+        case .video(let url, let start, _):
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: pixels, height: pixels)
+            // Many videos fade in from black, so look a little further first.
+            return [start + 1, 0].lazy.compactMap { try? generator.copyCGImage(at: CMTime(seconds: $0, preferredTimescale: 600), actualTime: nil) }.first
+        case .colours(let colours):
+            guard let context = context(640, 400), let gradient = CGGradient(colorsSpace: nil, colors: colours.reversed().map { NSColor(hex: $0).cgColor } as CFArray, locations: nil) else { return nil }
+            context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 400), options: [])
+            return context.makeImage()
+        }
+    }
+
+    fileprivate static func context(_ width: Int, _ height: Int) -> CGContext? {
+        CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+
+    private static func smaller(_ image: CGImage, _ width: Int) -> CGImage {
+        let height = max(1, width * image.height / max(image.width, 1))
+        guard let context = context(width, height) else { return image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage() ?? image
+    }
+}
+
+/// What the window takes from the wallpaper: a soft picture and the colour that stands out. From Velieko.
+struct WallpaperMood {
+    let picture: CGImage
+    let colour: NSColor?
+
+    init?(_ image: CGImage) {
+        let width = 96, height = 60
+        guard let small = Wallpaper.context(width, height) else { return nil }
+        small.interpolationQuality = .high
+        small.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let tiny = small.makeImage() else { return nil }
+        let input = CIImage(cgImage: tiny)
+        let soft = input.clampedToExtent().applyingGaussianBlur(sigma: 5)
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.5]).cropped(to: input.extent)
+        picture = CIContext().createCGImage(soft, from: input.extent) ?? tiny
+        colour = Self.strongest(small, width * height)
+    }
+
+    /// Nil for a grey picture.
+    private static func strongest(_ context: CGContext, _ count: Int) -> NSColor? {
+        guard let data = context.data?.bindMemory(to: UInt8.self, capacity: count * 4) else { return nil }
+        var groups = [(weight: CGFloat, r: CGFloat, g: CGFloat, b: CGFloat)](repeating: (0, 0, 0, 0), count: 12)
+        for index in 0..<count {
+            let r = CGFloat(data[index * 4]) / 255, g = CGFloat(data[index * 4 + 1]) / 255, b = CGFloat(data[index * 4 + 2]) / 255
+            let high = max(r, g, b), spread = high - min(r, g, b)
+            guard spread > 0.12 else { continue }
+            var hue = high == r ? (g - b) / spread : high == g ? 2 + (b - r) / spread : 4 + (r - g) / spread
+            if hue < 0 { hue += 6 }
+            let weight = spread * spread, group = min(11, Int(hue * 2))
+            groups[group].weight += weight
+            groups[group].r += r * weight
+            groups[group].g += g * weight
+            groups[group].b += b * weight
+        }
+        guard let best = groups.max(by: { $0.weight < $1.weight }), best.weight > CGFloat(count) * 0.0015 else { return nil }
+        let mean = NSColor(srgbRed: best.r / best.weight, green: best.g / best.weight, blue: best.b / best.weight, alpha: 1)
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        mean.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        return NSColor(hue: h, saturation: min(max(s, 0.55), 0.82), brightness: max(b, 0.88), alpha: 1)
+    }
+}
+
+/// The wallpaper, filling its place. A calm gradient until it is known.
+struct WallpaperPicture: View {
+    let screen: String
+    let theme: Theme
+    var small = false
+    @ObservedObject private var wallpaper = Wallpaper.shared
+
+    var body: some View {
+        if let picture = wallpaper.pictures[screen] ?? wallpaper.pictures.values.first {
+            Color.clear.overlay(Image(nsImage: small ? picture.small : picture.large).resizable().interpolation(.high).scaledToFill()).clipped()
+        } else {
+            Scene(theme: theme)
+        }
+    }
+}

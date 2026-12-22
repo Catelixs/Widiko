@@ -1,0 +1,173 @@
+import Combine
+import Foundation
+import IOKit.ps
+
+/// Processor, memory, storage and battery, all from 0 to 1. Only measures while a widget shows it.
+final class SystemStats: ObservableObject {
+    static let shared = SystemStats()
+
+    @Published private(set) var values: [StatKind: Double] = [:]
+    /// Bytes per second.
+    @Published private(set) var rates: [StatKind: Double] = [:]
+    private var lastTraffic: TimeInterval?
+    private var lastCounters: [String: (UInt32, UInt32)] = [:]
+
+    static let sample: [StatKind: Double] = [.cpu: 0.34, .memory: 0.58, .disk: 0.46, .battery: 0.82]
+
+    /// What a meter shows: a part from 0 to 1 when there is one, and the text.
+    func reading(_ kind: StatKind, now: Date = Date(), sample: Bool = false) -> (part: Double?, text: String) {
+        if kind.isTextOnly {
+            if kind == .uptime { return (nil, Self.uptime(now)) }
+            guard let rate = sample ? (kind == .download ? 2_400_000 : 310_000) : rates[kind] else { return (nil, "–") }
+            return (nil, Self.speed(rate))
+        }
+        let part = kind.isClock ? kind.passed(now) : sample ? Self.sample[kind] : values[kind]
+        return (part, part.map { "\(Int(($0 * 100).rounded(kind.isClock ? .down : .toNearestOrAwayFromZero)))%" } ?? "–")
+    }
+
+    static func speed(_ rate: Double) -> String {
+        rate >= 999_500 ? String(format: "%.1f MB/s", locale: .current, rate / 1_000_000) : "\(Int((rate / 1000).rounded())) kB/s"
+    }
+
+    private static func uptime(_ now: Date) -> String {
+        var start = timeval(), size = MemoryLayout<timeval>.stride
+        guard sysctlbyname("kern.boottime", &start, &size, nil, 0) == 0, start.tv_sec > 0 else { return "–" }
+        let minutes = max(0, Int(now.timeIntervalSince1970) - start.tv_sec) / 60
+        return minutes >= 1440 ? L("%lldd %lldh", minutes / 1440, minutes / 60 % 24) : L("%lldh %lldm", minutes / 60, minutes % 60)
+    }
+
+    /// Adds what every network port has moved since the last time. The counters are small and start over.
+    private func traffic() {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return }
+        defer { freeifaddrs(list) }
+        var down: UInt64 = 0, up: UInt64 = 0, port = list
+        while let current = port?.pointee {
+            defer { port = current.ifa_next }
+            let name = String(cString: current.ifa_name)
+            // Wi-Fi and cables; a VPN would count everything twice.
+            guard name.hasPrefix("en"), current.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), let data = current.ifa_data?.assumingMemoryBound(to: if_data.self).pointee else { continue }
+            if let last = lastCounters[name] {
+                down += UInt64(data.ifi_ibytes &- last.0)
+                up += UInt64(data.ifi_obytes &- last.1)
+            }
+            lastCounters[name] = (data.ifi_ibytes, data.ifi_obytes)
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = lastTraffic, now > last {
+            let new: [StatKind: Double] = [.download: Self.shown(Double(down) / (now - last)), .upload: Self.shown(Double(up) / (now - last))]
+            if new != rates { rates = new }
+        }
+        lastTraffic = now
+    }
+
+    /// As precise as the text: a smaller change would draw every meter again for nothing.
+    static func shown(_ rate: Double) -> Double { let step = rate >= 999_500 ? 100_000.0 : 1000; return (rate / step).rounded() * step }
+
+    private var timer: Timer?
+    private var lastTicks: (busy: UInt64, total: UInt64)?
+    private var round = 0
+    /// What is on the desktop; nothing else is measured.
+    private var wanted = Set(StatKind.allCases)
+
+    /// Which meters can be seen now; none means that nothing is measured.
+    func setActive(_ kinds: Set<StatKind>) {
+        if kinds.isEmpty {
+            timer?.invalidate()
+            timer = nil
+            // Otherwise the first speed is the average of the whole pause.
+            lastTraffic = nil
+            lastCounters = [:]
+        } else if timer == nil || kinds != wanted {
+            wanted = kinds
+            round = 0
+            measure()
+            // The processor needs two moments to compare: do not wait long for the first number.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in if self?.timer != nil { self?.measure() } }
+            startTimer()
+        }
+    }
+
+    private func startTimer() {
+        timer?.invalidate()
+        // Less often when the Mac has to be careful with its battery.
+        let seconds = ProcessInfo.processInfo.isLowPowerModeEnabled ? 6.0 : 2
+        let timer = Timer(timeInterval: seconds, repeats: true) { [weak self] _ in self?.measure() }
+        timer.tolerance = seconds / 5
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private init() {
+        NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in if self?.timer != nil { self?.startTimer() } }
+    }
+
+    func measure() {
+        var new = values
+        // Whole percentages, as they are shown.
+        func tidy(_ part: Double?) -> Double? { part.map { ($0 * 100).rounded() / 100 } }
+        if wanted.contains(.cpu) { new[.cpu] = tidy(cpu()) ?? new[.cpu] }
+        if wanted.contains(.memory) { new[.memory] = tidy(memory()) }
+        if wanted.contains(.download) || wanted.contains(.upload) { traffic() }
+        // These barely change.
+        if round % 15 == 0 {
+            if wanted.contains(.disk) { new[.disk] = tidy(disk()) }
+            if wanted.contains(.battery) { new[.battery] = tidy(Self.battery()) }
+        }
+        round += 1
+        if new != values { values = new }
+    }
+
+    private func cpu() -> Double? {
+        var info = host_cpu_load_info()
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics(host, HOST_CPU_LOAD_INFO, $0, &count) }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        let t = info.cpu_ticks
+        let busy = UInt64(t.0) + UInt64(t.1) + UInt64(t.3), total = busy + UInt64(t.2)
+        defer { lastTicks = (busy, total) }
+        // The counters start over after a long time: skip that one measurement.
+        guard let last = lastTicks, total > last.total, busy >= last.busy else { return nil }
+        return min(1, Double(busy - last.busy) / Double(total - last.total))
+    }
+
+    private func memory() -> Double? {
+        var info = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
+        let host = mach_host_self()
+        defer { mach_port_deallocate(mach_task_self_, host) }
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics64(host, HOST_VM_INFO64, $0, &count) }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        // Like "Memory Used" in Activity Monitor: apps, wired and compressed.
+        let apps = UInt64(info.internal_page_count) - min(UInt64(info.purgeable_count), UInt64(info.internal_page_count))
+        let pages = apps + UInt64(info.wire_count) + UInt64(info.compressor_page_count)
+        return min(1, Double(pages * UInt64(getpagesize())) / Double(ProcessInfo.processInfo.physicalMemory))
+    }
+
+    private func disk() -> Double? {
+        let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
+        guard let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: keys),
+              let total = values.volumeTotalCapacity, total > 0,
+              let free = values.volumeAvailableCapacityForImportantUsage else { return nil }
+        return min(1, max(0, 1 - Double(free) / Double(total)))
+    }
+
+    /// Nil on a Mac without a battery.
+    static func battery() -> Double? {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return nil }
+        for source in list {
+            guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+                  let now = d[kIOPSCurrentCapacityKey] as? Int, let full = d[kIOPSMaxCapacityKey] as? Int, full > 0 else { continue }
+            return Double(now) / Double(full)
+        }
+        return nil
+    }
+}

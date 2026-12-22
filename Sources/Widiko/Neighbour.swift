@@ -1,0 +1,324 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// Keeps an eye on Velieko, so both apps fit together: its wallpaper and its clock. Widiko only reads Velieko's
+/// settings; when something has to change there, it asks Velieko to do that itself.
+final class Neighbour: ObservableObject {
+    static let shared = Neighbour()
+
+    @Published private(set) var isRunning = false
+    @Published private(set) var clock = VeliekoClock()
+    /// The screens Velieko has a wallpaper on.
+    @Published private(set) var screens: Set<String> = []
+    private var watcher: DispatchSourceFileSystemObject?
+    private var pending: DispatchWorkItem?
+    private var subscriptions = Set<AnyCancellable>()
+
+    /// Velieko lets its clock be changed from here. Older versions do not answer.
+    @Published private(set) var canEdit = false
+    private static let ask = Notification.Name("io.github.catelixs.velieko.clock.ask"), ready = Notification.Name("io.github.catelixs.velieko.clock.ready"), change = Notification.Name("io.github.catelixs.velieko.clock.change")
+    /// Tests talk to a Velieko of their own, never to the one that is really in use.
+    private static let partner = ProcessInfo.processInfo.environment["WIDIKO_PARTNER"]
+    private static let isAlone = ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil && partner == nil
+
+    /// The clock as Velieko has it.
+    private var sent = VeliekoClock()
+    private var undoStack: [VeliekoClock] = [], redoStack: [VeliekoClock] = []
+    private var lastGroup: String?, lastChange = Date.distantPast
+    private var nextMessage: DispatchWorkItem?, lastMessage: DispatchWorkItem?
+
+    func start() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            workspace.publisher(for: name).filter { ($0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Velieko.bundleID }
+                .sink { [weak self] _ in self?.changed(after: 1); DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self?.askAgain() } }.store(in: &subscriptions)
+        }
+        // macOS does not tell when its own wallpaper changes; these are good moments to look.
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification] {
+            workspace.publisher(for: name).sink { [weak self] _ in self?.changed(after: 1) }.store(in: &subscriptions)
+        }
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).sink { [weak self] _ in self?.changed(after: 1) }.store(in: &subscriptions)
+        Store.shared.$document.debounce(for: .seconds(1), scheduler: DispatchQueue.main).sink { [weak self] in self?.tell($0) }.store(in: &subscriptions)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(veliekoIsReady), name: Self.ready, object: Self.partner, suspensionBehavior: .deliverImmediately)
+        refresh()
+        post(Self.ask)
+    }
+
+    @objc private func veliekoIsReady() {
+        if !canEdit { canEdit = true }
+        if isRestarting { isRestarting = false }
+        changed(after: 0.3)
+    }
+
+    /// Whether this Velieko can change its clock from here; asked again when the window opens.
+    func askAgain() { post(Self.ask) }
+
+    private func post(_ name: Notification.Name, _ info: [String: String]? = nil) {
+        guard !Self.isAlone else { return }
+        DistributedNotificationCenter.default().postNotificationName(name, object: Self.partner, userInfo: info, deliverImmediately: true)
+    }
+
+    private func changed(after seconds: Double) {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.refresh() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    func refresh() {
+        watch()
+        let velieko = Velieko.current
+        if let velieko { VeliekoClock.language = (velieko.language == "nl" || velieko.language == "en" ? velieko.language! : Locale.preferredLanguages.first ?? "en").hasPrefix("nl") ? "nl" : "en" }
+        let running = velieko != nil, shown = Set(NSScreen.screens.map(\.key).filter { velieko?.source(for: $0, resources: AppInfo.support) != nil })
+        let new = velieko?.clock ?? VeliekoClock()
+        if running != isRunning { isRunning = running }
+        if !running, canEdit { canEdit = false }
+        if !running, !isRestarting, Editor.shared.isClock { Editor.shared.isClock = false }
+        if shown != screens { screens = shown }
+        // What is being changed here is newer than the file.
+        if isBusy { changed(after: 1) } else {
+            sent = new
+            if new != clock { clock = new }
+        }
+        // Without the window there is only something to do when the colours follow.
+        if Wallpaper.shared.isOpen || Store.shared.document.followsWallpaper || Store.shared.document.widgets.contains(where: { $0.isBehind && $0.visible }) { Wallpaper.shared.refresh() }
+    }
+
+    /// Velieko replaces its file with every change, so the folder is what to look at.
+    private func watch() {
+        guard watcher == nil else { return }
+        let descriptor = open(Velieko.file.deletingLastPathComponent().path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .delete, .rename], queue: .main)
+        source.setEventHandler { [weak self, weak source] in
+            if source?.data.isDisjoint(with: [.delete, .rename]) == false {
+                source?.cancel()
+                self?.watcher = nil
+            }
+            self?.changed(after: 0.5)
+        }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        watcher = source
+    }
+
+    // MARK: Its clock
+
+    /// Where Velieko's clock is on a screen, in the coordinates of the desktop.
+    func clockAreas(on screen: NSScreen) -> [CGRect] {
+        guard clock.isOn, screens.contains(screen.key) else { return [] }
+        let places = clock.places(in: screen.frame.size)
+        let all: [CGRect] = places.date.map { [places.digits, $0] } ?? [places.digits]
+        return all.map { $0.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY) }
+    }
+
+    func isOverClock(_ widget: Widget) -> Bool {
+        guard widget.visible, let screen = NSScreen.with(key: widget.screen) else { return false }
+        let frame = Desktop.frame(of: widget)
+        return clockAreas(on: screen).contains { let shared = $0.intersection(frame); return !shared.isNull && shared.width > 6 && shared.height > 6 }
+    }
+
+    /// Two clocks on one screen.
+    func isDouble(_ widget: Widget) -> Bool {
+        widget.visible && widget.elements.contains { $0.kind == .time || $0.kind == .analogClock } && NSScreen.with(key: widget.screen).map { !clockAreas(on: $0).isEmpty } == true
+    }
+
+    /// Asks Velieko to turn its clock off. An older Velieko cannot: then its window opens.
+    func askToHideClock() {
+        if canEdit { return change { $0.isOn = false } }
+        Store.shared.message = L("This version of Velieko has to do it itself: turn the clock off there.")
+        openVelieko()
+    }
+
+    /// The app was replaced after the one that is running was opened.
+    var hasNewerVelieko: Bool {
+        guard let app = Velieko.app, let started = app.launchDate, let file = app.executableURL ?? app.bundleURL,
+              let changed = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return false }
+        return changed > started
+    }
+    @Published private(set) var isRestarting = false
+
+    /// Asks Velieko to quit, and opens it again when it is gone.
+    func restartVelieko() {
+        guard !isRestarting, let app = Velieko.app, let place = app.bundleURL else { return }
+        isRestarting = true
+        app.terminate()
+        func wait(_ tries: Int) {
+            guard app.isTerminated else {
+                if tries > 0 { return DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { wait(tries - 1) } }
+                isRestarting = false
+                Store.shared.message = L("Velieko did not quit. Quit it yourself and open it again.")
+                return
+            }
+            let quietly = NSWorkspace.OpenConfiguration()
+            quietly.activates = false
+            quietly.arguments = ["--background"]
+            NSWorkspace.shared.openApplication(at: place, configuration: quietly)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.isRestarting = false }
+        }
+        wait(40)
+    }
+
+    func openVelieko() {
+        guard let url = Velieko.app?.bundleURL else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    // MARK: Changing its clock
+
+    private var isBusy: Bool { lastMessage != nil || Date().timeIntervalSince(lastChange) < 1.5 }
+
+    /// Works like a change of a widget: the same `group` shortly after each other is undone in one go.
+    func change(_ group: String? = nil, within seconds: TimeInterval = 1, _ body: (inout VeliekoClock) -> Void) {
+        var new = clock
+        body(&new)
+        guard canEdit, new != clock else { return }
+        if group == nil || group != lastGroup || Date().timeIntervalSince(lastChange) >= seconds {
+            undoStack.append(clock)
+            if undoStack.count > 100 { undoStack.removeFirst() }
+        }
+        redoStack.removeAll()
+        lastGroup = group
+        apply(new)
+    }
+
+    var canUndo: Bool { canEdit && !undoStack.isEmpty }
+    var canRedo: Bool { canEdit && !redoStack.isEmpty }
+    func undo() { if canUndo { redoStack.append(clock); lastGroup = nil; apply(undoStack.removeLast()) } }
+    func redo() { if canRedo { undoStack.append(clock); lastGroup = nil; apply(redoStack.removeLast()) } }
+
+    /// Shown here at once. Velieko hears about it a few times a second, and saves it when the changing stops.
+    private func apply(_ new: VeliekoClock) {
+        clock = new
+        lastChange = Date()
+        if nextMessage == nil {
+            let next = DispatchWorkItem { [weak self] in self?.nextMessage = nil; self?.send(isLast: false) }
+            nextMessage = next
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.07, execute: next)
+        }
+        lastMessage?.cancel()
+        let last = DispatchWorkItem { [weak self] in self?.finish() }
+        lastMessage = last
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: last)
+    }
+
+    /// Also when Widiko quits, so nothing gets lost.
+    func finish() {
+        guard lastMessage != nil else { return }
+        lastMessage?.cancel(); nextMessage?.cancel()
+        (lastMessage, nextMessage) = (nil, nil)
+        send(isLast: true)
+        // Then look at what Velieko made of it.
+        changed(after: 1.6)
+    }
+
+    private func send(isLast: Bool) {
+        let patch = VeliekoClock.patch(from: sent, to: clock)
+        guard isLast || !patch.isEmpty, let data = try? JSONSerialization.data(withJSONObject: patch), let text = String(data: data, encoding: .utf8) else { return }
+        sent = clock
+        post(Self.change, ["patch": text, "isLast": isLast ? "1" : "0"])
+    }
+
+    /// Another look by chance; place, size and what it shows stay.
+    func surprise() {
+        let colours = ["#FFFFFF", "#FFD43B", "#FF9F2E", "#FF5CA8", "#7DB4FF", "#7BE0A6"], colour = colours.randomElement()!
+        change {
+            $0.kind = ["digital", "stacked", "hands", "numbers", "words"].filter { [old = $0.kind] in $0 != old }.randomElement()!
+            ($0.letters, $0.family) = (["standard", "rounded", "serif", "mono"].randomElement()!, nil)
+            $0.thickness = Int.random(in: 1...8)
+            ($0.colour, $0.dateColour) = (colour, nil)
+            $0.fadesTo = Bool.random() ? colours.filter { $0 != colour }.randomElement() : nil
+            $0.isOutlined = $0.thickness > 4 && Int.random(in: 0..<4) == 0
+            $0.glows = Int.random(in: 0..<3) == 0
+            $0.shadow = $0.glows ? 0.8 : 0.28
+        }
+    }
+
+    /// The colours of your widgets, as long as they can be read there; every next click shows another one.
+    func match(on screen: NSScreen?) {
+        guard let screen, let scene = Wallpaper.shared.scene(for: screen.key) else { return NSSound.beep() }
+        let size = screen.frame.size, digits = clock.places(in: size).digits
+        let area = CGRect(x: digits.minX / size.width, y: digits.minY / size.height, width: digits.width / size.width, height: digits.height / size.height)
+        let theme = Store.shared.document.theme, own = scene.theme(dark: scene.isDark(in: area))
+        var colours: [String] = []
+        for hex in [theme.accent, theme.accent2, theme.text, own.accent, own.text, "#FFFFFF", "#1B1B1F"].map({ String($0.prefix(7)).uppercased() }) where !colours.contains(hex) && scene.contrast(of: hex, in: area) > 2.6 { colours.append(hex) }
+        guard !colours.isEmpty else { return NSSound.beep() }
+        let next = colours[((colours.firstIndex(of: clock.colour.uppercased()) ?? -1) + 1) % colours.count]
+        change { ($0.colour, $0.fadesTo, $0.dateColour) = (next, nil, nil) }
+    }
+
+    // MARK: Telling Velieko
+
+    /// Only where widgets are, so Velieko can put its clock next to them. Nothing about what is in them.
+    private var told: Data?
+    private func tell(_ document: Document) {
+        var screens: [String: [[Double]]] = [:]
+        for widget in document.showsWidgets ? document.widgets.filter(\.visible) : [] {
+            guard let key = NSScreen.with(key: widget.screen)?.key else { continue }
+            let area = Desktop.area(of: widget)
+            guard !area.isNull else { continue }
+            let numbers: [Double] = [area.minX, area.minY, area.width, area.height]
+            screens[key, default: []].append(numbers.map { (value: Double) in (value * 10_000).rounded() / 10_000 })
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: ["version": 1, "screens": screens] as [String: Any], options: [.sortedKeys]), data != told else { return }
+        told = data
+        try? data.write(to: AppInfo.support.appendingPathComponent("desktop.json"), options: .atomic)
+    }
+}
+
+extension Desktop {
+    /// The free place closest to where the widget is now: not on another widget or on Velieko's clock.
+    static func freePlace(for widget: Widget, among others: [Widget]) -> CGRect? {
+        guard let screen = NSScreen.with(key: widget.screen) else { return nil }
+        let frame = frame(of: widget), area = screen.visibleFrame.insetBy(dx: 20, dy: 20), gap = 16.0
+        let taken = others.filter { $0.id != widget.id && $0.visible }.map(Self.frame) + Neighbour.shared.clockAreas(on: screen)
+        func isFree(_ place: CGRect) -> Bool { taken.allSatisfy { !$0.insetBy(dx: -gap + 0.5, dy: -gap + 0.5).intersects(place) } }
+        if isFree(frame) { return frame }
+        guard frame.width <= area.width, frame.height <= area.height else { return nil }
+        // Next to something, in line with it, or on a grid.
+        var xs = Array(stride(from: area.minX, through: area.maxX - frame.width, by: 40)) + [frame.minX, area.maxX - frame.width]
+        var ys = Array(stride(from: area.minY, through: area.maxY - frame.height, by: 40)) + [frame.minY, area.maxY - frame.height]
+        for other in taken {
+            xs += [other.maxX + gap, other.minX - gap - frame.width, other.minX, other.midX - frame.width / 2]
+            ys += [other.maxY + gap, other.minY - gap - frame.height, other.maxY - frame.height, other.midY - frame.height / 2]
+        }
+        xs = xs.filter { $0 >= area.minX - 0.5 && $0 + frame.width <= area.maxX + 0.5 }
+        ys = ys.filter { $0 >= area.minY - 0.5 && $0 + frame.height <= area.maxY + 0.5 }
+        return xs.flatMap { x in ys.map { CGRect(x: x, y: $0, width: frame.width, height: frame.height) } }.filter(isFree)
+            .min { hypot($0.midX - frame.midX, $0.midY - frame.midY) < hypot($1.midX - frame.midX, $1.midY - frame.midY) }
+    }
+}
+
+extension Editor {
+    /// Out of the way of Velieko's clock and the other widgets.
+    func moveAside(_ id: UUID) {
+        guard let widget = Store.shared.widget(id), let place = Desktop.freePlace(for: widget, among: Store.shared.document.widgets) else { return NSSound.beep() }
+        Store.shared.changeWidget(id) { Desktop.place(&$0, at: place) }
+    }
+}
+
+/// Only there when this widget and Velieko's clock are in each other's way.
+struct VeliekoNotice: View {
+    let widget: Widget
+    @ObservedObject private var neighbour = Neighbour.shared
+    @Environment(\.style) private var style
+
+    var body: some View {
+        let over = neighbour.isOverClock(widget)
+        if over || neighbour.isDouble(widget) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(over ? L("This widget is on top of Velieko's clock.") : L("Velieko shows a clock too."), systemImage: "clock.badge.exclamationmark").font(.system(size: 12, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    if over { Button(L("Move aside")) { Editor.shared.moveAside(widget.id) } }
+                    Button(L("Hide Velieko's clock")) { neighbour.askToHideClock() }
+                    if !over { Button(L("Edit it")) { Editor.shared.chooseClock() } }
+                }
+                .controlSize(.small)
+            }
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(style.shape(0.6).fill(style.accentColor.opacity(0.16)))
+        }
+    }
+}

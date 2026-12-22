@@ -1,0 +1,708 @@
+import AppKit
+import SwiftUI
+
+/// `Widiko --self-test`: checks the parts that must never go wrong. Works in a temporary folder.
+enum SelfTest {
+    private static var failures = 0
+
+    private static func check(_ name: String, _ ok: Bool) {
+        print(ok ? "ok    " : "FAILED", name)
+        if !ok { failures += 1 }
+    }
+
+    private static func photos(_ folder: URL) {
+        var album = Element(.image)
+        album.photos = ["a", "", "b", "c", "d", "e"]
+        check("an album keeps its order", album.image == "a" && album.more == ["b", "c", "d", "e"] && (0..<7).map { Album.index(album, turn: $0) } == [0, 1, 2, 3, 4, 0, 1] && Album.index(album, turn: -1) == 4)
+        album.shuffles = true
+        let mixed = (-50..<100).map { Album.index(album, turn: $0) }
+        check("mixed photos: all in every round, never twice in a row", zip(mixed, mixed.dropFirst()).allSatisfy { $0 != $1 } && stride(from: 0, to: 150, by: 5).allSatisfy { Set(mixed[$0..<$0 + 5]).count == 5 } && Array(mixed[50..<55]) != Array(mixed[55..<60]))
+        album.interval = 86_400
+        let zone = TimeZone(secondsFromGMT: 7200)!, midnight = Date(timeIntervalSinceReferenceDate: 800 * 86_400 - 7200)
+        check("a new day, a new photo", Album.turn(album, midnight, zone: zone) == Album.turn(album, midnight.addingTimeInterval(-1), zone: zone) + 1)
+
+        let gif = folder.appendingPathComponent("test.gif")
+        func write(_ delays: [Double]) {
+            guard let target = CGImageDestinationCreateWithURL(gif as CFURL, "com.compuserve.gif" as CFString, delays.count, nil) else { return }
+            for (index, delay) in delays.enumerated() {
+                let context = CGContext(data: nil, width: 300, height: 150, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.setFillColor(NSColor(hue: Double(index) / 10, saturation: 1, brightness: 1, alpha: 1).cgColor)
+                context.fill(CGRect(x: 0, y: 0, width: 300, height: 150))
+                CGImageDestinationAddImage(target, context.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: delay]] as CFDictionary)
+            }
+            CGImageDestinationFinalize(target)
+        }
+        write([0.2, 0.5, 0])
+        let frames = MovingPicture.Frames.read(gif, 160)
+        check("a GIF keeps its pictures and times", frames?.pictures.count == 3 && frames?.pictures[0].width == 160 && frames?.pictures[0].height == 80 && abs((frames?.length ?? 0) - 0.8) < 0.001 && abs((frames?.starts[2] ?? 0) - 0.7) < 0.001)
+        check("a broken GIF does no harm", { try? Data("GIF89a nonsense".utf8).write(to: gif); return MovingPicture.Frames.read(gif, 160) == nil && Images.add(gif) == nil }())
+
+        // Copies nobody uses go away; everything else stays.
+        let images = folder.appendingPathComponent("Images"), used = UUID().uuidString + ".jpg", kept = UUID().uuidString + ".png", old = UUID().uuidString + ".jpg"
+        try? FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
+        for name in [used, kept, old, "mine.jpg"] { try? Data().write(to: images.appendingPathComponent(name)) }
+        try? Data(#"{"image":"\#(used)"}"#.utf8).write(to: folder.appendingPathComponent("widgets.json"))
+        let copy = folder.appendingPathComponent("widgets-damaged-1.json")
+        try? Data(#"{ half \#(kept)"#.utf8).write(to: copy)
+        func left() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: images.path)) ?? []) }
+        Images.prune(in: folder)
+        check("new photos are never cleaned up", left().count == 4)
+        Images.prune(in: folder, olderThan: -1)
+        check("only photos that nobody uses are cleaned up", left() == [used, kept, "mine.jpg"])
+        try? FileManager.default.removeItem(at: copy)
+
+        let sky = WallpaperSky(mask: NSImage(size: CGSize(width: 2000, height: 1000)))
+        let place = sky.place(from: CGRect(x: 600, y: 700, width: 200, height: 100), on: CGRect(x: 500, y: 0, width: 1000, height: 1000), 0.5)
+        check("the landscape is in the same place as the wallpaper", place.frame == CGRect(x: -300, y: -100, width: 1000, height: 500))
+    }
+
+    private static func clock() {
+        var old = VeliekoClock()
+        old.fadesTo = "#112233"
+        var new = old
+        (new.fadesTo, new.size, new.kind) = (nil, 0.3, "words")
+        let patch = VeliekoClock.patch(from: old, to: new)
+        check("Velieko hears only what changed", Set(patch.keys) == ["fadesTo", "size", "kind"] && patch["fadesTo"] is NSNull && patch["size"] as? Double == 0.3 && VeliekoClock.patch(from: new, to: new).isEmpty)
+        VeliekoClock.language = "en"
+        let sunday = Date(timeIntervalSince1970: 1_798_372_800)
+        check("Velieko's date is there in every language and form", ["full", "short", "numbers", "weekday"].allSatisfy { form in
+            var clock = VeliekoClock()
+            clock.dateForm = form
+            return ["en", "nl"].allSatisfy { VeliekoClock.language = $0; return VeliekoDrawing.date(clock, sunday).count > 4 }
+        } && VeliekoDrawing.words(10, 48, "en") == ["Ten to", "eleven"])
+        let screen = CGSize(width: 1600, height: 1000)
+        check("Velieko's clock has a place in every form", ["digital", "stacked", "hands", "numbers", "words"].allSatisfy { kind in
+            ["above", "below", "own"].allSatisfy { place in
+                var clock = VeliekoClock()
+                (clock.kind, clock.datePlace, clock.size) = (kind, place, 0.5)
+                let whole = clock.whole(in: screen)
+                // The largest one with a date is a bit too high, in Velieko as well.
+                return CGRect(origin: .zero, size: screen).insetBy(dx: -1, dy: -110).contains(whole) && abs(whole.midX - 800) < 1
+            }
+        })
+    }
+
+    static func run() -> Bool {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("widiko-test-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("widgets.json")
+        func write(_ text: String) { try? Data(text.utf8).write(to: file) }
+        func files(_ part: String) -> Int { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.contains(part) }.count }
+
+        let store = Store(folder: folder)
+        check("a new folder is a first start", store.isFirstStart)
+        let presets = Presets.all.map(\.widget)
+        store.change { $0.widgets = presets }
+        store.saveNow()
+        let again = Store(folder: folder)
+        check("everything is the same after saving and loading", again.document == store.document && !again.isFirstStart)
+
+        let id = store.document.widgets[0].id
+        for width in [200.0, 210, 220] { store.changeWidget(id, group: "width") { $0.width = width } }
+        store.undo()
+        check("one slide of a slider is undone in one go", store.widget(id)?.width == presets[0].width)
+        store.redo()
+        check("redo", store.widget(id)?.width == 220)
+        store.undo(); store.undo()
+        check("undo back to the beginning", store.document.widgets.isEmpty && !store.canUndo)
+
+        write(#"{"widgets":[{"name":"Old","elements":[{"kind":"time"}],"scale":99,"width":-5}],"later":1}"#)
+        let old = Store(folder: folder).document.widgets.first
+        check("missing settings get defaults", old?.elements.first?.fontSize == 24 && old?.backdrop == Backdrop())
+        check("impossible sizes are corrected", old?.scale == Widget.scales.upperBound && old?.width == 20)
+
+        write("{ half a fi")
+        let damaged = Store(folder: folder)
+        check("a damaged file is kept and reported", damaged.message != nil && files("damaged") == 1 && !damaged.isFirstStart)
+        write(#"{"widgets":[{"name":"A","elements":[{"kind":"time"},{"kind":"hologram"}]},7,{"name":"B","elements":[]}]}"#)
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent("widgets-damaged-\(Int(Date().timeIntervalSince1970)).json"))
+        let partly = Store(folder: folder)
+        check("one unknown part does not take the other widgets away", partly.document.widgets.map(\.name) == ["A", "B"] && partly.document.widgets.first?.elements.count == 1 && partly.message != nil && files("damaged") >= 1)
+        write(#"{"schema":99,"widgets":[]}"#)
+        _ = Store(folder: folder)
+        check("a copy of a newer file is kept", files("newer") == 1)
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        calendar.firstWeekday = 2
+        // 1 February 2027 is a Monday: exactly four full weeks.
+        let february = Month(calendar.date(from: DateComponents(year: 2027, month: 2, day: 9))!, calendar: calendar)
+        check("February 2027 has four rows", february.weeks.count == 4 && february.weeks[0][0] == 1 && february.weeks[3][6] == 28 && february.today == 9)
+        calendar.firstWeekday = 1
+        check("weeks starting on Sunday", Month(calendar.date(from: DateComponents(year: 2027, month: 2, day: 9))!, calendar: calendar).weeks[0][1] == 1)
+
+        check("colours survive", NSColor(hex: "#12AB34CD").hex == "#12AB34CD" && NSColor(hex: "#12AB34").hex == "#12AB34FF")
+        check("every theme has its own name", Set(Theme.all.map(\.title)).count == Theme.all.count)
+
+        var widget = Widget(name: "")
+        if let screen = NSScreen.main {
+            widget.screen = screen.key
+            let place = CGRect(x: screen.frame.minX + 100, y: screen.frame.minY + 200, width: 170, height: 170)
+            Desktop.place(&widget, at: place)
+            check("a widget comes back where it was put", Desktop.frame(of: widget) == place)
+        }
+
+        var quiet = Preferences()
+        (quiet.showsMenuIcon, quiet.checksForUpdates, quiet.knowsBasics) = (false, false, true)
+        check("settings of the app are saved", (try? JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(quiet))) == quiet && Preferences().showsMenuIcon)
+        let look = try? JSONDecoder().decode(Preferences.self, from: Data(#"{"uiTheme":"space","uiLook":{"corners":99,"letters":"unknown"}}"#.utf8))
+        check("a look with odd values is repaired", look?.uiTheme == .space && look?.uiLook.corners == 24 && look?.uiLook.letters == .standard)
+        let velieko = try? JSONDecoder().decode(Velieko.self, from: Data(#"{"target":"both","mode":"video","selectedVideoID":"A","playlist":[{"id":"A","path":"/x/a.mp4"}],"perDisplay":true,"screenAssignments":{"two":"template:foto-forest","off":"off"}}"#.utf8))
+        let place = URL(fileURLWithPath: "/r")
+        check("Velieko's wallpaper is found", velieko?.source(for: "one", resources: place) == .video(URL(fileURLWithPath: "/x/a.mp4"), 0, 0)
+            && velieko?.source(for: "two", resources: place) == .picture(place.appendingPathComponent("FreeImages/photo-forest.jpg"))
+            && velieko?.source(for: "off", resources: place) == nil)
+
+        func found(_ query: String, _ category: Category? = nil) -> [String] { Search.presets(query, category).map(\.id) }
+        check("search finds words in both languages", found("kerst") == ["Days until Christmas"] && found("christmas") == found("kerst") && found("accu") == ["Battery"])
+        check("search ignores capitals, accents and order", found("KLÓK foto") == ["Photo with clock"] && found("foto klok") == found("klok foto"))
+        check("search with nonsense finds nothing", found("xqzw").isEmpty)
+        check("every category has widgets", Category.allCases.allSatisfy { found("", $0).count >= 4 })
+        check("every preset is in one category, with its own name", Set(Presets.all.map(\.id)).count == Presets.all.count && Presets.all.filter { $0.category == nil }.count == 1)
+        check("ready-made widgets are recognised by their content", Presets.all.allSatisfy { $0.category == nil || Category.of($0.widget).contains($0.category!) })
+        for preset in Presets.all {
+            for part in preset.widget.elements where part.kind == .symbol && NSImage(systemSymbolName: part.symbol, accessibilityDescription: nil) == nil { check("symbol \(part.symbol)", false) }
+            let inside = CGRect(x: 0, y: 0, width: preset.widget.width, height: preset.widget.height)
+            if !preset.widget.elements.allSatisfy({ inside.contains($0.frame) }) { check("\(preset.id) stays inside its widget", false) }
+        }
+        for code in 0...99 where NSImage(systemSymbolName: Forecast.symbol(code), accessibilityDescription: nil) == nil { check("weather symbol \(code)", false) }
+
+        func moment(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0) -> Date { calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h))! }
+        var count = Element(.countdown)
+        count.moment = moment(2020, 12, 25)
+        check("days since", Countdown.days(count, now: moment(2020, 12, 27, 13), calendar: calendar) == -2)
+        count.yearly = true
+        check("days until, every year", Countdown.days(count, now: moment(2026, 12, 21, 23), calendar: calendar) == 4 && Countdown.days(count, now: moment(2026, 12, 26), calendar: calendar) == 364)
+        check("zero on the day itself", Countdown.days(count, now: moment(2026, 12, 25, 18), calendar: calendar) == 0)
+        check("half of the year", abs((StatKind.year.passed(moment(2026, 7, 2, 12), calendar: calendar) ?? 0) - 0.5) < 0.001)
+        // Known full moon: 21 January 2000 (04:41 GMT); new moon: 12 August 2026 (17:37 GMT, solar eclipse).
+        check("the moon", abs(Moon(moment(2000, 1, 21, 5)).phase - 0.5) < 0.03 && Moon(moment(2026, 8, 12, 18)).light < 0.02)
+
+        let answer = #"{"utc_offset_seconds":3600,"current":{"temperature_2m":-0.4,"apparent_temperature":-4,"relative_humidity_2m":88,"weather_code":71,"is_day":0,"wind_speed_10m":12.3},"daily":{"time":[1766275200,1766361600],"weather_code":[71,null],"temperature_2m_max":[1.2,3],"temperature_2m_min":[-3.6,0],"precipitation_probability_max":[null,10],"sunrise":[1766303000,0],"sunset":[1766331000,0]}}"#
+        let weather = (try? JSONDecoder().decode(Weather.Answer.self, from: Data(answer.utf8)))?.forecast(Place(name: "Test", latitude: 1, longitude: 2), metric: true)
+        check("weather with missing parts", weather?.days.count == 1 && weather?.text(.temperature) == "0°" && weather?.text(.rain) == "–" && weather?.text(.highLow) == "↑1° ↓-4°")
+
+        for theme in Theme.all {
+            check("white text can be read on the colourful style of \(theme.id)", [theme.accent, theme.accent2].allSatisfy { WidgetStyle.contrastWithWhite(NSColor(hex: WidgetStyle.deep($0))) >= 4.4 })
+        }
+        check("a style can be chosen twice, and glass brings a widget back", Presets.all.map(\.widget).allSatisfy { widget in
+            WidgetStyle.allCases.allSatisfy { let once = $0.applied(to: widget, Theme()); return $0.applied(to: once, Theme()) == once }
+        } && WidgetStyle.glass.applied(to: WidgetStyle.colour.applied(to: Presets.widget("System"), Theme()), Theme()).backdrop.glass)
+        var changed = Presets.widget("Habits")
+        changed.elements[1].text = "Piano"; changed.elements[1].x = 99; changed.backdrop.cornerRadius = 3
+        let restored = changed.restored()
+        check("the original design comes back, with your own words", restored?.backdrop == Presets.widget("Habits").backdrop && restored?.elements[1].x == 20 && restored?.elements[1].text == "Piano" && restored?.elements[1].id == changed.elements[1].id)
+        let sizes = Set(Presets.all.filter { $0.widget.backdrop.shape != .none }.map { "\(Int($0.widget.width))x\(Int($0.widget.height))" })
+        print("      sizes:", sizes.sorted().joined(separator: " "))
+
+        // Every setting that can be changed has to be saved: change them all, and compare.
+        var full = Presets.widget("Month calendar")
+        var part = Element(.calendar)
+        (part.color3, part.box, part.before, part.after, part.pattern, part.part) = (Tint(.muted), Tint(.accent), "a", "b", "d MMM", .hours)
+        (part.boxOpacity, part.boxRadius, part.boxPadding, part.shadowColor, part.handWidth) = (0.5, 3, 7, Tint(.accent2), 2)
+        (part.showsWeekdays, part.showsWeekNumbers, part.todayMark, part.weekStart, part.dayCount) = (false, true, .ring, .sunday, 7)
+        (part.showsLow, part.showsRain, part.showsWhen, part.rowSpace, part.focusName, part.breakName) = (false, true, false, 2, "x", "y")
+        (part.showsIcon, part.tick, part.swatchSize, part.iconSize, part.labelBeside) = (false, "star.fill", 2, 0.5, true)
+        (part.angle, part.shadowSize, part.shadowStrength, part.lineSpacing, part.border, part.borderWidth) = (9, 9, 0.9, 9, Tint(.accent), 9)
+        (part.face, part.natural, part.openRing, part.roundEnds, part.trackOpacity, part.segments) = (.hours, true, true, false, 0.9, 9)
+        (part.showsValue, part.showsTitle, part.fadesWeekend, part.showsDays, part.showsStreak) = (false, false, true, false, false)
+        (part.blur, part.saturation, part.brightness, part.sound, part.goesOn) = (9, 0.9, 0.3, "Ping", true)
+        (part.more, part.interval, part.shuffles, part.fades, part.turnsOnClick, part.speed) = (["a.jpg"], 60, true, false, true, 2)
+        full.isBehind = true
+        (full.elements, full.opacity, full.click, full.theme) = ([part], 0.5, Click(.website, "example.com"), Theme.all[2])
+        (full.backdrop.corners, full.backdrop.image, full.backdrop.imageBlur, full.backdrop.imageDim) = ([true, false, true, false], "x.jpg", 3, 0.4)
+        (full.backdrop.shadowColor, full.backdrop.shape, full.backdrop.angle, full.backdrop.shadowSize, full.backdrop.shadowStrength, full.backdrop.edge) = (Tint(.accent), .cut, 9, 9, 0.9, 0.3)
+        let reread = (try? JSONEncoder().encode(full)).flatMap { try? JSONDecoder().decode(Widget.self, from: $0) }
+        check("every new setting is saved", reread == full)
+        let plain = Mirror(reflecting: Element(.calendar)).children, set = Mirror(reflecting: part).children
+        print("      settings of one part:", plain.count, "changed in this test:", zip(plain, set).filter { "\($0.value)" != "\($1.value)" }.count)
+        var own = Element(.date)
+        (own.dateFormat, own.pattern) = ("custom", "yyyy")
+        check("your own notation of a date", Formats.date(moment(2027, 6, 1), own) == "2027")
+        check("week numbers", Month(moment(2027, 2, 9), calendar: { var c = calendar; c.firstWeekday = 2; c.minimumDaysInFirstWeek = 4; return c }()).weekNumbers == [5, 6, 7, 8])
+
+        photos(folder)
+        clock()
+        check("versions are compared as numbers", Updater.isNewer("0.10.0", than: "0.9.2") && !Updater.isNewer("0.1.0", than: "0.1.0") && !Updater.isNewer("0.0.9", than: "0.1.0"))
+        func offer(_ url: String, _ digest: String) -> Updater.Release? { Updater.release(from: Data(#"{"tag_name":"v0.2.0","assets":[{"name":"Widiko.dmg","browser_download_url":"\#(url)","digest":"\#(digest)"}]}"#.utf8)) }
+        check("only a complete and safe update is accepted", offer("https://x/a.dmg", "sha256:ab")?.version == "0.2.0" && offer("http://x/a.dmg", "sha256:ab") == nil && offer("https://x/a.dmg", "") == nil)
+
+        let live = Live(folder: folder)
+        let now = Date(), habit = Element(.habit)
+        for back in [1, 2, 4] { live.toggle(Live.day(now, back), habit.id) }
+        check("days in a row, today still open", Live.streak(live.days(habit.id), now: now) == 2)
+        live.toggle(Live.day(now), habit.id)
+        check("days in a row with today", Live.streak(live.days(habit.id), now: now) == 3)
+        var timer = Element(.timer)
+        (timer.minutes, timer.breakMinutes) = (10, 2)
+        live.startOrPause(timer, now: now)
+        live.startOrPause(timer, now: now.addingTimeInterval(60))
+        check("a paused timer keeps its time", Live.left(live.session(timer.id), timer, now: now.addingTimeInterval(500)) == 540)
+        live.startOrPause(timer, now: now.addingTimeInterval(600))
+        live.finish(now: now.addingTimeInterval(1139))
+        check("a timer does not end early", live.session(timer.id).ends != nil)
+        live.finish(now: now.addingTimeInterval(3000))
+        check("a break follows the work", live.session(timer.id) == Live.Session(isBreak: true) && Live.left(live.session(timer.id), timer, now: now) == 120)
+        live.write("één", habit.id)
+        live.add("#FF0000FF", habit.id); live.add("#00FF00FF", habit.id); live.add("#FF0000FF", habit.id)
+        live.saveNow()
+        let later = Live(folder: folder)
+        check("notes, habits, timers and colours are kept", later.contents == live.contents && later.note(habit.id) == "één" && later.palette(habit.id) == ["#FF0000FF", "#00FF00FF"])
+        later.prune(keeping: Document())
+        check("what belonged to removed widgets is forgotten", later.contents == Live.Contents())
+        var turn = 0.0
+        check("the wheel stops at the chosen option", (0..<200).allSatisfy { round in
+            let index = round % 7, new = Wheel.angle(index, of: 7, after: turn, spot: 0.15)
+            defer { turn = new }
+            return new > turn + 1000 && Wheel.index(at: new, of: 7) == index
+        })
+        check("codes of a colour", CodeStyle.hex.code("#3366CCFF") == "#3366CC" && CodeStyle.rgb.code("#3366CCFF") == "rgb(51, 102, 204)" && CodeStyle.hsl.code("#3366CCFF") == "hsl(220, 60%, 50%)")
+        var link = Element(.button)
+        func site(_ text: String) -> String? { link.target = text; return link.click.website?.absoluteString }
+        check("only real web addresses open", site("example.com") == "https://example.com" && site("http://a.nl/x") == "http://a.nl/x" && site("file:///etc") == nil && site("") == nil)
+
+        // Limits, templates and matching, on every ready-made widget.
+        let template1 = OwnLook(of: Template.all[6].look.applied(to: Presets.widget("System")), name: "x")
+        var problems: [String] = []
+        for preset in Presets.all {
+            let widget = preset.widget
+            func expect(_ ok: Bool, _ what: String) { if !ok { problems.append("\(preset.id): \(what)") } }
+            expect(widget.reference.map { $0.elements.map(\.frame) == widget.elements.map(\.frame) && $0.elements.map(\.fontSize) == widget.elements.map(\.fontSize) } == true, "is its own design")
+            expect(widget.resized(width: widget.width * 1.3, height: widget.height * 0.8).resized(width: widget.width, height: widget.height).looksLike(widget), "another size and back")
+            for shape in BackdropShape.allCases where shape != widget.backdrop.shape {
+                var other = widget
+                other.backdrop.shape = shape; other.fitShape()
+                expect(other.inset >= 0.55, "\(shape) leaves room")
+                other.backdrop.shape = widget.backdrop.shape; other.fitShape()
+                expect(other.looksLike(widget), "\(shape) and back \(zip(other.elements, widget.elements).filter { !$0.looksLike($1) }.map { "\($0.frame) \($1.frame) \($0.fontSize) \($1.fontSize)" }.first ?? "")")
+            }
+            for part in widget.elements where part.kind.usesFont {
+                expect(Limits(element: part, widget: widget, standard: part).fontSize.contains(part.fontSize), "letters of \(part.kind)")
+            }
+            for template in Template.all {
+                let once = template.look.applied(to: widget)
+                expect(template.look.applied(to: once) == once, "template \(template.id) twice")
+            }
+            let mine = template1.applied(to: widget)
+            expect(template1.applied(to: mine).looksLike(mine), "own template twice")
+        }
+        problems.prefix(12).forEach { print("      ", $0) }
+        check("every ready-made widget survives sizes, shapes and templates", problems.isEmpty)
+        for template in Template.all {
+            let theme = template.look.theme
+            check("template \(template.id) can be read", Widget.contrast(NSColor(hex: theme.text), NSColor(hex: theme.background)) > 7 && Widget.contrast(NSColor(hex: theme.muted), NSColor(hex: theme.background)) > 4
+                && WidgetStyle.contrastWithWhite(NSColor(hex: WidgetStyle.companion(theme))) >= 4.4)
+        }
+        func paint(_ colours: [NSColor]) -> CGImage {
+            let context = CGContext(data: nil, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            // From bottom to top.
+            for (index, colour) in colours.enumerated() {
+                context.setFillColor(colour.cgColor)
+                context.fill(CGRect(x: 0, y: 100 * index / colours.count, width: 160, height: 100 / colours.count + 1))
+            }
+            return context.makeImage()!
+        }
+        let half = WallpaperScene(paint([.black, .white]), aspect: 1.6)!
+        check("light and dark parts of a wallpaper", half.isDark(in: CGRect(x: 0.2, y: 0.1, width: 0.3, height: 0.2)) && !half.isDark(in: CGRect(x: 0.2, y: 0.7, width: 0.3, height: 0.2)) && half.hues.isEmpty)
+        check("matching colours can always be read", stride(from: 0.0, to: 1, by: 0.05).allSatisfy { hue in
+            let scene = WallpaperScene(paint([NSColor(colorSpace: .sRGB, hue: hue, saturation: 0.8, brightness: 0.7, alpha: 1), NSColor(colorSpace: .sRGB, hue: (hue + 0.4).truncatingRemainder(dividingBy: 1), saturation: 0.6, brightness: 0.9, alpha: 1)]), aspect: 1.6)!
+            return [true, false].allSatisfy { dark in
+                let theme = scene.theme(dark: dark), paper = NSColor(hex: theme.background)
+                return Widget.contrast(NSColor(hex: theme.text), paper) > 9 && [theme.muted, theme.accent, theme.accent2].allSatisfy { Widget.contrast(NSColor(hex: $0), paper) > 4.4 }
+            }
+        })
+        var both = Document()
+        both.widgets = ["Note", "System", "Clock with date"].map { Presets.widget($0) }
+        both.widgets[1] = WidgetStyle.colour.applied(to: both.widgets[1], Theme())
+        let match = both.matched(half.theme(dark: true), everything: true) { _ in half }
+        check("a match keeps the yellow note and the colourful style", match.theme.id == Theme.matchID && match.widgets[0] == both.widgets[0] && match.widgets[1].theme?.id == Theme.vividID && match.widgets[1].theme != both.widgets[1].theme)
+        let clock = velieko.map { _ in try? JSONDecoder().decode(Velieko.self, from: Data(#"{"clock":{"isOn":true,"x":0.5,"y":0.7,"size":0.2,"datePlace":"own","dateX":0.5,"dateY":0.9,"thickness":44,"kind":7}}"#.utf8)) }??.clock
+        let spot = clock?.places(in: CGSize(width: 1600, height: 1000))
+        check("Velieko's clock is found", clock?.isOn == true && abs((spot?.digits.midX ?? 0) - 800) < 2 && abs((spot?.digits.midY ?? 0) - 700) < 2 && (200...950).contains(spot?.digits.width ?? 0) && abs((spot?.date?.midY ?? 0) - 900) < 2)
+        var crowd: [Widget] = []
+        for _ in 0..<6 {
+            var new = Presets.widget("System").copied()
+            new.screen = NSScreen.main?.key ?? ""
+            if let free = Desktop.freePlace(for: new, among: crowd) { Desktop.place(&new, at: free) }
+            crowd.append(new)
+        }
+        check("new widgets do not lie on each other", crowd.indices.allSatisfy { a in crowd.indices.allSatisfy { a == $0 || !Desktop.frame(of: crowd[a]).intersects(Desktop.frame(of: crowd[$0])) } })
+        var remembered = both
+        (remembered.followsWallpaper, remembered.looks) = (true, [template1])
+        check("templates of your own are kept", (try? JSONDecoder().decode(Document.self, from: JSONEncoder().encode(remembered))) == remembered)
+
+        check("every part can be added, once", Set(AddPart.all) == Set(ElementKind.allCases) && AddPart.all.count == ElementKind.allCases.count)
+
+        let first = UUID(), second = UUID()
+        Live.shared.write("milk", first)
+        Live.shared.toggle("2026-01-02", first)
+        Live.shared.copy(first, to: second)
+        check("a copy of a note has the same text", Live.shared.note(second) == "milk" && Live.shared.days(second) == ["2026-01-02"])
+
+        check("speeds are as precise as they are shown", SystemStats.shown(1234) == 1000 && SystemStats.shown(2_449_000) == 2_400_000 && SystemStats.speed(SystemStats.shown(999_700)) == SystemStats.speed(999_700))
+        let photo = folder.appendingPathComponent("large.jpg")
+        if let context = CGContext(data: nil, width: 2000, height: 1000, bitsPerComponent: 8, bytesPerRow: 8000, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let image = context.makeImage() {
+            try? NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:])?.write(to: photo)
+            let name = Images.add(photo) ?? "", sharp = NSScreen.screens.map(\.backingScaleFactor).max() ?? 2
+            let small = Images.load(name, filling: CGSize(width: 200, height: 200)), whole = Images.load(name, filling: CGSize(width: 1500, height: 900))
+            check("a small widget gets a small photo, still sharp", small.map { $0.size.height >= 200 * sharp && $0.size.width < 1600 } == true && whole.map { ($0.representations.first?.pixelsWide ?? 0) == 2000 } == true)
+            if let url = Images.url(name) { try? FileManager.default.removeItem(at: url) }
+        }
+
+        let stats = SystemStats.shared
+        stats.measure()
+        // macOS counts about once a second.
+        Thread.sleep(forTimeInterval: 1.2)
+        stats.measure()
+        print("      measured:", stats.values.map { "\($0.key.rawValue) \(Int($0.value * 100))%" }.sorted().joined(separator: ", "))
+        check("meters give sensible values", [StatKind.cpu, .memory, .disk].allSatisfy { (0...1).contains(stats.values[$0] ?? -1) })
+
+        for symbol in ElementKind.allCases.map(\.icon) where NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil { check("symbol \(symbol)", false) }
+        print(failures == 0 ? "All good" : "\(failures) failed")
+        return failures == 0
+    }
+}
+
+/// `Widiko --snapshot <folder>`: pictures of all presets, the desktop widgets and the window, then quits.
+enum Snapshots {
+    static func write(to folder: URL, window: NSWindow?) {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            MainActor.assumeIsolated {
+                for (index, preset) in Presets.all.enumerated() {
+                    let theme = Theme.all[index % Theme.all.count]
+                    let renderer = ImageRenderer(content: WidgetView(widget: preset.widget, theme: theme, k: 1, stage: .sample).padding(30).background(Scene(theme: theme)))
+                    renderer.scale = 2
+                    save(renderer.nsImage?.tiffRepresentation.flatMap(NSBitmapImageRep.init), folder.appendingPathComponent(String(format: "preset-%02d.png", index)))
+                }
+            }
+            if CommandLine.arguments.contains("--extremes") {
+                MainActor.assumeIsolated { extremes(folder) }
+                return NSApp.terminate(nil)
+            }
+            let places = try? JSONSerialization.data(withJSONObject: Desktop.shared.diagnostics, options: [.prettyPrinted, .sortedKeys])
+            try? places?.write(to: folder.appendingPathComponent("desktop.json"))
+            pages(folder, window)
+        }
+    }
+
+    /// Every ready-made widget with its settings as far as they go: nothing may fall outside, overlap or disappear.
+    static func extremes(of original: Widget) -> [Widget] {
+        func shaped(_ shape: BackdropShape, _ radius: Double? = nil) -> Widget {
+            var new = original
+            new.backdrop.shape = shape
+            if let radius { new.backdrop.cornerRadius = radius }
+            new.fitShape()
+            return new
+        }
+        func letters(_ large: Bool) -> Widget {
+            var new = original
+            for index in new.elements.indices where new.elements[index].kind.usesFont {
+                let range = Limits(element: original.elements[index], widget: original, standard: original.elements[index]).fontSize
+                new.elements[index].fontSize = large ? range.upperBound : range.lowerBound
+            }
+            return new
+        }
+        if CommandLine.arguments.contains("--templates") { return Template.all.map { $0.look.applied(to: original) } }
+        if CommandLine.arguments.contains("--styles") { return WidgetStyle.allCases.map { $0.applied(to: original, Theme()) } }
+        return [original, original.resized(width: original.widthRange.lowerBound, height: original.height), original.resized(width: original.width, height: original.heightRange.upperBound),
+                shaped(.hexagon), shaped(.capsule), shaped(.cut, original.cornerRange.upperBound), letters(true)] + (0..<3).map { _ in Surprise.random().applied(to: original) }
+    }
+
+    @MainActor private static func extremes(_ folder: URL) {
+        for (row, preset) in Presets.all.enumerated() {
+            for (column, widget) in extremes(of: preset.widget).enumerated() {
+                let theme = Theme(), renderer = ImageRenderer(content: WidgetView(widget: widget, theme: theme, k: 1, stage: .sample).padding(20).background(Scene(theme: widget.theme ?? theme)))
+                save(renderer.nsImage?.tiffRepresentation.flatMap(NSBitmapImageRep.init), folder.appendingPathComponent(String(format: "preset-%02d.png", row * 14 + column)))
+            }
+        }
+    }
+
+    /// Goes through the window like someone would, with a picture of every step.
+    private static func pages(_ folder: URL, _ window: NSWindow?) {
+        let editor = Editor.shared, settings = AppSettings.shared
+        func look(_ theme: UITheme, _ appearance: UIAppearance = .dark) { settings.change { $0.uiTheme = theme; $0.uiAppearance = appearance; $0.uiLook = UILook() } }
+        var steps: [(String, () -> Void)] = [
+            ("0-tour-welcome", { look(.standard); Store.shared.change { $0.widgets = [] }; Tour.shared.start() }),
+            ("0-tour-desktop", { Tour.shared.next() }),
+            ("0-tour-gallery", { Tour.shared.next() }),
+            ("0-tour-change", { Tour.shared.next() }),
+            ("0-tour-look", { Tour.shared.next() }),
+            ("0-tour-close", { Tour.shared.next() }),
+            ("0-tour-begin", { Tour.shared.next() }),
+            ("0-tour-example", { Tour.shared.beginWithExamples() }),
+            ("1-desktop", { look(.standard); while Store.shared.canUndo { Store.shared.undo() } }),
+            ("1a-nothing-chosen", { editor.widgetID = nil }),
+            ("1a-match-all", { editor.matchAll() }),
+            ("1a-match-all-2", { editor.matchAll() }),
+            ("1a-match-one", { Store.shared.undo(); Store.shared.undo(); editor.widgetID = Store.shared.document.widgets[0].id; editor.match(editor.widgetID!) }),
+            ("1a-match-one-2", { editor.match(editor.widgetID!) }),
+            ("1a-template", { editor.widgetID = Store.shared.document.widgets.last!.id; Store.shared.changeWidget(editor.widgetID!) { $0 = Template.all[6].look.applied(to: $0) }; editor.saveLook(of: editor.widget!) }),
+            ("1a-aside", { editor.widgetID = Store.shared.document.widgets[0].id; editor.moveAside(editor.widgetID!) }),
+            ("1b-clock", { Neighbour.shared.change { $0.isOn = true }; editor.chooseClock(); editor.opened = ["velieko", "veliekodate"] }),
+            ("1b-clock-changed", { Neighbour.shared.change { $0.size = 0.3; $0.fadesTo = "#FF5CA8"; $0.y = 0.62; $0.kind = "digital" } }),
+            ("1b-clock-rounded", { settings.change { $0.uiLook.letters = .rounded } }),
+            ("1b-photos", {
+                settings.change { $0.uiLook.letters = .standard }
+                editor.opened = []
+                editor.show()
+                editor.add(Presets.widget("Photo album"))
+                guard let folder = ProcessInfo.processInfo.environment["WIDIKO_PHOTOS"] else { return }
+                Images.add([URL(fileURLWithPath: folder)]) { names in if let id = editor.widgetID { editor.give(names, to: id) } }
+            }),
+            ("1b-photos-2", {}),
+            ("1b-photos-next", { if let photo = editor.widget?.elements.first { Album.shared.next(photo.id) } }),
+            ("1b-photos-edit", { editor.isEditing = true; editor.elementID = editor.widget?.elements.first?.id }),
+            ("1b-photos-gif", { editor.isEditing = false; if let photo = editor.widget?.elements.first { editor.changeElement(photo.id) { $0.photos = $0.photos.filter(Images.isMoving) } } }),
+            ("1b-photos-gif-2", {}),
+            ("1b-behind", {
+                for _ in 0..<5 { editor.undo() }
+                editor.widgetID = Store.shared.document.widgets[0].id
+                Store.shared.changeWidget(editor.widgetID!) { $0.isBehind = true; $0.scale = 2; $0.centerY = 0.55 }
+            }),
+            ("1b-behind-2", {}),
+            ("1b-gallery", { editor.undo(); editor.tab = .gallery }),
+            ("1b-weather", { editor.category = .weather }),
+            ("1b-handy", { editor.category = .tools }),
+            ("1c-search", { editor.category = nil; editor.query = "dagen" }),
+            ("1d-nothing", { editor.query = "eenhoorn" }),
+            ("2-edit", { editor.tab = .widgets; editor.widgetID = Store.shared.document.widgets.last?.id; editor.isEditing = true; editor.query = "" }),
+            ("2b-add", { editor.isAdding = true }),
+            ("2c-text", { editor.isAdding = false; editor.widgetPage = .text }),
+            ("2d-more", { editor.widgetPage = .more }),
+            ("3-element", { editor.elementID = editor.widget?.elements.first?.id; editor.opened = ["stat"] }),
+            ("3a-look", { editor.elementPage = .look; editor.opened = ["colour"] }),
+            ("3a-place", { editor.elementPage = .place }),
+            ("3b-custom", {
+                // One widget changed in every way, to see that everything can be combined.
+                Store.shared.changeWidget(editor.widgetID!) { widget in
+                    widget.backdrop.shape = .cut; widget.backdrop.corners = [true, false, true, false]; widget.backdrop.shadowColor = Tint(.accent2); widget.backdrop.shadowStrength = 0.9
+                    widget.elements = [
+                        Presets.element(.calendar, 16, 14, 130, 142) { $0.showsWeekNumbers = true; $0.todayMark = .square; $0.weekStart = .sunday; $0.color3 = Tint(.accent2) },
+                        Presets.element(.weather, 164, 14, 180, 72) { $0.weather = .forecast; $0.natural = true; $0.dayCount = 7; $0.showsLow = false; $0.showsRain = true },
+                        Presets.element(.time, 170, 104, 90, 40) { $0.fontSize = 28; $0.box = Tint(.accent); $0.boxOpacity = 0.9; $0.color = Tint(.background); $0.after = " uur" },
+                        Presets.element(.button, 276, 100, 70, 48) { $0.target = "/System/Applications/Calendar.app"; $0.text = "Agenda"; $0.labelBeside = true; $0.fontSize = 12 }
+                    ]
+                }
+                editor.elementID = editor.widget?.elements[2].id; editor.elementPage = .content; editor.opened = ["words"]
+            }),
+            ("3c-hexagon", { Store.shared.changeWidget(editor.widgetID!) { $0.backdrop.shape = .hexagon; $0.elements.removeLast(3); $0.fitShape() }; editor.elementID = nil; editor.widgetPage = .background; editor.opened = ["backdrop"] }),
+            ("3d-moving-style", { editor.add(Presets.widget("Clock on moving colours")); editor.isEditing = true; editor.elementID = nil; editor.widgetPage = .style; editor.opened = [] }),
+            ("3d-moving-glass", { Store.shared.changeWidget(editor.widgetID!) { $0 = WidgetStyle.glass.applied(to: $0, Store.shared.document.theme) } }),
+            ("3d-moving-outline", { Store.shared.changeWidget(editor.widgetID!) { $0 = WidgetStyle.outline.applied(to: $0, Store.shared.document.theme) } }),
+            ("3d-moving-background", { editor.undo(); editor.undo(); editor.widgetPage = .background }),
+            ("3d-moving-part", { editor.elementPage = .content; editor.elementID = editor.widget?.elements.first?.id }),
+            ("3d-bar", { Store.shared.changeWidget(editor.widgetID!) { $0.elements.append(Presets.element(.stat, 20, 150, 300, 10) { $0.statStyle = .bar }); $0.elements[1].italic = true; $0.elements[2].italic = true }; editor.elementID = editor.widget?.elements.last?.id }),
+            ("3d-bar-look", { editor.elementPage = .look; editor.opened = ["font"] }),
+            ("3d-photo-background", {
+                editor.add(Presets.widget("Photo")); editor.isEditing = true; editor.elementID = nil; editor.widgetPage = .background; editor.opened = []
+                guard let folder = ProcessInfo.processInfo.environment["WIDIKO_PHOTOS"] else { return }
+                Images.add([URL(fileURLWithPath: folder)]) { names in if let id = editor.widgetID { editor.give([names[0]], to: id) } }
+            }),
+            ("3d-photo-background-2", {}),
+            ("3d-photo-style", { editor.widgetPage = .style }),
+            ("4-look", { editor.isEditing = false; editor.tab = .look; look(.space) }),
+            ("5-look-own", { settings.change { $0.uiLook.background = .wallpaper; $0.uiLook.accent = UILook.wallpaper; $0.uiLook.letters = .rounded; $0.uiLook.corners = 22 } }),
+            ("6-look-light", { look(.sunset, .light) }),
+            ("7-settings", { editor.tab = .settings; look(.frost) }),
+            ("7-settings-no-icon", { AppSettings.shared.change { $0.showsMenuIcon = false } }),
+            ("8-blur", { editor.tab = .widgets; look(.blur) }),
+            ("9-aurora", { look(.aurora) }),
+            ("9a-small", { look(.standard, .light); window?.setContentSize(NSSize(width: 920, height: 640)) }),
+            ("9a-small-edit", { editor.isEditing = true }),
+            ("9a-small-gallery", { editor.isEditing = false; editor.tab = .gallery }),
+            ("9b-empty", { editor.tab = .widgets; window?.setContentSize(NSSize(width: 1120, height: 728));  look(.standard); Store.shared.change { $0.widgets = [] } })
+        ]
+        func next() {
+            guard !steps.isEmpty else { return NSApp.terminate(nil) }
+            let (name, step) = steps.removeFirst()
+            step()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                capture(window?.contentView, folder.appendingPathComponent(name + ".png"))
+                // Also on the desktop itself: a GIF that moves, and what is behind the landscape.
+                if name.hasPrefix("1b-photos") || name.hasPrefix("1b-behind") || name.hasPrefix("3d-moving"), let id = editor.widgetID { capture(Desktop.shared.panel(id)?.contentView, folder.appendingPathComponent(name + "-panel.png")) }
+                // A list that is open is a window of its own.
+                if editor.isAdding { capture(popover?.contentView, folder.appendingPathComponent(name + "-list.png")) }
+                next()
+            }
+        }
+        next()
+    }
+
+    static var popover: NSWindow? { NSApp.windows.first { $0.isVisible && $0.className.contains("Popover") } }
+
+    /// What is really on the screen. An app may do this with its own windows without permission.
+    static func capture(_ view: NSView?, _ file: URL) {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let number = view?.window?.windowNumber,
+              let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+        // 8: only this window, 1: without its shadow.
+        guard let image = unsafeBitCast(symbol, to: Capture.self)(.null, 8, UInt32(number), 1)?.takeRetainedValue() else { return }
+        save(NSBitmapImageRep(cgImage: image), file)
+    }
+
+    private static func save(_ image: NSBitmapImageRep?, _ file: URL) {
+        try? image?.representation(using: .png, properties: [:])?.write(to: file)
+    }
+}
+
+/// `Widiko --mouse-test`: clicks and drags in the window, with events that only this app gets.
+enum MouseTest {
+    static func run(in window: NSWindow) {
+        guard ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil else { return print("Set WIDIKO_HOME first") }
+        let store = Store.shared, editor = Editor.shared
+        window.setContentSize(NSSize(width: 1120, height: 728))
+        // The places below belong to the Dutch texts: buttons are as wide as their words.
+        AppSettings.shared.change { $0.language = "nl" }
+        var failures = 0
+        func check(_ name: String, _ ok: Bool) {
+            print(ok ? "ok    " : "FAILED", name, ok ? "" : "(app in front: \(NSApp.isActive), window has the keyboard: \(window.isKeyWindow), mouse button down: \(NSEvent.pressedMouseButtons), drags seen: \(drags))")
+            if !ok { failures += 1 }
+        }
+        var drags = 0
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { drags += 1; return $0 }
+        /// Points from the top left corner of the window.
+        func post(_ type: NSEvent.EventType, _ x: Double, _ y: Double, _ target: NSWindow? = nil) {
+            let target = target ?? window, place = NSPoint(x: x, y: target.frame.height - y)
+            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: target.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            NSApp.postEvent(event, atStart: false)
+        }
+        func click(_ x: Double, _ y: Double, _ target: NSWindow? = nil) { post(.leftMouseDown, x, y, target); post(.leftMouseUp, x, y, target) }
+        func drag(_ x: Double, _ y: Double, _ dx: Double, _ dy: Double) {
+            post(.leftMouseDown, x, y)
+            for step in 1...10 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) * 0.03) { post(.leftMouseDragged, x + dx * Double(step) / 10, y + dy * Double(step) / 10) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { post(.leftMouseUp, x + dx, y + dy) }
+        }
+        /// A click in a widget on the desktop itself, in points of its canvas.
+        func onDesktop(_ index: Int, _ x: Double, _ y: Double) {
+            guard let panel = Desktop.shared.panel(store.document.widgets[index].id) else { return }
+            for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(with: kind, location: NSPoint(x: x + Desktop.margin, y: panel.frame.height - Desktop.margin - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        /// A button in the small bar above the first widget in the preview.
+        func tool(_ index: Int) {
+            guard let area = NSScreen.with(key: store.document.widgets[0].screen)?.frame else { return }
+            let frame = Desktop.frame(of: store.document.widgets[0]), k = 774.0 / area.width
+            click(20 + (frame.midX - area.minX) * k + Double(index - 1) * 28, 58 + (area.maxY - frame.maxY) * k - 24)
+        }
+        func part(_ widget: Int, _ element: Int = 0) -> Element { store.document.widgets[widget].elements[element] }
+        func type(_ text: String, _ target: NSWindow? = nil) {
+            for letter in text.map(String.init) {
+                for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                    guard let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (target ?? window).windowNumber,
+                                                       context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: 0) else { continue }
+                    NSApp.postEvent(event, atStart: false)
+                }
+            }
+        }
+        var before = store.document, frame = window.frame
+        var steps: [(() -> Void, () -> Void)] = [
+            ({ click(627, 26) }, { check("click on the tab Look", editor.tab == .look) }),
+            ({ click(357, 26) }, { check("click on the tab Desktop", editor.tab == .widgets) }),
+            ({ before = store.document; drag(407, 180, 60, 90) }, {
+                let old = before.widgets[0], new = store.document.widgets[0]
+                check("drag the clock in the preview", new.centerX > old.centerX + 0.05 && new.centerY < old.centerY - 0.1 && editor.widgetID == new.id)
+                check("dragging does not move the window", window.frame == frame)
+                store.undo()
+                check("one undo puts it back", store.document == before)
+            }),
+            ({ editor.widgetID = nil; drag(407, 180, 60, 90) }, {
+                check("drag a widget that was not selected", store.document.widgets[0].centerX > before.widgets[0].centerX + 0.05 && editor.widgetID == before.widgets[0].id)
+                store.undo()
+            }),
+            ({ drag(517, 237, 40, 20) }, {
+                let old = before.widgets[0], new = store.document.widgets[0], a = Desktop.frame(of: old), b = Desktop.frame(of: new)
+                check("drag the corner of a widget", new.scale > old.scale + 0.05 && abs(a.minX - b.minX) < 2 && abs(a.maxY - b.maxY) < 2)
+                store.undo()
+            }),
+            ({ click(303, 607) }, { check("click on a card selects the widget", editor.widgetID == store.document.widgets[1].id) }),
+            ({ click(72, 607) }, { check("the plus goes to the ready-made widgets", editor.tab == .gallery) }),
+            ({ click(247, 182) }, { check("click on a ready-made widget adds it and shows the desktop", store.document.widgets.count == before.widgets.count + 1 && editor.tab == .widgets && editor.widgetID == store.document.widgets.last?.id); store.undo(); editor.widgetID = store.document.widgets[2].id }),
+            ({ click(955, 125) }, { check("Edit widget opens the editor", editor.isEditing); before = store.document }),
+            ({ drag(192, 323, 40, 30) }, {
+                let old = before.widgets[2].elements[0], new = store.document.widgets[2].elements[0]
+                check("drag an element", new.x > old.x + 5 && new.y > old.y + 2 && editor.elementID == new.id)
+                store.undo()
+                check("one undo puts the element back", store.document == before)
+            }),
+            ({ drag(282, 413, 40, 30) }, {
+                let old = before.widgets[2].elements[0], new = store.document.widgets[2].elements[0]
+                check("drag the corner of an element", new.width > old.width + 5 && new.height > old.height + 5 && new.x == old.x)
+            }),
+            ({ click(1037, 106) }, { check("click on the settings of the place", editor.elementPage == .place) }),
+            ({ click(104, 656) }, { check("the list of parts opens", editor.isAdding && Snapshots.popover != nil) }),
+            ({ click(67, 226, Snapshots.popover) }, { check("add a text", store.document.widgets[2].elements.last?.kind == .text && store.document.widgets[2].elements.count == before.widgets[2].elements.count + 1) }),
+            ({ click(252, 656) }, { check("the whole widget is chosen again", editor.elementID == nil && editor.isEditing) }),
+            ({ click(1076, 699) }, { check("Done goes back", !editor.isEditing) }),
+            ({ editor.widgetID = store.document.widgets[0].id; before = store.document }, {}),
+            ({ click(887, 255) }, { check("Find match gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
+            ({ click(887, 255) }, { check("Find match again gives another one", store.document != before && !editor.isEditing); before = store.document }),
+            ({ click(1020, 255) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); before = store.document }),
+            ({ click(865, 486) }, { check("click on a template", store.document.widgets[0] == Template.all[0].look.applied(to: before.widgets[0])); store.undo(); store.undo(); store.undo(); store.undo(); editor.isEditing = true; editor.widgetPage = .background; editor.widgetID = store.document.widgets[2].id }),
+            ({ store.changeWidget(editor.widgetID!) { $0.backdrop.shape = .hexagon; $0.fitShape() } }, {}),
+            ({ click(866, 155) }, { check("the arrow next to a setting brings it back", editor.widget.map { $0.backdrop.shape == .rounded && $0.inset == 1 } == true); store.undo(); store.undo(); editor.isEditing = false; editor.widgetPage = .style; editor.widgetID = store.document.widgets[0].id; before = store.document }),
+            ({ tool(2) }, { check("the bin on the preview removes the widget", store.document.widgets.count == before.widgets.count - 1 && !store.document.widgets.contains { $0.id == before.widgets[0].id }); store.undo(); editor.widgetID = nil }),
+            ({ editor.tab = .gallery }, {}),
+            ({ click(589, 73) }, { check("click on a category", editor.category == .weather); before = store.document }),
+            ({ click(91, 145) }, { check("add a widget from the category", store.document.widgets.count == before.widgets.count + 1 && store.document.widgets.last?.elements.contains { $0.kind == .weather } == true) }),
+            ({ store.change { $0.widgets = ["Note", "Focus timer", "Habits", "Wheel of choices", "Month calendar"].map { Presets.widget($0).copied() } } }, {
+                check("widgets to click are above the desktop icons, others below", store.document.widgets.allSatisfy { widget in
+                    guard let panel = Desktop.shared.panel(widget.id) else { return false }
+                    return panel.ignoresMouseEvents != widget.isInteractive && (panel.level.rawValue > Int(CGWindowLevelForKey(.desktopIconWindow))) == widget.isInteractive
+                })
+            }),
+            ({ onDesktop(1, 90, 90) }, { check("start the timer", Live.shared.session(part(1).id).ends != nil) }),
+            ({ onDesktop(1, 90, 90) }, { check("pause the timer", Live.shared.session(part(1).id).left != nil) }),
+            ({ onDesktop(2, 30, 60) }, { check("tick a habit", Live.shared.days(part(2, 1).id) == [Live.day(Date())]) }),
+            ({ onDesktop(0, 60, 60) }, {
+                check("a click in the note takes the keyboard", Desktop.shared.panel(store.document.widgets[0].id)?.firstResponder is NSTextView)
+                type("hoi", Desktop.shared.panel(store.document.widgets[0].id))
+            }),
+            ({ onDesktop(3, 115, 70) }, {}), ({}, {}), ({}, {}), ({}, {}),
+            ({}, {
+                // To look at: the wheel after a turn, the ticked habit, the paused timer.
+                for (index, name) in ["note", "timer", "habits", "wheel"].enumerated() {
+                    Snapshots.capture(Desktop.shared.panel(store.document.widgets[index].id)?.contentView, AppInfo.support.appendingPathComponent(name + ".png"))
+                }
+            }),
+            ({}, { check("write a note", Live.shared.note(part(0).id) == "hoi") }),
+            ({ editor.tab = .gallery }, {}),
+            ({ click(129, 73); type("moon") }, { check("type in the search field", editor.query == "moon") })
+        ]
+        // With a Velieko to talk to: only its clock, because its card moves the others along.
+        if Neighbour.shared.canEdit, let screen = editor.screen {
+            let neighbour = Neighbour.shared, k = 774.0 / screen.frame.width
+            var old = VeliekoClock()
+            func spot(_ corner: Bool) -> (Double, Double) {
+                let whole = neighbour.clock.whole(in: screen.frame.size)
+                return (20 + (corner ? whole.maxX * k + 3 : whole.midX * k), 58 + (screen.frame.height - (corner ? whole.minY : whole.midY)) * k + (corner ? 3 : 0))
+            }
+            steps = [
+                ({ store.change { $0.widgets = [] }; neighbour.change { $0 = VeliekoClock(); $0.isOn = true } }, { old = neighbour.clock }),
+                ({ click(187, 607) }, { check("click on the card of the clock", editor.isClock) }),
+                ({ editor.chooseNothing(); let (x, y) = spot(false); drag(x, y, 90, 60) }, {
+                    check("drag Velieko's clock", editor.isClock && neighbour.clock.x > old.x + 0.05 && neighbour.clock.y < old.y - 0.05)
+                }),
+                ({ let (x, y) = spot(true); drag(x, y, 60, 30) }, { check("make Velieko's clock larger", neighbour.clock.size > old.size + 0.01) }),
+                ({}, {}), ({}, {}),
+                ({ neighbour.refresh() }, { check("Velieko took it over", neighbour.clock.size > old.size + 0.01 && Velieko.read()?.clock == neighbour.clock); editor.undo(); editor.undo(); check("two steps back", neighbour.clock == old) }),
+                ({}, {}), ({}, {}), ({}, { check("also in Velieko", Velieko.read()?.clock == old) })
+            ]
+        }
+        func next(_ index: Int) {
+            guard index < steps.count else {
+                print(failures == 0 ? "All good" : "\(failures) failed")
+                return NSApp.terminate(nil)
+            }
+            steps[index].0()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { steps[index].1(); next(index + 1) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { frame = window.frame; next(0) }
+    }
+}

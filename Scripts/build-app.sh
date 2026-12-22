@@ -1,0 +1,88 @@
+#!/bin/zsh
+# Builds Widiko.app with only the Command Line Tools (no Xcode required).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+VERSION="0.1.0"
+BUILD="1"
+
+# For Apple Silicon and Intel when possible, otherwise only for this Mac.
+UNIVERSAL=(--arch arm64 --arch x86_64)
+if swift build -c release "${UNIVERSAL[@]}"; then
+  BINARY="$(swift build -c release "${UNIVERSAL[@]}" --show-bin-path)/Widiko"
+else
+  echo "Universal build unavailable; building for this Mac only." >&2
+  swift build -c release
+  BINARY="$(swift build -c release --show-bin-path)/Widiko"
+fi
+echo "Architectures: $(lipo -archs "$BINARY")"
+
+if [ ! -f Resources/AppIcon.icns ]; then
+  mkdir -p .build/icon.iconset Resources
+  swift Scripts/build-icon.swift .build/icon.iconset
+  iconutil -c icns .build/icon.iconset -o Resources/AppIcon.icns
+fi
+
+# Put together outside the project: macOS adds file attributes to apps in
+# Documents, which makes signing fail.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+APP="$WORK/Widiko.app"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BINARY" "$APP/Contents/MacOS/Widiko"
+strip -S -x "$APP/Contents/MacOS/Widiko"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+
+cat > "$APP/Contents/Info.plist" << PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Widiko</string>
+  <key>CFBundleDisplayName</key><string>Widiko</string>
+  <key>CFBundleIdentifier</key><string>io.github.catelixs.widiko</string>
+  <key>CFBundleExecutable</key><string>Widiko</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>nl</string></array>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>NSCalendarsUsageDescription</key><string>To show your appointments in a widget. They stay on your Mac.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>To show your appointments in a widget. They stay on your Mac.</string>
+  <key>NSRemindersUsageDescription</key><string>To show your reminders in a widget. They stay on your Mac.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>To show your reminders in a widget. They stay on your Mac.</string>
+  <key>LSUIElement</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+
+mkdir -p "$APP/Contents/Resources/en.lproj" "$APP/Contents/Resources/nl.lproj"
+echo '/* The texts in Info.plist are English. */' > "$APP/Contents/Resources/en.lproj/InfoPlist.strings"
+cat > "$APP/Contents/Resources/nl.lproj/InfoPlist.strings" << 'STRINGS'
+"NSCalendarsUsageDescription" = "Om je afspraken in een widget te tonen. Ze blijven op je Mac.";
+"NSCalendarsFullAccessUsageDescription" = "Om je afspraken in een widget te tonen. Ze blijven op je Mac.";
+"NSRemindersUsageDescription" = "Om je herinneringen in een widget te tonen. Ze blijven op je Mac.";
+"NSRemindersFullAccessUsageDescription" = "Om je herinneringen in een widget te tonen. Ze blijven op je Mac.";
+STRINGS
+
+xattr -cr "$APP"
+# With an Apple Developer account: SIGN_IDENTITY="Developer ID Application: …"
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+else
+  codesign --force --sign - "$APP"
+fi
+codesign --verify --strict "$APP"
+if grep -rqaF "$HOME" "$APP"; then
+  echo "Stopped: the app contains the path of your home folder." >&2
+  exit 1
+fi
+rm -rf "$ROOT/Widiko.app"
+ditto "$APP" "$ROOT/Widiko.app"
+echo "Built $ROOT/Widiko.app"
