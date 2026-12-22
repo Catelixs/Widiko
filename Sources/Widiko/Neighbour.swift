@@ -40,6 +40,7 @@ final class Neighbour: ObservableObject {
         }
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification).sink { [weak self] _ in self?.changed(after: 1) }.store(in: &subscriptions)
         Store.shared.$document.debounce(for: .seconds(1), scheduler: DispatchQueue.main).sink { [weak self] in self?.tell($0) }.store(in: &subscriptions)
+        Desktop.shared.$guests.dropFirst().debounce(for: .seconds(1), scheduler: DispatchQueue.main).sink { [weak self] _ in self?.tell(Store.shared.document) }.store(in: &subscriptions)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(veliekoIsReady), name: Self.ready, object: Self.partner, suspensionBehavior: .deliverImmediately)
         refresh()
         post(Self.ask)
@@ -114,7 +115,7 @@ final class Neighbour: ObservableObject {
     }
 
     func isOverClock(_ widget: Widget) -> Bool {
-        guard widget.visible, let screen = NSScreen.with(key: widget.screen) else { return false }
+        guard widget.visible, let widget = Desktop.present(widget), let screen = NSScreen.with(key: widget.screen) else { return false }
         let frame = Desktop.frame(of: widget)
         return clockAreas(on: screen).contains { let shared = $0.intersection(frame); return !shared.isNull && shared.width > 6 && shared.height > 6 }
     }
@@ -254,7 +255,7 @@ final class Neighbour: ObservableObject {
     private var told: Data?
     private func tell(_ document: Document) {
         var screens: [String: [[Double]]] = [:]
-        for widget in document.showsWidgets ? document.widgets.filter(\.visible) : [] {
+        for widget in document.showsWidgets ? Desktop.present(document.widgets) : [] {
             guard let key = NSScreen.with(key: widget.screen)?.key else { continue }
             let area = Desktop.area(of: widget)
             guard !area.isNull else { continue }
@@ -272,7 +273,7 @@ extension Desktop {
     static func freePlace(for widget: Widget, among others: [Widget]) -> CGRect? {
         guard let screen = NSScreen.with(key: widget.screen) else { return nil }
         let frame = frame(of: widget), area = screen.visibleFrame.insetBy(dx: 20, dy: 20), gap = 16.0
-        let taken = others.filter { $0.id != widget.id && $0.visible }.map(Self.frame) + Neighbour.shared.clockAreas(on: screen)
+        let taken = present(others).filter { $0.id != widget.id }.map(Self.frame) + Neighbour.shared.clockAreas(on: screen)
         func isFree(_ place: CGRect) -> Bool { taken.allSatisfy { !$0.insetBy(dx: -gap + 0.5, dy: -gap + 0.5).intersects(place) } }
         if isFree(frame) { return frame }
         guard frame.width <= area.width, frame.height <= area.height else { return nil }
@@ -293,8 +294,8 @@ extension Desktop {
 extension Editor {
     /// Out of the way of Velieko's clock and the other widgets.
     func moveAside(_ id: UUID) {
-        guard let widget = Store.shared.widget(id), let place = Desktop.freePlace(for: widget, among: Store.shared.document.widgets) else { return NSSound.beep() }
-        Store.shared.changeWidget(id) { Desktop.place(&$0, at: place) }
+        guard let widget = Store.shared.widget(id).flatMap(Desktop.present), let place = Desktop.freePlace(for: widget, among: Store.shared.document.widgets) else { return NSSound.beep() }
+        Store.shared.changeWidget(id) { $0.scale = widget.scale; Desktop.place(&$0, at: place) }
     }
 }
 

@@ -64,6 +64,12 @@ struct SettingTitle: View {
     }
 }
 
+/// A list keeps the colour of its text when the window goes from dark to light, so it is made again then.
+struct FreshColours: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View { content.id(scheme) }
+}
+
 /// Text on the left, a control on the right.
 struct Row<Control: View>: View {
     let title: String
@@ -76,7 +82,7 @@ struct Row<Control: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) { SettingTitle(title: title, reset: reset); Spacer(minLength: 8); control.labelsHidden() }.frame(minHeight: 22)
+        HStack(spacing: 6) { SettingTitle(title: title, reset: reset); Spacer(minLength: 8); control.labelsHidden().modifier(FreshColours()) }.frame(minHeight: 22)
     }
 }
 

@@ -155,6 +155,8 @@ struct Preferences: Codable, Equatable {
     var knowsBasics = false
     var checksForUpdates = true
     var showsMenuIcon = true
+    /// The widgets of an unplugged screen are shown on the first screen for as long as it is away.
+    var showsGuests = true
 
     init() {}
 
@@ -164,7 +166,7 @@ struct Preferences: Codable, Equatable {
         uiAppearance = c.value(.uiAppearance, uiAppearance); uiLook = c.value(.uiLook, uiLook)
         place = (try? c.decodeIfPresent(Place.self, forKey: .place)) ?? nil
         knowsBasics = c.value(.knowsBasics, knowsBasics); checksForUpdates = c.value(.checksForUpdates, checksForUpdates)
-        showsMenuIcon = c.value(.showsMenuIcon, showsMenuIcon)
+        showsMenuIcon = c.value(.showsMenuIcon, showsMenuIcon); showsGuests = c.value(.showsGuests, showsGuests)
     }
 }
 

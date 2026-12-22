@@ -126,5 +126,7 @@ De app zoekt één keer per dag en vervangt zichzelf pas na een klik, als de con
 - `--snapshot <map>` maakt afbeeldingen van alle widgets en elke pagina.
 - `--settings-test` (debug-build, met `WIDIKO_HOME`, ± 2 minuten) bedient elke instelling van elk onderdeel van elke widget en kijkt of het beeld verandert. Doet een instelling niets, dan hoort hij grijs te zijn met een reden: die staan in `Reasons.swift`.
 - `--mouse-test` klikt en sleept in het venster (alleen met `WIDIKO_HOME`). De plekken staan in de code: pas ze aan als de indeling verandert. De test draait daarom altijd in het Nederlands.
+- `--screens-test` (debug-build, met `WIDIKO_HOME` en twee schermen) verplaatst en kopieert tussen schermen. Koppel het tweede scherm los bij `UNPLUG` en weer aan bij `CONNECT`.
+- `WIDIKO_EXTRA_SCREEN=<naam>` (debug-build) toont het venster alsof er een tweede scherm is.
 - `WIDIKO_WALLPAPER=<foto>` toont die foto in de preview in plaats van je eigen wallpaper.
 - Zet `WIDIKO_HOME=<map>` om niet met je eigen widgets te testen.

@@ -97,7 +97,7 @@ final class Editor: ObservableObject {
     }
 
     func duplicate(_ id: UUID) {
-        guard let original = store.widget(id) else { return }
+        guard let original = store.widget(id).map({ Desktop.present($0) ?? $0 }) else { return }
         var copy = original.copied()
         for (old, new) in zip(original.elements, copy.elements) { Live.shared.copy(old.id, to: new.id) }
         copy.centerX = min(copy.centerX + 0.03, 0.95)

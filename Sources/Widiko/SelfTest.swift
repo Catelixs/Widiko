@@ -143,7 +143,7 @@ enum SelfTest {
         }
 
         var quiet = Preferences()
-        (quiet.showsMenuIcon, quiet.checksForUpdates, quiet.knowsBasics) = (false, false, true)
+        (quiet.showsMenuIcon, quiet.checksForUpdates, quiet.knowsBasics, quiet.showsGuests) = (false, false, true, false)
         check("settings of the app are saved", (try? JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(quiet))) == quiet && Preferences().showsMenuIcon)
         let look = try? JSONDecoder().decode(Preferences.self, from: Data(#"{"uiTheme":"space","uiLook":{"corners":99,"letters":"unknown"}}"#.utf8))
         check("a look with odd values is repaired", look?.uiTheme == .space && look?.uiLook.corners == 24 && look?.uiLook.letters == .standard)
@@ -327,6 +327,30 @@ enum SelfTest {
             crowd.append(new)
         }
         check("new widgets do not lie on each other", crowd.indices.allSatisfy { a in crowd.indices.allSatisfy { a == $0 || !Desktop.frame(of: crowd[a]).intersects(Desktop.frame(of: crowd[$0])) } })
+        // A screen is unplugged: its widgets get a free place here and nothing is saved about that.
+        var lost = ["Note", "Photo", "Clock with date", "Battery"].enumerated().map { index, name -> Widget in
+            var new = Presets.widget(name).copied()
+            (new.screen, new.centerX, new.centerY, new.scale) = ("unplugged", 0.97, 0.95 - Double(index) * 0.02, index == 0 ? 4 : 1)
+            return new
+        }
+        lost.append({ var twin = crowd[0].copied(); twin.screen = "unplugged"; return twin }())
+        let guests = Desktop.findGuests(crowd + lost, before: Guests(), shows: true)
+        let homes = crowd.map(Desktop.frame), placed = lost.compactMap { widget -> CGRect? in
+            guard let place = guests.places[widget.id] else { return nil }
+            var new = widget
+            (new.screen, new.centerX, new.centerY, new.scale) = (place.screen, place.x, place.y, place.scale)
+            return Desktop.frame(of: new)
+        }
+        check("widgets of an unplugged screen get a free place", placed.count == 4 && guests.hidden.count == 1 && (homes + placed).indices.allSatisfy { a in
+            a < homes.count || (homes + placed).indices.allSatisfy { a == $0 || !(homes + placed)[a].intersects((homes + placed)[$0]) } })
+        if let area = NSScreen.screens.first?.visibleFrame.insetBy(dx: -1, dy: -1) { check("and can be seen completely", placed.allSatisfy(area.contains)) }
+        check("a copy of what is already here is not shown twice", guests.hidden.contains(lost[4].id))
+        check("they do not jump around", Desktop.findGuests(crowd + lost, before: guests, shows: true) == guests)
+        check("or they wait until the screen is back", Desktop.findGuests(crowd + lost, before: guests, shows: false).hidden.count == lost.count)
+        check("nothing moves when no screen is away", Desktop.findGuests(crowd, before: guests, shows: true) == Guests() && Desktop.findGuests(lost, before: Guests(), shows: true) == Guests())
+        let carried = crowd[0].carried(from: CGSize(width: 1440, height: 900), to: CGSize(width: 2880, height: 1800))
+        check("a layout keeps its proportions on a larger screen", carried.scale == crowd[0].scale * 2 && carried.centerX == crowd[0].centerX)
+
         var remembered = both
         (remembered.followsWallpaper, remembered.looks) = (true, [template1])
         check("templates of your own are kept", (try? JSONDecoder().decode(Document.self, from: JSONEncoder().encode(remembered))) == remembered)
@@ -439,6 +463,8 @@ enum Snapshots {
             ("1a-match-one-2", { editor.match(editor.widgetID!) }),
             ("1a-template", { editor.widgetID = Store.shared.document.widgets.last!.id; Store.shared.changeWidget(editor.widgetID!) { $0 = Template.all[6].look.applied(to: $0) }; editor.saveLook(of: editor.widget!) }),
             ("1a-aside", { editor.widgetID = Store.shared.document.widgets[0].id; editor.moveAside(editor.widgetID!) }),
+            ("1a-screen-away", { Store.shared.changeWidget(Store.shared.document.widgets[0].id) { $0.screen = "unplugged" } }),
+            ("1a-screen-stays", { editor.move(editor.widgetID!, to: NSScreen.screens[0].key) }),
             ("1b-clock", { Neighbour.shared.change { $0.isOn = true }; editor.chooseClock(); editor.opened = ["velieko", "veliekodate"] }),
             ("1b-clock-changed", { Neighbour.shared.change { $0.size = 0.3; $0.fadesTo = "#FF5CA8"; $0.y = 0.62; $0.kind = "digital" } }),
             ("1b-clock-rounded", { settings.change { $0.uiLook.letters = .rounded } }),

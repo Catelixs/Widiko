@@ -20,6 +20,10 @@ final class Desktop: ObservableObject {
 
     /// While arranging, widgets float above everything and can be dragged.
     @Published private(set) var isArranging = false
+    /// The widgets of an unplugged screen, see `Screens.swift`.
+    @Published private(set) var guests = Guests()
+    /// The connected screens; the window redraws when they change.
+    @Published private(set) var screens = NSScreen.screens.map(\.key)
     var onEdit: ((UUID) -> Void)?
     var onArrangingEnded: (() -> Void)?
 
@@ -37,6 +41,11 @@ final class Desktop: ObservableObject {
         // The new value: `$document` reports before the store itself changes.
         Store.shared.$document.sink { [weak self] in self?.show($0) }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in
+                self?.show(Store.shared.document)
+                self?.screens = NSScreen.screens.map(\.key)
+            }.store(in: &subscriptions)
+        AppSettings.shared.$values.map(\.showsGuests).removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.show(Store.shared.document) }.store(in: &subscriptions)
         let wallpaper = Wallpaper.shared
         wallpaper.$skies.map { _ in }.merge(with: wallpaper.$leaning.map { _ in }).receive(on: DispatchQueue.main)
@@ -61,7 +70,9 @@ final class Desktop: ObservableObject {
     }
 
     private func show(_ document: Document) {
-        let shown = document.showsWidgets || isArranging ? document.widgets.filter(\.visible) : []
+        let new = Self.findGuests(document.widgets, before: guests, shows: AppSettings.shared.values.showsGuests)
+        if new != guests { guests = new }
+        let shown = document.showsWidgets || isArranging ? Self.present(document.widgets) : []
         for (id, panel) in panels where !shown.contains(where: { $0.id == id }) {
             panel.orderOut(nil)
             panels[id] = nil
@@ -77,7 +88,7 @@ final class Desktop: ObservableObject {
     func redraw() { panels.values.forEach { $0.redraw() } }
 
     private func updateStats(_ document: Document) {
-        let parts = screenSleeps || !document.showsWidgets ? [] : document.widgets.filter(\.visible).flatMap(\.elements)
+        let parts = screenSleeps || !document.showsWidgets ? [] : Self.present(document.widgets).flatMap(\.elements)
         // The window shows them all, also what is hidden or behind it.
         let seen = screenSleeps ? [] : document.widgets.filter { isWindowOpen || document.showsWidgets && $0.visible && panels[$0.id]?.isCovered == false }.flatMap(\.elements)
         SystemStats.shared.setActive(Set(seen.filter { $0.kind == .stat && !$0.stat.isClock && $0.stat != .uptime }.map(\.stat)))
@@ -148,7 +159,7 @@ final class Desktop: ObservableObject {
     func snap(_ frame: CGRect, moving id: UUID, reach: Double = 8) -> (frame: CGRect, x: Double?, y: Double?) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }) else { return (frame, nil, nil) }
         let area = screen.visibleFrame.insetBy(dx: 20, dy: 20), gap = 16.0
-        let others = Store.shared.document.widgets.filter { $0.id != id && $0.visible }.map(Self.frame).filter { $0.intersects(screen.frame) }
+        let others = Self.present(Store.shared.document.widgets).filter { $0.id != id }.map(Self.frame).filter { $0.intersects(screen.frame) }
 
         func nearest(_ mine: [Double], _ lines: [(Int, Double)]) -> (shift: Double, line: Double)? {
             lines.map { ($0.1 - mine[$0.0], $0.1) }.filter { abs($0.0) <= reach }.min { abs($0.0) < abs($1.0) }
@@ -376,10 +387,23 @@ private final class GripView: NSView {
             item.target = self
             menu.addItem(item)
         }
+        let here = panel?.widget.flatMap { NSScreen.with(key: $0.screen)?.key }, others = NSScreen.choices.filter { $0.key != here }
+        if !others.isEmpty {
+            let screens = NSMenu()
+            for screen in others {
+                let item = NSMenuItem(title: screen.name, action: #selector(moveToScreen), keyEquivalent: "")
+                (item.target, item.representedObject) = (self, screen.key)
+                screens.addItem(item)
+            }
+            let item = NSMenuItem(title: L("Move to screen"), action: nil, keyEquivalent: "")
+            item.submenu = screens
+            menu.insertItem(item, at: 2)
+        }
         return menu
     }
 
     @objc private func edit() { if let id = panel?.widget?.id { desktop.onEdit?(id) } }
+    @objc private func moveToScreen(_ item: NSMenuItem) { if let id = panel?.widget?.id, let key = item.representedObject as? String { Editor.shared.move(id, to: key) } }
     @objc private func duplicate() { if let id = panel?.widget?.id { Editor.shared.duplicate(id) } }
     @objc private func remove() { if let id = panel?.widget?.id { Editor.shared.remove(id) } }
 }

@@ -102,19 +102,19 @@ private struct DesktopPage: View {
     @ObservedObject var editor: Editor
     @ObservedObject private var wallpaper = Wallpaper.shared
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var desktop = Desktop.shared
     @Environment(\.style) private var style
 
     var body: some View {
         GeometryReader { space in
-            let screen = editor.screen, size = screen?.frame.size ?? CGSize(width: 16, height: 10)
-            let height = max(100, min((space.size.width - 40 - 16 - 290) * size.height / size.width, space.size.height - 6 - 14 - 92))
+            let hasScreens = NSScreen.choices.count > 1, screen = editor.screen, size = screen?.frame.size ?? CGSize(width: 16, height: 10)
+            let height = max(100, min((space.size.width - 40 - 16 - 290) * size.height / size.width, space.size.height - 6 - 14 - 92 - (hasScreens ? 24 + 14 : 0)))
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 16) {
                     DesktopPreview(screen: screen, store: store, editor: editor)
                         .frame(width: height * size.width / size.height, height: height)
                         .clipShape(style.shape())
                         .overlay(style.shape().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                        .overlay(alignment: .bottom) { screens.padding(10) }
                         .overlay { if store.document.widgets.isEmpty { first } }
                         .tourSpot(.preview)
                     ScrollView { side.padding(16) }
@@ -123,6 +123,7 @@ private struct DesktopPage: View {
                         .overlay(style.shape().strokeBorder(Color(nsColor: style.border), lineWidth: 1))
                         .tourSpot(.side)
                 }
+                if hasScreens { ScreenBar(store: store, editor: editor).frame(height: 24) }
                 strip
             }
             .padding(.horizontal, 20).padding(.top, 6)
@@ -166,15 +167,6 @@ private struct DesktopPage: View {
         .frame(height: 92, alignment: .top)
     }
 
-    @ViewBuilder private var screens: some View {
-        if NSScreen.screens.count > 1 {
-            Picker(L("Screen"), selection: Binding(get: { editor.screen?.key ?? "" }, set: { editor.screenKey = $0 })) {
-                ForEach(NSScreen.screens, id: \.key) { Text($0.localizedName).tag($0.key) }
-            }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-        }
-    }
-
     /// Only what belongs to the chosen widget, or the colours of all of them.
     @ViewBuilder private var side: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -185,6 +177,7 @@ private struct DesktopPage: View {
                     Toggle(L("Show on desktop"), isOn: Binding(get: { widget.visible }, set: { on in store.changeWidget(widget.id) { $0.visible = on } }))
                         .toggleStyle(.switch).labelsHidden().help(L("Show on desktop"))
                 }
+                ScreenChoice(widget: widget, editor: editor)
                 VeliekoNotice(widget: widget)
                 if let photo = widget.elements.first(where: { $0.kind == .image }) {
                     PhotoList(element: photo, widget: widget, editor: editor)
@@ -331,6 +324,7 @@ private struct WidgetMenu: View {
         Button(L("Edit…")) { editor.widgetID = widget.id; editor.isEditing = true }
         Button(widget.visible ? L("Hide") : L("Show")) { store.changeWidget(widget.id) { $0.visible.toggle() } }
         Button(L("Duplicate")) { editor.duplicate(widget.id) }
+        ScreenMenu(widget: widget, editor: editor)
         Divider()
         Button(L("Remove")) { editor.remove(widget.id) }
     }
@@ -386,6 +380,7 @@ private struct DesktopPreview: View {
     @ObservedObject var store: Store
     @ObservedObject var editor: Editor
     @ObservedObject private var wallpaper = Wallpaper.shared
+    @ObservedObject private var desktop = Desktop.shared
     @Environment(\.style) private var style
     @Local private var drag: (frame: CGRect, scale: Double, name: String)?
     @Local private var guides: (x: Double?, y: Double?) = (nil, nil)
@@ -399,14 +394,14 @@ private struct DesktopPreview: View {
                     VeliekoClockView(screen: screen, k: k)
                     VeliekoClockHandle(screen: screen, k: k, guides: $guides)
                 }
-                ForEach(store.document.widgets.filter { $0.visible && NSScreen.with(key: $0.screen)?.key == screen?.key }) { widget in
+                ForEach(Desktop.present(store.document.widgets).filter { NSScreen.with(key: $0.screen)?.key == screen?.key }) { widget in
                     let frame = Desktop.frame(of: widget)
                     WidgetView(widget: widget, theme: store.document.theme, k: widget.scale * k, stage: .canvas, sky: wallpaper.sky(for: widget, k)).allowsHitTesting(false)
                         .overlay { handle(widget, k, area) }
                         .offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
                 }
                 // Always there, only not always visible: adding or removing a view would end a drag.
-                let chosen = editor.widget.flatMap { $0.visible && NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
+                let chosen = editor.widget.flatMap { $0.visible ? Desktop.present($0) : nil }.flatMap { NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
                 let frame = chosen.map(Desktop.frame) ?? .zero, shows = chosen != nil && drag == nil
                 Tools(frame: CGRect(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k, width: frame.width * k, height: frame.height * k), space: space.size, buttons: [
                         .init(icon: "slider.horizontal.3", title: L("Edit widget")) { editor.isEditing = true },
@@ -464,7 +459,7 @@ private struct DesktopPreview: View {
         // The middle stays on this screen, so the widget cannot disappear from the preview.
         frame.origin.x = min(max(frame.midX, area.minX + 1), area.maxX - 1) - frame.width / 2
         frame.origin.y = min(max(frame.midY, area.minY + 1), area.maxY - 1) - frame.height / 2
-        store.changeWidget(widget.id, group: start.name, within: .infinity) { Desktop.place(&$0, at: frame) }
+        store.changeWidget(widget.id, group: start.name, within: .infinity) { $0.scale = start.scale; Desktop.place(&$0, at: frame) }
     }
 
     private func resize(_ widget: Widget, _ by: CGSize, _ k: Double) {
@@ -753,6 +748,11 @@ private struct SettingsPage: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     SwitchRow(L("Show widgets"), Binding(get: { store.document.showsWidgets }, set: { on in store.change { $0.showsWidgets = on } }))
+                    // Only for who uses more than one screen.
+                    if NSScreen.choices.count > 1 || store.document.widgets.contains(where: \.isAway) {
+                        SwitchRow(L("Keep showing widgets of an unplugged screen"), Binding(get: { settings.values.showsGuests }, set: { on in settings.change { $0.showsGuests = on } }))
+                            .help(L("They get a free place on your main screen, and go back when you connect the other screen."))
+                    }
                 }
                 SettingsGroup(L("Weather")) { PlacePicker() }
                 SettingsGroup("Velieko") { VeliekoStatus() }

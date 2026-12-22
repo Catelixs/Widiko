@@ -4,9 +4,14 @@ Desktop widgets for the Mac that you design yourself. No code, no subscription.
 
 > **Beta.** Free, and still being built. Things can change or go wrong.
 
+### [⬇︎ Download Widiko](https://github.com/catelixs/Widiko/releases/latest/download/Widiko.dmg)
+
+macOS 13 or newer · Apple Silicon and Intel · free
+
 <img src="docs/venster.png" width="640" alt="The Widiko window">
 
 - A preview of your own desktop, where you put the widgets in place
+- More than one screen? Each has its own widgets; copy a layout with one click, and unplugging a screen loses nothing
 - 54 ready-made widgets: clocks, calendar and agenda, weather, countdowns, system meters, text and photos
 - Widgets to click: buttons for apps, folders and websites, notes, focus timer, habits, wheel of choices, colour picker
 - Photo albums that change at your pace, and GIFs: drop them on the preview
@@ -25,13 +30,26 @@ Desktop widgets for the Mac that you design yourself. No code, no subscription.
 
 Needs macOS 13 or newer, on Apple Silicon or Intel.
 
-1. Download and open **Widiko.dmg**, and drag **Widiko** to **Applications**.
+1. [Download](https://github.com/catelixs/Widiko/releases/latest/download/Widiko.dmg) and open **Widiko.dmg**, and drag **Widiko** to **Applications**.
 2. Open Widiko. macOS says it *could not verify* that Widiko is free of malware. Click **Done** (not *Move to Trash*).
 3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to Widiko. Confirm with your password or Touch ID.
 
 You only do this once; updates from inside the app don't show the warning again.
 
 **Why the warning?** Apple only trusts apps from developers who pay for a developer account and send every version to Apple to be checked. Widiko is a free hobby project without that account. All the source code is here, so anyone can check it or build the app themselves.
+
+## More apps
+
+Widiko is part of a family of small, free apps for your Mac. They share one style and work together.
+
+**Coming soon: Nuviko.** It will install and update all of them with one click, and after Nuviko itself you don't see the macOS warning again.
+
+| App | What it does |
+|---|---|
+| [**Velieko**](https://github.com/catelixs/Velieko) | Bring your desktop to life: your own videos and photos, or calm, moving landscapes, with a clock. |
+| [**Curviko**](https://github.com/catelixs/Curviko) | Make your cursor your own: custom cursors, trails, click effects and a little buddy. |
+| **Ikooniko** | Coming soon: make your icons your own: other icons, folder colours and packs for your whole Mac. |
+| **Dockiko** | Coming soon: make your Dock your own. |
 
 ## Privacy
 

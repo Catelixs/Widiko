@@ -4,8 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-VERSION="0.1.0"
-BUILD="1"
+VERSION="0.1.1"
+BUILD="2"
 
 # For Apple Silicon and Intel when possible, otherwise only for this Mac.
 UNIVERSAL=(--arch arm64 --arch x86_64)

@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         makeMainMenu()
         showStatusItem(settings.values.showsMenuIcon)
         // Someone new begins with an empty desktop and the tour. The tests need something to work with.
-        let isTest = ["--snapshot", "--mouse-test", "--settings-test"].contains(where: CommandLine.arguments.contains)
+        let isTest = ["--snapshot", "--mouse-test", "--settings-test", "--screens-test"].contains(where: CommandLine.arguments.contains)
         if store.isFirstStart {
             if isTest { Presets.addStarter() } else { store.saveNow() }
             store.forgetHistory()
@@ -46,6 +46,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         Desktop.shared.start()
         Neighbour.shared.start()
+        // Nuviko can see Widiko and give it the same style as the other apps.
+        NuvikoLink.start(isOn: ProcessInfo.processInfo.environment["WIDIKO_HOME"] == nil, theme: { AppSettings.shared.values.uiTheme.rawValue }) { name in
+            guard let theme = UITheme(rawValue: name) else { return false }
+            AppSettings.shared.change { $0.uiTheme = theme; $0.uiLook.followTheme() }
+            return true
+        }
+        // Once, at the third start: the other apps of the family, and Nuviko that installs them.
+        NuvikoFamily.start(isOn: ProcessInfo.processInfo.environment["WIDIKO_HOME"] == nil, dutch: { let language = AppSettings.shared.values.language; return language == "nl" || (language == "system" && NuvikoFamily.isDutchMac) })
         settings.$values.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] new in
             self?.window?.appearance = new.uiAppearance.appearance
             self?.makeMainMenu()
@@ -65,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         #if DEBUG
         if CommandLine.arguments.contains("--update-now") { Updater.check { if case let .newer(release) = $0 { Updates.shared.install(release) } else { print("no update") } } }
+        if CommandLine.arguments.contains("--screens-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { ScreensTest.run() } }
         if CommandLine.arguments.contains("--settings-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SettingsTest.run() } }
         #endif
         if let index = CommandLine.arguments.firstIndex(of: "--snapshot"), index + 1 < CommandLine.arguments.count {

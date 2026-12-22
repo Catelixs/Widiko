@@ -87,6 +87,10 @@ final class Live: ObservableObject {
         if let colours = contents.palettes[old] { contents.palettes[new] = colours }
     }
 
+    func isSame(_ a: UUID, _ b: UUID) -> Bool {
+        note(a) == note(b) && days(a) == days(b) && contents.palettes[a.uuidString] == contents.palettes[b.uuidString] && session(a) == session(b)
+    }
+
     // MARK: Notes
 
     func note(_ id: UUID) -> String { contents.notes[id.uuidString] ?? "" }

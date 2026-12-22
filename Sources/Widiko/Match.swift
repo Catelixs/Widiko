@@ -159,7 +159,7 @@ extension Editor {
     /// Themes for all widgets together, the best first.
     private func themes() -> [Theme] {
         guard let scene = Wallpaper.shared.scene(for: screen?.key ?? "") else { return [] }
-        let shown = Store.shared.document.widgets.filter(\.visible).map { Desktop.area(of: $0) }
+        let shown = Desktop.present(Store.shared.document.widgets).map { Desktop.area(of: $0) }
         let dark = shown.isEmpty ? scene.isDark(in: CGRect(x: 0, y: 0, width: 1, height: 1)) : shown.filter(scene.isDark).count * 2 >= shown.count
         var all = [scene.theme(dark: dark), scene.theme(dark: !dark)]
         if scene.hues.count > 1 { all.append(scene.theme(dark: dark, turn: 1)) }
