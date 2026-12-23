@@ -67,7 +67,7 @@ Scripts/build-app.sh                              # makes .build/Widiko.app
 
 Your widgets are kept in `~/Library/Application Support/Widiko`.
 
-## Credits
+## Credits and sources
 
 Weather data by [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), rounded for display. Place names by [GeoNames](https://www.geonames.org/) (CC BY 4.0).
 The photo in the screenshot is [Sunrise at Swiftcurrent Lake](https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm) by Glacier National Park (NPS), public domain; the park service does not endorse Widiko.

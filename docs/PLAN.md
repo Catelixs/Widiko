@@ -1,5 +1,7 @@
 # Plan
 
+Wat er al is en wat er nog kan komen.
+
 | Stap | Inhoud | Status |
 |---|---|---|
 | 1 | Basis: widgets op het bureaublad, editor, thema's, opslaan, herstel | Gebouwd (0.1.0) |

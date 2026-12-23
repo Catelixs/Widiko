@@ -1,6 +1,6 @@
 import AppKit
 
-// App icon: a desktop at dusk with four widgets on it.
+// App icon: a desktop at dusk with four widgets on it. The result is Resources/AppIcon.icns.
 func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: alpha)
 }

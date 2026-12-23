@@ -1,3 +1,4 @@
+// Where Widiko starts.
 import AppKit
 
 if CommandLine.arguments.contains("--self-test") { exit(SelfTest.run() ? 0 : 1) }
