@@ -316,12 +316,22 @@ struct Tools: View {
 
     let frame: CGRect
     let space: CGSize
+    /// What else is there, to stay off it when possible.
+    var others: [CGRect] = []
     let buttons: [Tool]
 
+    /// Above it, or below when that covers less of the others. Inside when there is no room for either.
+    static func place(_ size: CGSize, _ frame: CGRect, in space: CGSize, others: [CGRect]) -> CGRect {
+        let x = min(max(frame.midX, size.width / 2 + 6), max(size.width / 2 + 6, space.width - size.width / 2 - 6)) - size.width / 2
+        func bar(_ y: Double) -> CGRect { CGRect(x: x, y: y, width: size.width, height: size.height) }
+        func covered(_ bar: CGRect) -> Double { others.map(bar.intersection).reduce(0) { $0 + $1.width * $1.height } }
+        let above = bar(frame.minY - size.height - 8), below = bar(frame.maxY + 14)
+        let fits = [above].filter { $0.minY > 4 } + [below].filter { $0.maxY < space.height }
+        return fits.min { covered($0) + 1 < covered($1) } ?? bar(frame.minY + 8)
+    }
+
     var body: some View {
-        let width = Double(buttons.count) * 28 + 8, height = 32.0
-        // Above it; below when there is no room, and otherwise inside.
-        let y = frame.minY - height - 8 > 4 ? frame.minY - height / 2 - 8 : frame.maxY + height + 14 < space.height ? frame.maxY + height / 2 + 14 : frame.minY + height / 2 + 8
+        let height = 32.0, place = Self.place(CGSize(width: Double(buttons.count) * 28 + 8, height: height), frame, in: space, others: others)
         HStack(spacing: 0) {
             ForEach(buttons.indices, id: \.self) { index in
                 Button(action: buttons[index].action) {
@@ -333,7 +343,7 @@ struct Tools: View {
         }
         .padding(.horizontal, 4).background(Capsule().fill(Color.black.opacity(0.8))).overlay(Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
         .fixedSize()
-        .position(x: min(max(frame.midX, width / 2 + 6), max(width / 2 + 6, space.width - width / 2 - 6)), y: y)
+        .position(x: place.midX, y: place.midY)
     }
 }
 
@@ -374,7 +384,8 @@ struct CanvasView: View {
                     .opacity(box == nil ? 0 : 1).allowsHitTesting(false)
                 let chosen = editor.chosen, place = Editor.around(chosen), shows = !chosen.isEmpty && drag == nil && box == nil
                 Tools(frame: CGRect(x: left + place.minX * k, y: top + place.minY * k, width: place.width * k, height: place.height * k), space: space.size,
-                          buttons: [.init(icon: "plus.square.on.square", title: L("Duplicate")) { editor.duplicateElement() }, .init(icon: "trash", title: L("Remove")) { editor.removeElement() }])
+                      others: widget.elements.filter { part in !chosen.contains { $0.id == part.id } }.map { CGRect(x: left + $0.x * k, y: top + $0.y * k, width: $0.width * k, height: $0.height * k) },
+                      buttons: [.init(icon: "plus.square.on.square", title: L("Duplicate")) { editor.duplicateElement() }, .init(icon: "trash", title: L("Remove")) { editor.removeElement() }])
                     .opacity(shows ? 1 : 0).allowsHitTesting(shows)
             }
             .coordinateSpace(name: "canvas")

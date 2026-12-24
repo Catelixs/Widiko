@@ -2,7 +2,19 @@
 import AppKit
 
 #if DEBUG
-if CommandLine.arguments.contains("--self-test") { exit(SelfTest.run() ? 0 : 1) }
+// A test without a folder of its own gets one, so it never writes in the real widgets and notes.
+var ownFolder: URL?
+if Hook.isTest, Hook.value("WIDIKO_HOME") == nil {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Widiko-Test-\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    setenv("WIDIKO_HOME", folder.path, 1)
+    ownFolder = folder
+}
+if CommandLine.arguments.contains("--self-test") {
+    let isGood = SelfTest.run()
+    if let ownFolder { try? FileManager.default.removeItem(at: ownFolder) }
+    exit(isGood ? 0 : 1)
+}
 #endif
 
 let app = NSApplication.shared

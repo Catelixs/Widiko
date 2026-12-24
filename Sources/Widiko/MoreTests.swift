@@ -502,8 +502,21 @@ extension SelfTest {
         check("switched off: nothing is asked any more", music.covers.isEmpty && !asked.contains("D"))
     }
 
+    /// The small bar with buttons next to the chosen widget.
+    static func toolBar() {
+        let bar = CGSize(width: 92, height: 32), space = CGSize(width: 800, height: 500), chosen = CGRect(x: 300, y: 200, width: 200, height: 100)
+        func place(_ frame: CGRect, _ others: CGRect...) -> CGRect { Tools.place(bar, frame, in: space, others: others) }
+        let over = CGRect(x: 300, y: 90, width: 200, height: 100), under = CGRect(x: 300, y: 310, width: 200, height: 100)
+        check("the buttons stand above a widget", place(chosen).maxY < chosen.minY && place(chosen, under).maxY < chosen.minY)
+        check("below it when another widget is above", place(chosen, over).minY > chosen.maxY && !place(chosen, over).intersects(over))
+        check("above it when there is one on both sides", place(chosen, over, under).maxY < chosen.minY)
+        let whole = CGRect(origin: .zero, size: space)
+        check("and always in view", [CGRect(x: 0, y: 0, width: 20, height: 20), CGRect(x: 780, y: 480, width: 20, height: 20), whole].allSatisfy { whole.contains(place($0, over)) })
+    }
+
     /// The widgets someone has, on every kind of screen.
     static func rearranging() {
+        toolBar()
         several()
         let sets = [["Clock with date"], ["Month calendar", "Battery", "Note", "Weather now"], ["Music", "Photo", "Habits", "Moon", "System", "Cat"]]
         var problems: [String] = []

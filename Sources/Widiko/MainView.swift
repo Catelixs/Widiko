@@ -459,7 +459,8 @@ private struct DesktopPreview: View {
                     VeliekoClockView(screen: screen, k: k)
                     VeliekoClockHandle(screen: screen, k: k, guides: $guides)
                 }
-                ForEach(Desktop.present(store.document.widgets).filter { NSScreen.with(key: $0.screen)?.key == screen?.key }) { widget in
+                let here = Desktop.present(store.document.widgets).filter { NSScreen.with(key: $0.screen)?.key == screen?.key }
+                ForEach(here) { widget in
                     let frame = Desktop.frame(of: widget)
                     WidgetView(widget: widget, theme: store.document.theme, k: widget.scale * k, stage: .canvas, sky: wallpaper.sky(for: widget, k)).allowsHitTesting(false)
                         .overlay { handle(widget, k, area) }
@@ -468,7 +469,8 @@ private struct DesktopPreview: View {
                 // Always there, only not always visible: adding or removing a view would end a drag.
                 let chosen = editor.widget.flatMap { $0.visible ? Desktop.present($0) : nil }.flatMap { NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
                 let frame = chosen.map(Desktop.frame) ?? .zero, shows = chosen != nil && drag == nil
-                Tools(frame: CGRect(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k, width: frame.width * k, height: frame.height * k), space: space.size, buttons: [
+                let spot = { (frame: CGRect) in CGRect(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k, width: frame.width * k, height: frame.height * k) }
+                Tools(frame: spot(frame), space: space.size, others: here.filter { $0.id != chosen?.id }.map { spot(Desktop.frame(of: $0)) }, buttons: [
                         .init(icon: "slider.horizontal.3", title: L("Edit widget")) { editor.isEditing = true },
                         .init(icon: "plus.square.on.square", title: L("Duplicate")) { if let id = chosen?.id { editor.duplicate(id) } },
                         .init(icon: "trash", title: L("Remove")) { if let id = chosen?.id { editor.remove(id) } }
