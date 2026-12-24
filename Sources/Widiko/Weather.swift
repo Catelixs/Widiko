@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 
@@ -106,6 +107,9 @@ final class Weather: ObservableObject {
 
     @Published private(set) var forecast: Forecast?
     @Published private(set) var problem: String?
+    /// The last known weather stays, with a small sign.
+    @Published private(set) var isOffline = false
+    private var network: AnyCancellable?
     private var timer: Timer?
     private var isLoading = false
     private let file = AppInfo.support.appendingPathComponent("weather.json")
@@ -114,10 +118,19 @@ final class Weather: ObservableObject {
         forecast = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Forecast.self, from: $0) }
     }
 
-    /// Old weather is worse than none.
-    var current: Forecast? {
-        guard let forecast, Date().timeIntervalSince(forecast.fetched) < 6 * 3600 else { return nil }
-        return forecast
+    /// Old weather is worse than none. Offline there is no other, so then it may be a day old.
+    static func isUsable(_ fetched: Date, offline: Bool, now: Date = Date()) -> Bool { now.timeIntervalSince(fetched) < (offline ? 24 : 6) * 3600 }
+
+    var current: Forecast? { forecast.flatMap { Self.isUsable($0.fetched, offline: isOffline) ? $0 : nil } }
+
+    private func watchNetwork() {
+        guard network == nil else { return }
+        network = NuvikoOnline.shared.$isOnline.sink { [weak self] online in
+            guard let self, self.isOffline == online else { return }
+            self.isOffline = !online
+            // A network that is just there needs a moment.
+            if online { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.refresh() } }
+        }
     }
 
     func setActive(_ active: Bool) {
@@ -129,6 +142,7 @@ final class Weather: ObservableObject {
             timer.tolerance = 60
             RunLoop.main.add(timer, forMode: .common)
             self.timer = timer
+            watchNetwork()
             refresh()
         }
     }
@@ -137,7 +151,7 @@ final class Weather: ObservableObject {
 
     /// Asks for new weather when what we have is older than half an hour or for another place.
     func refresh() {
-        guard timer != nil, !isLoading else { return }
+        guard timer != nil, !isLoading, !isOffline else { return }
         let place = AppSettings.shared.values.place
         if let forecast, forecast.place == place, forecast.isMetric == Self.isMetric, Date().timeIntervalSince(forecast.fetched) < 1800 { return }
         isLoading = true

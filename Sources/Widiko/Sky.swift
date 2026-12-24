@@ -24,13 +24,19 @@ struct WallpaperSky: Equatable {
     private static let version = 1
     private static let kept = 40
     private static let folder: URL = {
-        if ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil { return AppInfo.support.appendingPathComponent("Skies", isDirectory: true) }
+        if Hook.value("WIDIKO_HOME") != nil { return AppInfo.support.appendingPathComponent("Skies", isDirectory: true) }
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return caches.appendingPathComponent(AppInfo.bundleID + "/Skies", isDirectory: true)
     }()
 
+    /// What someone painted goes first. Velieko's clock only knows what was painted there.
+    static func find(_ source: Wallpaper.Source, forVelieko: Bool = false) -> WallpaperSky? {
+        guard let url = source.url, let front = (forVelieko ? nil : Fronts.own(url)) ?? Fronts.velieko(url) else { return automatic(source) }
+        return Fronts.isEmpty(front) ? nil : Fronts.inverted(front).map { WallpaperSky(mask: NSImage(cgImage: $0, size: .zero)) }
+    }
+
     /// Takes a moment, so not on the main thread. Looked for once and kept, also when there is none.
-    static func find(_ source: Wallpaper.Source) -> WallpaperSky? {
+    static func automatic(_ source: Wallpaper.Source) -> WallpaperSky? {
         guard let name = key(source) else { return nil }
         let file = folder.appendingPathComponent(name + ".png"), none = folder.appendingPathComponent(name + ".none"), files = FileManager.default
         if files.fileExists(atPath: none.path) { return nil }

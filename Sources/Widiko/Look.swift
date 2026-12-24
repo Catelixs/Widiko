@@ -157,6 +157,10 @@ struct Preferences: Codable, Equatable {
     var showsMenuIcon = true
     /// The widgets of an unplugged screen are shown on the first screen for as long as it is away.
     var showsGuests = true
+    /// Said no to opening at login when Widiko asked.
+    var declinedLogin = false
+    /// Notices that were put away.
+    var quiet: Set<String> = []
 
     init() {}
 
@@ -166,7 +170,7 @@ struct Preferences: Codable, Equatable {
         uiAppearance = c.value(.uiAppearance, uiAppearance); uiLook = c.value(.uiLook, uiLook)
         place = (try? c.decodeIfPresent(Place.self, forKey: .place)) ?? nil
         knowsBasics = c.value(.knowsBasics, knowsBasics); checksForUpdates = c.value(.checksForUpdates, checksForUpdates)
-        showsMenuIcon = c.value(.showsMenuIcon, showsMenuIcon); showsGuests = c.value(.showsGuests, showsGuests)
+        showsMenuIcon = c.value(.showsMenuIcon, showsMenuIcon); showsGuests = c.value(.showsGuests, showsGuests); declinedLogin = c.value(.declinedLogin, declinedLogin); quiet = c.value(.quiet, quiet)
     }
 }
 
@@ -180,21 +184,31 @@ final class AppSettings: ObservableObject {
                 Translations.use(values.language)
                 Formats.reset()
             }
-            save()
+            saver.soon()
         }
     }
     @Published private(set) var beforeSurprise: Preferences?
-    private let file = AppInfo.support.appendingPathComponent("settings.json")
+    private let file: URL
 
-    private init() {
-        values = (try? JSONDecoder().decode(Preferences.self, from: Data(contentsOf: file))) ?? Preferences()
+    /// The settings could not be read; a copy was kept.
+    private(set) var isDamaged = false
+
+    init(folder: URL = AppInfo.support) {
+        file = folder.appendingPathComponent("settings.json")
+        let data = try? Data(contentsOf: file), found = data.flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) }
+        values = found ?? Preferences()
+        if data != nil, found == nil {
+            isDamaged = true
+            // Someone who has settings has seen the tour.
+            values.knowsBasics = true
+            // Written again, so it is told only once.
+            if Saver.keepCopy(of: file) { saver.soon() }
+        }
         Translations.use(values.language)
     }
 
-    private func save() {
-        try? FileManager.default.createDirectory(at: AppInfo.support, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(values).write(to: file, options: .atomic)
-    }
+    private lazy var saver = Saver(file, delay: 0.3, keepsPace: true) { [unowned self] in try JSONEncoder().encode(values) }
+    func saveNow() { saver.finish() }
 
     func surprise() {
         if beforeSurprise == nil { beforeSurprise = values }

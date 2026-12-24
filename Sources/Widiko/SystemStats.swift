@@ -6,9 +6,15 @@ import IOKit.ps
 final class SystemStats: ObservableObject {
     static let shared = SystemStats()
 
-    @Published private(set) var values: [StatKind: Double] = [:]
+    private(set) var values: [StatKind: Double] = [:]
     /// Bytes per second.
-    @Published private(set) var rates: [StatKind: Double] = [:]
+    private(set) var rates: [StatKind: Double] = [:]
+    /// What the graphs show, from 0 to 1 or in bytes per second.
+    private(set) var past: [StatKind: [Double]] = [:]
+    static let moments = 60
+    private var graphs: Set<StatKind> = []
+    /// Covered widgets are not drawn again; only their graphs go on, because they show the last two minutes.
+    private var isSeen = true
     private var lastTraffic: TimeInterval?
     private var lastCounters: [String: (UInt32, UInt32)] = [:]
 
@@ -23,6 +29,18 @@ final class SystemStats: ObservableObject {
         }
         let part = kind.isClock ? kind.passed(now) : sample ? Self.sample[kind] : values[kind]
         return (part, part.map { "\(Int(($0 * 100).rounded(kind.isClock ? .down : .toNearestOrAwayFromZero)))%" } ?? "–")
+    }
+
+    /// From 0 to 1. A speed is compared with the highest one that can be seen, but silence stays flat.
+    func graph(_ kind: StatKind, sample: Bool = false) -> [Double] {
+        if sample {
+            let shift = Double(StatKind.allCases.firstIndex(of: kind) ?? 0)
+            return (0..<Self.moments).map { let x = Double($0) / 6 + shift * 2; return 0.42 + 0.2 * sin(x) + 0.14 * sin(x * 2.3 + shift) + 0.08 * sin(x * 5.1) }
+        }
+        let all = past[kind] ?? []
+        guard kind.isTextOnly else { return all }
+        let most = max(200_000, all.max() ?? 0)
+        return all.map { $0 / most }
     }
 
     static func speed(_ rate: Double) -> String {
@@ -56,7 +74,7 @@ final class SystemStats: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         if let last = lastTraffic, now > last {
             let new: [StatKind: Double] = [.download: Self.shown(Double(down) / (now - last)), .upload: Self.shown(Double(up) / (now - last))]
-            if new != rates { rates = new }
+            rates = new
         }
         lastTraffic = now
     }
@@ -70,8 +88,13 @@ final class SystemStats: ObservableObject {
     /// What is on the desktop; nothing else is measured.
     private var wanted = Set(StatKind.allCases)
 
-    /// Which meters can be seen now; none means that nothing is measured.
-    func setActive(_ kinds: Set<StatKind>) {
+    /// Which meters can be seen now, and which graphs there are, also covered ones; none means that nothing is measured.
+    func setActive(_ seen: Set<StatKind>, graphs: Set<StatKind> = []) {
+        let kinds = seen.union(graphs), isBack = !isSeen && !seen.isEmpty
+        isSeen = !seen.isEmpty
+        self.graphs = graphs
+        if past.keys.contains(where: { !graphs.contains($0) }) { past = past.filter { graphs.contains($0.key) } }
+        if isBack { objectWillChange.send() }
         if kinds.isEmpty {
             timer?.invalidate()
             timer = nil
@@ -81,9 +104,9 @@ final class SystemStats: ObservableObject {
         } else if timer == nil || kinds != wanted {
             wanted = kinds
             round = 0
-            measure()
+            measure(adds: false)
             // The processor needs two moments to compare: do not wait long for the first number.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in if self?.timer != nil { self?.measure() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in if let self, self.timer != nil { self.measure(adds: self.past.isEmpty) } }
             startTimer()
         }
     }
@@ -102,8 +125,10 @@ final class SystemStats: ObservableObject {
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in if self?.timer != nil { self?.startTimer() } }
     }
 
-    func measure() {
+    /// `adds`: this moment is a point in the graphs, which are as far apart as the measurements.
+    func measure(adds: Bool = true) {
         var new = values
+        let old = (values, rates)
         // Whole percentages, as they are shown.
         func tidy(_ part: Double?) -> Double? { part.map { ($0 * 100).rounded() / 100 } }
         if wanted.contains(.cpu) { new[.cpu] = tidy(cpu()) ?? new[.cpu] }
@@ -115,7 +140,11 @@ final class SystemStats: ObservableObject {
             if wanted.contains(.battery) { new[.battery] = tidy(Self.battery()) }
         }
         round += 1
-        if new != values { values = new }
+        let isNew = adds && !graphs.isEmpty
+        if isSeen, isNew || new != old.0 || rates != old.1 { objectWillChange.send() }
+        values = new
+        guard isNew else { return }
+        for kind in graphs { if let now = kind.isTextOnly ? rates[kind] : new[kind] { past[kind] = Array(((past[kind] ?? []) + [now]).suffix(Self.moments)) } }
     }
 
     private func cpu() -> Double? {

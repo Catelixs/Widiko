@@ -26,7 +26,7 @@ enum Probe {
 @MainActor enum SettingsTest {
     /// These do something that a picture cannot show: a sound, a moment, a movement, or glass.
     private static let elsewhere: Set<String> = Set(["Seconds per round", "Sound", "Go on by itself", "Every year", "Next photo after", "Mixed order", "Fade over", "Click for the next photo", "Speed of the GIF",
-                                                     "Copy as", "Colours of its own", "Glass", "Behind the landscape", "Open something", "Click", "Minutes of break", "Name"].map { L($0) })
+                                                     "Copy as", "Colours of its own", "Glass", "Behind the landscape", "Open something", "Click", "Minutes of break", "Name", "Player", "Turns while it plays", "Light around the widget"].map { L($0) })
 
     static func run() {
         let store = Store.shared, editor = Editor.shared
@@ -45,6 +45,12 @@ enum Probe {
         }
         for style in WidgetStyle.allCases { for preset in ["Moving colours", "Photo", "Month calendar"] { variant("\(preset), \(style)", preset) { $0 = style.applied(to: $0, Theme()) } } }
         for shape in BackdropShape.allCases { variant("Month calendar, \(shape)", "Month calendar") { $0.backdrop.shape = shape; $0.backdrop.gradient = true; $0.backdrop.borderWidth = 2; $0.fitShape() } }
+        for part in SongPart.allCases where part != .all {
+            for colours in part == .title || part == .buttons ? CoverColours.allCases : [.off] {
+                variant("Loose \(part), \(colours)", "Music") { ($0.elements[0].song, $0.elements[0].coverColours) = (part, colours); $0.elements[0].fontSize = 18; $0.elements[0].lineWidth = 4 }
+            }
+        }
+        for place in CoverPlace.allCases { variant("Music, \(place)", "Music") { $0.elements[0].coverPlace = place } }
         variant("Month calendar, solid", "Month calendar") { $0.backdrop.opacity = 1 }
         variant("Month calendar, clear", "Month calendar") { $0.backdrop.opacity = 0 }
         variant("Month calendar, photo", "Month calendar") { $0.backdrop.image = names.first ?? "" }
@@ -103,6 +109,10 @@ enum Probe {
                 editor.widgetPage = page
                 test("widget \(page)")
             }
+            if widget.elements.count > 1 {
+                editor.pickAll()
+                test("several parts")
+            }
             for element in widget.elements {
                 editor.elementID = element.id
                 for page in ElementPage.allCases {
@@ -146,6 +156,16 @@ enum Probe {
     private static func picture(_ widget: Widget) -> Data { autoreleasepool { draw(widget) } }
 
     private static func draw(_ widget: Widget) -> Data {
+        // Behind the cover of a song is the background for when nothing plays: both have to be right.
+        guard widget.elements.contains(where: { $0.coverFills || $0.coverColours != .off }) else { return drawn(widget) }
+        Art.hidesSample = true
+        defer { Art.hidesSample = false }
+        let without = drawn(widget)
+        Art.hidesSample = false
+        return drawn(widget) + without
+    }
+
+    private static func drawn(_ widget: Widget) -> Data {
         // With room for shadows, on a background with colours: opacity has to show.
         let renderer = ImageRenderer(content: WidgetView(widget: widget, theme: Store.shared.document.theme, k: widget.scale, stage: .sample).padding(20).background(Scene(theme: Theme.all[5])))
         guard let image = renderer.cgImage, let data = image.dataProvider?.data else { return Data() }

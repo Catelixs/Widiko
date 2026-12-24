@@ -1,7 +1,7 @@
 import Foundation
 
 enum Category: String, CaseIterable {
-    case clock, calendar, weather, system, tools, text, photo
+    case clock, calendar, weather, system, tools, music, fun, text, photo
 
     var title: String {
         switch self {
@@ -10,6 +10,8 @@ enum Category: String, CaseIterable {
         case .weather: return L("Weather and sky")
         case .system: return L("System")
         case .tools: return L("Handy")
+        case .music: return L("Music")
+        case .fun: return L("Fun")
         case .text: return L("Text")
         case .photo: return L("Photos and colour")
         }
@@ -22,6 +24,8 @@ enum Category: String, CaseIterable {
         case .weather: return "cloud.sun"
         case .system: return "gauge.medium"
         case .tools: return "hand.tap"
+        case .music: return "music.note"
+        case .fun: return "pawprint"
         case .text: return "textformat"
         case .photo: return "photo"
         }
@@ -37,7 +41,9 @@ enum Category: String, CaseIterable {
             case .weather, .moon: found.insert(.weather)
             case .stat: found.insert(element.stat.isClock ? .calendar : .system)
             case .image, .gradient: found.insert(.photo)
-            case .button, .timer, .habit, .wheel, .palette: found.insert(.tools)
+            case .button, .timer, .habit, .wheel, .palette, .files, .clipboard: found.insert(.tools)
+            case .music: found.insert(.music)
+            case .plant, .pet, .game: found.insert(.fun)
             case .note: found.formUnion([.tools, .text])
             case .phrase: found.insert(.text)
             case .text, .symbol, .shape: break
@@ -82,7 +88,7 @@ enum Presets {
     static var all: [Preset] {
         [
             preset("Start from scratch", nil, "empty new blank own leeg nieuw zelf eigen", 200, 200, [])
-        ] + clocks + calendars + weather + system + tools + texts + photos
+        ] + clocks + calendars + weather + system + tools + music + fun + texts + photos
     }
 
     private static var originals: (language: String, widgets: [String: Widget]) = ("", [:])
@@ -328,6 +334,14 @@ enum Presets {
         ]
     }
 
+    private static func graph(_ name: String, _ stat: StatKind, _ words: String, _ role: Role) -> Preset {
+        preset(name, .system, "graph history chart grafiek verloop " + words, wide, small, [
+            label(stat.title, 22, 16, 200, 16, .leading, .text, weight: 6),
+            element(.stat, 236, 15, 98, 28) { $0.stat = stat; $0.statStyle = .text; $0.fontSize = 20; $0.align = .trailing; $0.weight = 6 },
+            element(.stat, 22, 54, 312, 96) { $0.stat = stat; $0.statStyle = .graph; $0.showsValue = false; $0.lineWidth = 3; $0.color2 = Tint(role); $0.trackOpacity = 0.25 }
+        ])
+    }
+
     private static var system: [Preset] {
         [
             preset("System", .system, "cpu processor memory ram disk storage geheugen opslag schijf", wide, small, meter(.cpu, 22, .accent) + meter(.memory, 132, .accent2) + meter(.disk, 242, .text)),
@@ -343,7 +357,14 @@ enum Presets {
             preset("Internet speed", .system, "network wifi download upload netwerk internet snelheid", small, small,
                    traffic(.download, "arrow.down.circle.fill", 30, .accent) + [rule(18, 85, 134)] + traffic(.upload, "arrow.up.circle.fill", 102, .accent2)),
             preset("My Mac", .system, "everything overview dashboard alles overzicht", wide, small,
-                   bar(.cpu, "cpu", 0, .accent) + bar(.memory, "memorychip", 1, .accent2) + bar(.disk, "internaldrive.fill", 2, .accent) + bar(.battery, "bolt.fill", 3, .accent2))
+                   bar(.cpu, "cpu", 0, .accent) + bar(.memory, "memorychip", 1, .accent2) + bar(.disk, "internaldrive.fill", 2, .accent) + bar(.battery, "bolt.fill", 3, .accent2)),
+            graph("Processor over time", .cpu, "cpu chip speed snelheid", .accent),
+            preset("Internet over time", .system, "graph history chart network wifi download upload grafiek verloop netwerk snelheid", wide, small, [(StatKind.download, 22.0, Role.accent), (.upload, 188, .accent2)].flatMap { stat, x, role in
+                [
+                    label(stat.title, x, 16, 146, 14, .leading), element(.stat, x, 36, 146, 28) { $0.stat = stat; $0.statStyle = .text; $0.fontSize = 20; $0.align = .leading; $0.weight = 6 },
+                    element(.stat, x, 74, 146, 76) { $0.stat = stat; $0.statStyle = .graph; $0.showsValue = false; $0.lineWidth = 2.5; $0.color2 = Tint(role); $0.trackOpacity = 0.25 }
+                ]
+            })
         ]
     }
 
@@ -360,6 +381,8 @@ enum Presets {
         let apps = ["Mail", "Calendar", "Notes", "Photos", "Music", "Reminders", "Calculator", "System Settings"].map { "/System/Applications/\($0).app" }
         let folders = [("~/Downloads", L("Downloads"), "arrow.down.circle.fill"), ("~/Documents", L("Documents"), "doc.fill"), ("~/Desktop", L("Desktop"), "menubar.dock.rectangle"), ("~", L("Home folder"), "house.fill")]
         return [
+            preset("Files at hand", .tools, "shelf drop files folders stash bestanden mappen neerzetten slepen plank snel", wide, small, [element(.files, 18, 18, 320, 136) { $0.fontSize = 11 }]),
+            preset("Copied texts", .tools, "clipboard history copy paste klembord geschiedenis kopieren plakken knippen", wide, small, [element(.clipboard, 20, 14, 316, 142) { $0.fontSize = 14 }]),
             preset("My apps", .tools, "launcher dock shortcut open start buttons programma knoppen snelkoppeling openen hub", wide, small,
                    apps.enumerated().map { opens(.app, $1, $1.hasSuffix("System Settings.app") ? L("Settings") : Element.name(ofTarget: $1), nil, 17 + Double($0 % 4) * 83, 16 + Double($0 / 4) * 71, 73, 66) }),
             preset("App bar", .tools, "launcher dock apps shortcut open buttons programma knoppen snelkoppeling hub balk", wide, flat,
@@ -386,6 +409,27 @@ enum Presets {
             preset("Colour picker", .tools, "color hex rgb palette eyedropper designer pipet kleur palet kleurcode", wide, small, [
                 element(.palette, 20, 18, 316, 134) { $0.fontSize = 17; $0.weight = 6 }
             ])
+        ]
+    }
+
+    // MARK: Fun
+
+    private static func plant(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> Element {
+        element(.plant, x, y, width, height) { $0.color = Tint(hex: "#FF8FA3FF"); $0.color2 = Tint(hex: "#5FB36BFF") }
+    }
+
+    private static func pet(_ name: String, _ kind: PetKind, _ fur: String, _ words: String) -> Preset {
+        preset(name, .fun, "pet animal buddy huisdier dier maatje aaien " + words, small, small, [element(.pet, 19, 17, 132, 132) { $0.pet = kind; $0.color = Tint(hex: fur); $0.color2 = Tint(.accent) }])
+    }
+
+    private static var fun: [Preset] {
+        [
+            preset("Plant that grows with you", .fun, "plant flower garden habits grow bloem gewoontes groeien tuin", wide, small, [plant(14, 12, 122, 146)] + [L("Drink water"), L("Go for a walk"), L("Read")].enumerated().map { row, name in
+                element(.habit, 146, 24 + Double(row) * 43, 190, 36) { $0.text = name; $0.fontSize = 15; $0.showsDays = false; $0.color2 = Tint(hex: "#5FB36BFF") }
+            }),
+            preset("Plant", .fun, "flower garden habits grow bloem gewoontes groeien tuin", small, small, [plant(24, 10, 122, 148)]),
+            pet("Cat", .cat, "#F2A65AFF", "kitten kat poes"), pet("Dog", .dog, "#D9A878FF", "puppy hond"), pet("Rabbit", .bunny, "#E9E4DFFF", "bunny konijn haas"), pet("Bear", .bear, "#9C6B4AFF", "teddy beer"),
+            preset("Three in a row", .fun, "game tic tac toe play spel boter kaas en eieren spelen", small, small, [element(.game, 16, 13, 138, 146) { $0.fontSize = 14; $0.weight = 6 }])
         ]
     }
 
@@ -436,6 +480,12 @@ enum Presets {
                 element(.time, 20, 78, 200, 56) { $0.fontSize = 50; $0.weight = 6; $0.spacing = -1; $0.align = .leading; $0.color = white },
                 element(.date, 21, 131, 300, 24) { $0.fontSize = 16; $0.align = .leading; $0.color = white; $0.opacity = 0.9 }
             ]),
+            preset("Mood board", .photo, "moodboard collage inspiration photos inspiratie sfeer foto's collage plakboek", wide, 260, [
+                element(.image, 20, 20, 150, 112) { $0.cornerRadius = 8; $0.rotation = -3; $0.border = white; $0.borderWidth = 4; $0.shadow = true },
+                element(.image, 184, 16, 152, 132) { $0.cornerRadius = 8; $0.rotation = 2; $0.border = white; $0.borderWidth = 4; $0.shadow = true },
+                element(.image, 26, 142, 116, 100) { $0.cornerRadius = 8; $0.rotation = 2.5; $0.border = white; $0.borderWidth = 4; $0.shadow = true },
+                element(.image, 154, 158, 110, 84) { $0.cornerRadius = 8; $0.rotation = -2; $0.border = white; $0.borderWidth = 4; $0.shadow = true }
+            ] + [Role.accent, .accent2, .text].enumerated().map { row, role in element(.shape, 290, 164 + Double(row) * 27, 22, 22) { $0.ellipse = true; $0.cornerRadius = 5; $0.color = Tint(role) } }),
             preset("Moving colours", .photo, "gradient animated dynamic kleurverloop bewegend animatie", wide, small, [
                 element(.gradient, 0, 0, wide, small) { $0.color = Tint(hex: "#FF9A62FF"); $0.color2 = Tint(hex: "#8A4FE0FF"); $0.cornerRadius = 26 }
             ]) { $0.opacity = 0; $0.glass = false },
@@ -447,6 +497,72 @@ enum Presets {
         ]
     }
 
+    // MARK: Music
+
+    /// A loose part of a music widget.
+    private static func song(_ part: SongPart, _ x: Double, _ y: Double, _ width: Double, _ height: Double, _ adjust: (inout Element) -> Void = { _ in }) -> Element {
+        element(.music, x, y, width, height) {
+            $0.song = part
+            $0.lineWidth = 3.5
+            $0.fontSize = part == .title ? 18 : part == .progress ? 10 : 13
+            $0.weight = part == .title ? 7 : 5
+            if part == .artist || part == .album || part == .progress { $0.color = Tint(.muted) }
+            if part.isText { $0.align = .leading }
+            adjust(&$0)
+        }
+    }
+
+    /// The same change for all parts: colours and cover belong to the whole widget.
+    private static func all(_ parts: [Element], _ change: (inout Element) -> Void) -> [Element] {
+        parts.map { var new = $0; change(&new); return new }
+    }
+
+    private static var music: [Preset] {
+        let words = "song player spotify apple music cover album art artwork play pause muziek nummer liedje hoes albumhoes afspelen speler "
+        let tall = 230.0
+        return [
+            preset("Music", .music, "song player spotify apple music play pause next muziek nummer liedje afspelen volgende", wide, small, [element(.music, 20, 20, 316, 130) { $0.fontSize = 18; $0.weight = 5; $0.cornerRadius = 14 }]),
+            preset("Small music", .music, "song player spotify apple music play pause next muziek nummer liedje afspelen klein", small, small, [element(.music, 15, 15, 140, 142) { $0.fontSize = 13; $0.weight = 5; $0.cornerRadius = 12 }]),
+            preset("Song on its cover", .music, "song player spotify apple music cover album art artwork muziek nummer liedje hoes albumhoes", small, small, [element(.music, 16, 16, 138, 140) { $0.fontSize = 14; $0.weight = 5; $0.coverPlace = .whole }]),
+            preset("Song with a soft cover", .music, "song player spotify apple music cover album art artwork blur muziek nummer liedje hoes albumhoes wazig", wide, small, [element(.music, 20, 20, 316, 130) { $0.fontSize = 18; $0.weight = 5; $0.cornerRadius = 14; $0.coverPlace = .both }]),
+            preset("Large player", .music, words + "large tall progress bar shuffle repeat groot balk", tall, 346, [
+                song(.cover, 16, 16, 198, 198) { $0.cornerRadius = 14 },
+                song(.title, 16, 224, 198, 24), song(.artist, 16, 248, 198, 18),
+                song(.progress, 16, 272, 198, 24) { $0.color2 = Tint(.text) },
+                song(.buttons, 16, 300, 198, 34) { $0.buttonSet = .five; $0.buttonLook = .disc; $0.endIcons = true; $0.color2 = Tint(.text) }
+            ]),
+            preset("Player in the colours of the cover", .music, words + "colour colours dark kleur kleuren donker", tall, 346, all([
+                song(.cover, 16, 16, 198, 198) { $0.cornerRadius = 6 },
+                song(.title, 16, 224, 198, 24), song(.artist, 16, 248, 198, 18),
+                song(.progress, 16, 270, 198, 14) { $0.showsValue = false },
+                song(.buttons, 16, 292, 198, 40) { $0.buttonLook = .disc; $0.endIcons = true; $0.color = Tint(.accent); $0.rowSpace = 1.4 }
+            ]) { $0.coverColours = .dark }) { $0.opacity = 1; $0.glass = false },
+            preset("Dreamy player", .music, words + "glass blur volume dream glas wazig dromerig", tall, 392, all([
+                song(.cover, 26, 24, 178, 178) { $0.cornerRadius = 16; $0.borderWidth = 1; $0.border = Tint(hex: "#FFFFFF55") },
+                song(.title, 16, 214, 198, 24) { $0.align = .center }, song(.artist, 16, 238, 198, 18) { $0.align = .center },
+                song(.progress, 20, 264, 190, 24) { $0.color2 = Tint(.text) },
+                song(.buttons, 16, 296, 198, 42) { $0.buttonSet = .five; $0.buttonLook = .ring; $0.endIcons = true; $0.color2 = Tint(.text) },
+                song(.volume, 30, 352, 170, 20) { $0.color = Tint(.muted); $0.color2 = Tint(.text) }
+            ]) { $0.coverFills = true; $0.blur = 24; $0.coverShade = 0.3 }),
+            preset("Turning record", .music, words + "vinyl record lp turntable plaat draaien platenspeler", wide, small, [
+                song(.cover, 16, 16, 138, 138) { $0.coverLook = .record },
+                song(.title, 170, 26, 170, 24), song(.artist, 170, 50, 170, 18),
+                song(.progress, 170, 76, 170, 14) { $0.showsValue = false },
+                song(.buttons, 170, 104, 170, 40) { $0.buttonLook = .disc; $0.endIcons = true }
+            ]),
+            preset("Sound waves", .music, words + "equalizer waves bars golven geluidsgolven balkjes", small, small, [
+                song(.waves, 16, 18, 138, 50) { $0.color = Tint(.accent); $0.color2 = Tint(.accent2); $0.gradient = true; $0.angle = 90 },
+                song(.title, 14, 76, 142, 20) { $0.fontSize = 15; $0.align = .center }, song(.artist, 14, 96, 142, 16) { $0.fontSize = 12; $0.align = .center },
+                song(.buttons, 20, 120, 130, 34) { $0.buttonLook = .disc; $0.endIcons = true }
+            ]),
+            preset("Song in a line", .music, words + "small flat bar smal balk klein", wide, flat, [
+                song(.cover, 12, 12, 53, 53) { $0.cornerRadius = 10 },
+                song(.title, 78, 17, 146, 22) { $0.fontSize = 16 }, song(.artist, 78, 40, 146, 18),
+                song(.buttons, 232, 20, 110, 37) { $0.endIcons = true }
+            ])
+        ]
+    }
+
     // MARK: New elements
 
     /// A new element for the middle of a widget, never larger than the widget.
@@ -454,7 +570,8 @@ enum Presets {
         let sizes: [ElementKind: (Double, Double)] = [
             .time: (150, 50), .date: (170, 30), .analogClock: (110, 110), .calendar: (180, 170), .stat: (80, 80), .weather: (110, 50), .agenda: (200, 120),
             .countdown: (140, 36), .moon: (80, 80), .phrase: (200, 60), .text: (140, 36), .image: (120, 90), .symbol: (44, 44), .shape: (90, 60),
-            .gradient: (120, 80), .button: (72, 76), .note: (160, 110), .timer: (130, 130), .habit: (260, 32), .wheel: (170, 170), .palette: (190, 110)
+            .gradient: (120, 80), .button: (72, 76), .note: (160, 110), .timer: (130, 130), .habit: (260, 32), .wheel: (170, 170), .palette: (190, 110),
+            .music: (300, 110), .files: (200, 130), .clipboard: (220, 130), .plant: (100, 120), .pet: (110, 110), .game: (140, 160)
         ]
         let wish = sizes[kind] ?? (100, 40)
         let width = min(wish.0, widget.width), height = min(wish.1, widget.height)
@@ -475,7 +592,12 @@ enum Presets {
             case .timer: $0.fontSize = 30; $0.weight = 6
             case .habit: $0.text = L("Drink water"); $0.fontSize = 15
             case .wheel: $0.text = [L("Yes"), L("No"), L("Maybe")].joined(separator: "\n"); $0.fontSize = 15
-            case .palette: $0.fontSize = 14
+            case .palette, .clipboard: $0.fontSize = 14
+            case .music: $0.fontSize = 15
+            case .files: $0.fontSize = 11
+            case .plant: ($0.color, $0.color2) = (Tint(hex: "#FF8FA3FF"), Tint(hex: "#5FB36BFF"))
+            case .pet: ($0.color, $0.color2) = (Tint(hex: "#F2A65AFF"), Tint(.accent))
+            case .game: $0.fontSize = 14
             default: break
             }
         }

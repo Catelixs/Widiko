@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import SwiftUI
 
@@ -5,7 +6,7 @@ import SwiftUI
 enum SelfTest {
     private static var failures = 0
 
-    private static func check(_ name: String, _ ok: Bool) {
+    static func check(_ name: String, _ ok: Bool) {
         print(ok ? "ok    " : "FAILED", name)
         if !ok { failures += 1 }
     }
@@ -208,6 +209,8 @@ enum SelfTest {
         (part.showsValue, part.showsTitle, part.fadesWeekend, part.showsDays, part.showsStreak) = (false, false, true, false, false)
         (part.blur, part.saturation, part.brightness, part.sound, part.goesOn) = (9, 0.9, 0.3, "Ping", true)
         (part.more, part.interval, part.shuffles, part.fades, part.turnsOnClick, part.speed) = (["a.jpg"], 60, true, false, true, 2)
+        (part.coverFills, part.coverShade, part.coverColours, part.song, part.coverLook, part.spins) = (true, 0.6, .dark, .waves, .record, false)
+        (part.buttonLook, part.buttonSet, part.endIcons, part.showsKnob, part.waveLook, part.waveCount) = (.ring, .five, true, false, .bars, 9)
         full.isBehind = true
         (full.elements, full.opacity, full.click, full.theme) = ([part], 0.5, Click(.website, "example.com"), Theme.all[2])
         (full.backdrop.corners, full.backdrop.image, full.backdrop.imageBlur, full.backdrop.imageDim) = ([true, false, true, false], "x.jpg", 3, 0.4)
@@ -224,8 +227,19 @@ enum SelfTest {
         photos(folder)
         clock()
         check("versions are compared as numbers", Updater.isNewer("0.10.0", than: "0.9.2") && !Updater.isNewer("0.1.0", than: "0.1.0") && !Updater.isNewer("0.0.9", than: "0.1.0"))
-        func offer(_ url: String, _ digest: String) -> Updater.Release? { Updater.release(from: Data(#"{"tag_name":"v0.2.0","assets":[{"name":"Widiko.dmg","browser_download_url":"\#(url)","digest":"\#(digest)"}]}"#.utf8)) }
-        check("only a complete and safe update is accepted", offer("https://x/a.dmg", "sha256:ab")?.version == "0.2.0" && offer("http://x/a.dmg", "sha256:ab") == nil && offer("https://x/a.dmg", "") == nil)
+        let ours = "https://github.com/\(AppInfo.repository)/releases/download/v0.2.0/Widiko.dmg"
+        func offer(_ url: String, _ digest: String, _ tag: String = "v0.2.0", size: Int = 1000) -> Updater.Release? { Updater.release(from: Data(#"{"tag_name":"\#(tag)","assets":[{"name":"Widiko.dmg","browser_download_url":"\#(url)","digest":"\#(digest)","size":\#(size)}]}"#.utf8)) }
+        check("only a complete and safe update is accepted", offer(ours, "sha256:ab")?.version == "0.2.0" && offer(ours.replacingOccurrences(of: "https", with: "http"), "sha256:ab") == nil && offer(ours, "") == nil)
+        check("an update only comes from Widiko itself", ["https://x/a.dmg", "https://github.com/other/Widiko/releases/download/v9/Widiko.dmg", "https://github.com.evil.com/catelixs/Widiko/releases/download/a/Widiko.dmg", "https://github.com/catelixs/Widiko/releases/download/../../../../x/Widiko.dmg", "https://a@github.com/catelixs/Widiko/releases/download/a/Widiko.dmg"].allSatisfy { offer($0, "sha256:ab") == nil })
+        check("no update that is too large or has a strange number", offer(ours, "sha256:ab", size: 1 << 30) == nil && offer(ours, "sha256:ab", "v9 <b>") == nil && offer(ours, "sha256:ab", "") == nil)
+        let rest = folder.appendingPathComponent("rest", isDirectory: true), files = FileManager.default
+        try? files.createDirectory(at: rest.appendingPathComponent("Widiko-Update-1/disk"), withIntermediateDirectories: true)
+        for name in ["widiko-\(UUID()).image", "widiko-\(UUID()).gif", "widiko-cover-1", "widgets.json.sb-0b8a9423-2XX5QG", "widgets.json", "widiko-notes.txt", "other.image"] { try? Data("x".utf8).write(to: rest.appendingPathComponent(name)) }
+        Updater.tidy(rest)
+        let young = (try? files.contentsOfDirectory(atPath: rest.path).count) ?? 0
+        Updater.tidy(rest, olderThan: -10)
+        check("what stayed behind is cleaned up, and nothing else", young == 8 && Set((try? files.contentsOfDirectory(atPath: rest.path)) ?? []) == ["widgets.json", "widiko-notes.txt", "other.image"])
+        try? files.removeItem(at: rest)
 
         let live = Live(folder: folder)
         let now = Date(), habit = Element(.habit)
@@ -248,7 +262,7 @@ enum SelfTest {
         live.saveNow()
         let later = Live(folder: folder)
         check("notes, habits, timers and colours are kept", later.contents == live.contents && later.note(habit.id) == "één" && later.palette(habit.id) == ["#FF0000FF", "#00FF00FF"])
-        later.prune(keeping: Document())
+        later.prune(keeping: [])
         check("what belonged to removed widgets is forgotten", later.contents == Live.Contents())
         var turn = 0.0
         check("the wheel stops at the chosen option", (0..<200).allSatisfy { round in
@@ -412,6 +426,32 @@ enum SelfTest {
         print("      measured:", stats.values.map { "\($0.key.rawValue) \(Int($0.value * 100))%" }.sorted().joined(separator: ", "))
         check("meters give sensible values", [StatKind.cpu, .memory, .disk].allSatisfy { (0...1).contains(stats.values[$0] ?? -1) })
 
+        stats.setActive([.cpu], graphs: [.cpu])
+        for _ in 0..<70 { stats.measure() }
+        check("a graph keeps the last moments", stats.past[.cpu].map { (1...SystemStats.moments).contains($0.count) && $0.allSatisfy { (0...1).contains($0) } } == true)
+        let points = stats.past[.cpu]?.count ?? 0
+        var drawn = 0
+        let drawings = stats.objectWillChange.sink { _ in drawn += 1 }
+        stats.setActive([], graphs: [.cpu])
+        stats.measure()
+        check("a covered graph goes on without being drawn", stats.past[.cpu]?.count == min(SystemStats.moments, points + 1) && drawn == 0)
+        stats.setActive([.cpu], graphs: [.cpu])
+        check("and is there again at once", drawn > 0)
+        drawings.cancel()
+        stats.setActive([], graphs: [])
+        check("without a graph nothing is kept", stats.past.isEmpty)
+        let hour = 3600.0
+        check("old weather only without internet", Weather.isUsable(now - 5 * hour, offline: false) && !Weather.isUsable(now - 7 * hour, offline: false) && Weather.isUsable(now - 7 * hour, offline: true) && !Weather.isUsable(now - 25 * hour, offline: true))
+        check("a shared file always has a name that can be seen", Sharing.fileName("") == "Widiko" && Sharing.fileName(" ..a/b:c ") == "a-b-c" && Sharing.fileName("Work 2.0") == "Work 2.0")
+
+        desktops(folder)
+        fronts(folder)
+        damage(folder)
+        saving(folder)
+        sharing(folder)
+        closeAtHand(folder)
+        rearranging()
+
         for symbol in ElementKind.allCases.map(\.icon) where NSImage(systemSymbolName: symbol, accessibilityDescription: nil) == nil { check("symbol \(symbol)", false) }
         print(failures == 0 ? "All good" : "\(failures) failed")
         return failures == 0
@@ -504,6 +544,29 @@ enum Snapshots {
             ("1e-plan-keep", { Planner.shared.amount = 0; Planner.shared.keepsOwn = true }),
             ("1e-plan-used", { Planner.shared.keepsOwn = false; Planner.shared.amount = 1; Planner.shared.use(Planner.shared.page[0]) }),
             ("1e-plan-back", { Store.shared.undo() }),
+            ("1f-own-places", { Planner.shared.rearrange() }),
+            ("1f-own-places-2", {}),
+            ("1f-desktops-none", { editor.isPlanning = false; editor.chooseDesktop() }),
+            ("1f-desktops", { Desktops.shared.saveCurrent(); Desktops.shared.add(copy: true); Store.shared.change { $0.widgets.removeLast(); $0.theme = Theme.all[4] }; Desktops.shared.setStart(Desktops.shared.all[0].id, 540) }),
+            ("1f-desktops-days", { for day in [1, 7] { Desktops.shared.toggleDay(day, Desktops.shared.all[0].id) }; Desktops.shared.setStart(Desktops.shared.all[1].id, 540); for day in [1, 3, 5] { Desktops.shared.toggleDay(day, Desktops.shared.all[1].id) } }),
+            ("1f-desktops-removed", { Desktops.shared.remove(Desktops.shared.all[1].id) }),
+            ("1f-fun", { editor.isChoosing = false; editor.tab = .gallery; editor.category = .fun }),
+            ("1f-new-widgets", { editor.category = nil; editor.tab = .widgets; Store.shared.change { $0.widgets = ["Song with a soft cover", "Files at hand", "Copied texts", "Plant that grows with you", "Cat", "Three in a row", "Internet over time"].enumerated().map { index, name in var new = Presets.widget(name); (new.centerX, new.centerY) = (0.17 + Double(index % 3) * 0.32, 0.2 + Double(index / 3) * 0.29); return new } } }),
+            ("1f-player-edit", { Store.shared.change { $0.widgets = ["Large player", "Turning record"].map { Presets.widget($0) } }; editor.widgetID = Store.shared.document.widgets[0].id; editor.isEditing = true; editor.elementID = editor.widget?.elements[4].id; editor.elementPage = .content }),
+            ("1f-versions", { editor.isEditing = false; Store.shared.change { $0.widgets[0].elements = $0.widgets[0].elements.map { var new = $0; new.coverGlow = 1; return new } }; editor.keep(Store.shared.document.widgets[0]) }),
+            ("1f-mine", { editor.tab = .gallery; editor.category = .music }),
+            ("1f-new-widgets-again", { editor.tab = .widgets; editor.category = nil; for _ in 0..<3 { Store.shared.undo() } }),
+            ("1f-music-edit", { editor.widgetID = Store.shared.document.widgets[0].id; editor.isEditing = true; editor.elementID = editor.widget?.elements[0].id; editor.elementPage = .content }),
+            ("1f-files-edit", { editor.widgetID = Store.shared.document.widgets[1].id; editor.elementID = editor.widget?.elements[0].id }),
+            ("1f-copied-edit", { editor.widgetID = Store.shared.document.widgets[2].id; editor.elementID = editor.widget?.elements[0].id }),
+            ("1f-pet-edit", { editor.widgetID = Store.shared.document.widgets[4].id; editor.elementID = editor.widget?.elements[0].id }),
+            ("1f-graph-edit", { editor.widgetID = Store.shared.document.widgets[6].id; editor.elementID = editor.widget?.elements[2].id }),
+            // Worth a look with NUVIKO_OFFLINE=1.
+            ("1g-weather", { editor.isEditing = false; Store.shared.change { $0.widgets = zip(["Weather now", "Weather in the coming days", "Weather now"], [0.25, 0.7, 0.45]).map { name, x in var new = Presets.widget(name); (new.centerX, new.centerY) = (x, 0.4); return new }; $0.widgets[2].centerY = 0.75; $0.widgets[2].backdrop.shape = .hexagon; $0.widgets[2].fitShape() } }),
+            ("1g-weather-edit", { editor.widgetID = Store.shared.document.widgets[0].id; editor.isEditing = true; editor.elementID = editor.widget?.elements.first { $0.kind == .weather }?.id; editor.elementPage = .content }),
+            ("1g-updates", { editor.isEditing = false; editor.tab = .settings; if !NuvikoOnline.shared.isOnline { Updates.shared.check() } }),
+            ("1g-back", { editor.tab = .widgets; Store.shared.undo() }),
+            ("1f-back", { editor.isEditing = false; Store.shared.undo() }),
             ("1b-clock", { Neighbour.shared.change { $0.isOn = true }; editor.chooseClock(); editor.opened = ["velieko", "veliekodate"] }),
             ("1b-clock-changed", { Neighbour.shared.change { $0.size = 0.3; $0.fadesTo = "#FF5CA8"; $0.y = 0.62; $0.kind = "digital" } }),
             ("1b-clock-rounded", { settings.change { $0.uiLook.letters = .rounded } }),
@@ -538,6 +601,8 @@ enum Snapshots {
             ("3-element", { editor.elementID = editor.widget?.elements.first?.id; editor.opened = ["stat"] }),
             ("3a-look", { editor.elementPage = .look; editor.opened = ["colour"] }),
             ("3a-place", { editor.elementPage = .place }),
+            ("3a-several", { editor.pickAll() }),
+            ("3a-several-place", { editor.opened = []; if let ids = editor.widget?.elements.prefix(2).map(\.id) { editor.pick(Set(ids)) }; editor.changeParts(editor.chosenIDs) { $0.shadow = true } }),
             ("3b-custom", {
                 // One widget changed in every way, to see that everything can be combined.
                 Store.shared.changeWidget(editor.widgetID!) { widget in
@@ -587,7 +652,7 @@ enum Snapshots {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 capture(window?.contentView, folder.appendingPathComponent(name + ".png"))
                 // Also on the desktop itself: a GIF that moves, and what is behind the landscape.
-                if name.hasPrefix("1b-photos") || name.hasPrefix("1b-behind") || name.hasPrefix("3d-moving"), let id = editor.widgetID { capture(Desktop.shared.panel(id)?.contentView, folder.appendingPathComponent(name + "-panel.png")) }
+                if name.hasPrefix("1b-photos") || name == "1f-versions" || name.hasPrefix("1b-behind") || name.hasPrefix("3d-moving") || name.hasSuffix("-edit") && name.hasPrefix("1f"), let id = editor.widgetID { capture(Desktop.shared.panel(id)?.contentView, folder.appendingPathComponent(name + "-panel.png")) }
                 // A list that is open is a window of its own.
                 if editor.isAdding { capture(popover?.contentView, folder.appendingPathComponent(name + "-list.png")) }
                 next()
@@ -619,6 +684,13 @@ enum MouseTest {
         guard ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil else { return print("Set WIDIKO_HOME first") }
         let store = Store.shared, editor = Editor.shared
         window.setContentSize(NSSize(width: 1120, height: 728))
+        // Someone may be using the Mac: the window does not have to be in front. Without this, the first click would only bring it there.
+        let always: @convention(block) (AnyObject, NSEvent?) -> Bool = { _, _ in true }
+        var kind: AnyClass? = window.contentView.flatMap { object_getClass($0) }
+        while let one = kind, one != NSResponder.self {
+            class_replaceMethod(one, #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(always), "B@:@")
+            kind = class_getSuperclass(one)
+        }
         // The places below belong to the Dutch texts: buttons are as wide as their words.
         AppSettings.shared.change { $0.language = "nl" }
         var failures = 0
@@ -629,19 +701,29 @@ enum MouseTest {
         var drags = 0
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { drags += 1; return $0 }
         /// Points from the top left corner of the window.
-        func post(_ type: NSEvent.EventType, _ x: Double, _ y: Double, _ target: NSWindow? = nil) {
+        func post(_ type: NSEvent.EventType, _ x: Double, _ y: Double, _ target: NSWindow? = nil, _ keys: NSEvent.ModifierFlags = []) {
             let target = target ?? window, place = NSPoint(x: x, y: target.frame.height - y)
-            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime,
                                                  windowNumber: target.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
             NSApp.postEvent(event, atStart: false)
         }
-        func click(_ x: Double, _ y: Double, _ target: NSWindow? = nil) { post(.leftMouseDown, x, y, target); post(.leftMouseUp, x, y, target) }
-        func drag(_ x: Double, _ y: Double, _ dx: Double, _ dy: Double) {
-            post(.leftMouseDown, x, y)
+        func click(_ x: Double, _ y: Double, _ target: NSWindow? = nil, _ keys: NSEvent.ModifierFlags = []) { post(.leftMouseDown, x, y, target, keys); post(.leftMouseUp, x, y, target, keys) }
+        /// The same places in the widget that fills the page, in points of that widget.
+        func inside(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
+            guard let widget = editor.widget else { return (0, 0) }
+            let size = CGSize(width: 774, height: 539), k = max(0.1, min((size.width - 80) / widget.width, (size.height - 80) / widget.height, 3))
+            return (20 + size.width / 2 + (x - widget.width / 2) * k, 91 + size.height / 2 + (y - widget.height / 2) * k)
+        }
+        func pull(_ x: Double, _ y: Double, _ toX: Double, _ toY: Double, _ keys: NSEvent.ModifierFlags = []) {
+            let a = inside(x, y), b = inside(toX, toY)
+            drag(a.x, a.y, b.x - a.x, b.y - a.y, keys)
+        }
+        func drag(_ x: Double, _ y: Double, _ dx: Double, _ dy: Double, _ keys: NSEvent.ModifierFlags = []) {
+            post(.leftMouseDown, x, y, nil, keys)
             for step in 1...10 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) * 0.03) { post(.leftMouseDragged, x + dx * Double(step) / 10, y + dy * Double(step) / 10) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) * 0.03) { post(.leftMouseDragged, x + dx * Double(step) / 10, y + dy * Double(step) / 10, nil, keys) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { post(.leftMouseUp, x + dx, y + dy) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { post(.leftMouseUp, x + dx, y + dy, nil, keys) }
         }
         /// A click in a widget on the desktop itself, in points of its canvas.
         func onDesktop(_ index: Int, _ x: Double, _ y: Double) {
@@ -710,12 +792,32 @@ enum MouseTest {
             ({ click(104, 656) }, { check("the list of parts opens", editor.isAdding && Snapshots.popover != nil) }),
             ({ click(67, 226, Snapshots.popover) }, { check("add a text", store.document.widgets[2].elements.last?.kind == .text && store.document.widgets[2].elements.count == before.widgets[2].elements.count + 1) }),
             ({ click(252, 656) }, { check("the whole widget is chosen again", editor.elementID == nil && editor.isEditing) }),
+            ({
+                store.changeWidget(editor.widgetID!) { widget in
+                    let (w, h) = (widget.width, widget.height)
+                    widget.elements = [(0.1, 0.15), (0.45, 0.3), (0.75, 0.7)].map { Presets.element(.symbol, w * $0.0, h * $0.1, w * 0.15, h * 0.15) }
+                }
+                before = store.document
+            }, {}),
+            ({ let w = editor.widget!; pull(w.width * 0.02, w.height * 0.03, w.width * 0.65, w.height * 0.5) }, { check("a box around two parts", editor.chosenIDs == Set(before.widgets[2].elements.prefix(2).map(\.id)) && store.document == before) }),
+            ({ let w = editor.widget!; pull(w.width * 0.5, w.height * 0.36, w.width * 0.56, w.height * 0.47) }, {
+                let old = before.widgets[2].elements, new = store.document.widgets[2].elements
+                check("drag one and the other moves along", new[0].x > old[0].x + 2 && abs((new[0].x - old[0].x) - (new[1].x - old[1].x)) < 0.01 && abs((new[0].y - old[0].y) - (new[1].y - old[1].y)) < 0.01 && new[2] == old[2] && editor.chosen.count == 2)
+                store.undo()
+                check("one undo puts both back", store.document == before)
+            }),
+            ({ let w = editor.widget!, place = inside(w.width * 0.82, w.height * 0.77); click(place.x, place.y, nil, .shift) }, { check("Shift and a click adds a part", editor.chosen.count == 3) }),
+            ({ let w = editor.widget!, place = inside(w.width * 0.17, w.height * 0.22); click(place.x, place.y, nil, .shift) }, { check("and lets one go", editor.chosenIDs == Set(before.widgets[2].elements.suffix(2).map(\.id))) }),
+            ({ let w = editor.widget!; pull(w.width * 0.02, w.height * 0.03, w.width * 0.3, w.height * 0.25, .shift) }, { check("a box with Shift adds too", editor.chosen.count == 3) }),
+            ({ let w = editor.widget!, place = inside(w.width * 0.17, w.height * 0.22); click(place.x, place.y) }, { check("a normal click chooses one", editor.chosenIDs == [before.widgets[2].elements[0].id]) }),
+            ({ editor.pickAll() }, {}),
+            ({ let place = inside(-8, -8); click(place.x, place.y) }, { check("a click next to it chooses nothing", editor.chosen.isEmpty && editor.isEditing && store.document == before); store.undo() }),
             ({ click(1076, 699) }, { check("Done goes back", !editor.isEditing) }),
             ({ editor.widgetID = store.document.widgets[0].id; before = store.document }, {}),
-            ({ click(887, 255) }, { check("Find match gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
-            ({ click(887, 255) }, { check("Find match again gives another one", store.document != before && !editor.isEditing); before = store.document }),
-            ({ click(1020, 255) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); before = store.document }),
-            ({ click(865, 486) }, { check("click on a template", store.document.widgets[0] == Template.all[0].look.applied(to: before.widgets[0])); store.undo(); store.undo(); store.undo(); store.undo(); editor.isEditing = true; editor.widgetPage = .background; editor.widgetID = store.document.widgets[2].id }),
+            ({ click(887, 285) }, { check("Find match gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
+            ({ click(887, 285) }, { check("Find match again gives another one", store.document != before && !editor.isEditing); before = store.document }),
+            ({ click(1020, 285) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); before = store.document }),
+            ({ click(865, 516) }, { check("click on another version changes to it", store.document.widgets[0].id == before.widgets[0].id && store.document.widgets[0].preset == before.widgets[0].versions[0].preset && store.document.widgets[0].centerX == before.widgets[0].centerX); store.undo(); store.undo(); store.undo(); store.undo(); editor.isEditing = true; editor.widgetPage = .background; editor.widgetID = store.document.widgets[2].id }),
             ({ store.changeWidget(editor.widgetID!) { $0.backdrop.shape = .hexagon; $0.fitShape() } }, {}),
             ({ click(866, 155) }, { check("the arrow next to a setting brings it back", editor.widget.map { $0.backdrop.shape == .rounded && $0.inset == 1 } == true); store.undo(); store.undo(); editor.isEditing = false; editor.widgetPage = .style; editor.widgetID = store.document.widgets[0].id; before = store.document }),
             ({ tool(2) }, { check("the bin on the preview removes the widget", store.document.widgets.count == before.widgets.count - 1 && !store.document.widgets.contains { $0.id == before.widgets[0].id }); store.undo(); editor.widgetID = nil }),
@@ -743,7 +845,22 @@ enum MouseTest {
                 }
             }),
             ({}, { check("write a note", Live.shared.note(part(0).id) == "hoi") }),
-            ({ editor.tab = .gallery }, {}),
+            ({ store.change { $0.widgets = ["Three in a row", "Cat"].map { Presets.widget($0).copied() } } }, {}),
+            ({ onDesktop(0, 86, 96); onDesktop(1, 85, 85) }, {
+                for (index, name) in ["game", "pet"].enumerated() { Snapshots.capture(Desktop.shared.panel(store.document.widgets[index].id)?.contentView, AppInfo.support.appendingPathComponent(name + ".png")) }
+            }),
+            ({ editor.tab = .widgets; editor.chooseNothing() }, {}),
+            ({ click(861, 700) }, { check("the page with desktops opens", editor.isChoosing) }),
+            ({ click(1008, 70) }, { check("keep this desktop", Desktops.shared.all.count == 1 && Desktops.shared.currentID != nil) }),
+            ({ click(900, 70) }, { check("an empty desktop next to it", Desktops.shared.all.count == 2 && store.document.widgets.isEmpty) }),
+            ({ click(200, 200) }, { check("one click changes the desktop", Desktops.shared.currentID == Desktops.shared.all[0].id && store.document.widgets.count == 2) }),
+            ({ click(357, 342) }, {
+                check("name, time and sharing open", Snapshots.popover != nil)
+                Desktops.shared.setStart(Desktops.shared.all[0].id, 540)
+                for day in [1, 7] { Desktops.shared.toggleDay(day, Desktops.shared.all[0].id) }
+            }),
+            ({}, { Snapshots.capture(Snapshots.popover?.contentView, AppInfo.support.appendingPathComponent("options.png")) }),
+            ({ Snapshots.popover?.close(); editor.isChoosing = false; editor.tab = .gallery }, {}),
             ({ click(129, 73); type("moon") }, { check("type in the search field", editor.query == "moon") })
         ]
         // With a Velieko to talk to: only its clock, because its card moves the others along.
@@ -777,3 +894,4 @@ enum MouseTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { frame = window.frame; next(0) }
     }
 }
+#endif

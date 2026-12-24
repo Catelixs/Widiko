@@ -1,0 +1,183 @@
+#if DEBUG
+import AppKit
+
+/// Someone impatient: everything very often, very fast and far too much. Only with WIDIKO_HOME.
+enum StressTest {
+    private static var failed = 0
+
+    private static func check(_ name: String, _ good: Bool, _ detail: String = "") {
+        if !good { failed += 1 }
+        print(good ? "ok    " : "FAILED", name, detail)
+        fflush(stdout)
+    }
+
+    private static func now() -> Double { ProcessInfo.processInfo.systemUptime }
+
+    /// The longest and the usual time a step held up the window, in milliseconds. One hiccup of a busy Mac is no problem, being slow every time is.
+    private static var longest = (0.0, 0)
+    private static func slowest(_ times: Int, _ body: (Int) -> Void) -> Double {
+        let all = (0..<times).map { index in
+            let start = now()
+            autoreleasepool { body(index); CATransaction.flush() }
+            let time = (now() - start) * 1000
+            RunLoop.main.run(until: Date().addingTimeInterval(0.004))
+            return time
+        }
+        longest = all.enumerated().max { $0.1 < $1.1 }.map { ($0.1, $0.0) } ?? (0, 0)
+        return all.sorted()[min(times - 1, Int(Double(times) * 0.9))]
+    }
+
+    private static func memory() -> Double {
+        var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+        return Double(info.phys_footprint) / 1_048_576
+    }
+
+    private static func ms(_ value: Double) -> String { String(format: "(nine out of ten within %.0f ms, longest %.0f at step %d)", value, longest.0, longest.1) }
+
+    static func run(_ app: AppDelegate) {
+        guard ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil else { print("Set WIDIKO_HOME first"); exit(1) }
+        let store = Store.shared, desktops = Desktops.shared, editor = Editor.shared, live = Live.shared, settings = AppSettings.shared, files = FileManager.default
+        var before = 0.0
+        var steps: [(wait: Double, body: () -> Void)] = []
+        func step(_ wait: Double, _ body: @escaping () -> Void) { steps.append((wait, body)) }
+        step(1) {
+            app.openWindow()
+            store.change { $0.widgets = [] }
+            var time = slowest(10) { _ in editor.addFromGallery(Presets.widget("Battery")) }
+            check("one widget added ten times", store.document.widgets.count == 10 && Desktop.present(store.document.widgets).count == 10, ms(time))
+            time = slowest(50) { _ in editor.add(Presets.widget("Month calendar")) }
+            check("60 widgets on one desktop", store.document.widgets.count == 60 && time < 400, ms(time))
+            time = slowest(200) { _ in store.undo() }
+            check("undo more often than there is", !store.canUndo, ms(time))
+            time = slowest(200) { _ in store.redo() }
+            check("and redo", !store.canRedo && store.document.widgets.count == 60, ms(time))
+            store.change { $0.widgets = Array($0.widgets.prefix(40)) }
+            time = slowest(50) { _ in store.change { $0.showsWidgets.toggle() } }
+            check("forty widgets on and off fifty times", store.document.showsWidgets && time < 1000, ms(time))
+            time = slowest(20) { _ in Desktop.shared.setArranging(true); Desktop.shared.setArranging(false) }
+            check("arranging on and off", !Desktop.shared.isArranging, ms(time))
+            time = slowest(200) { _ in if let id = store.document.widgets.last?.id { editor.remove(id); editor.remove(id) } }
+            check("everything removed, every button twice", store.document.widgets.isEmpty, ms(time))
+        }
+        step(1) {
+            let sets = [["Clock with date", "Note", "Battery"], ["Month calendar", "Music", "Moon"], ["System", "Photo", "Cat", "Plant that grows with you"]]
+            store.change { $0.widgets = sets[0].map { Presets.widget($0) } }
+            desktops.saveCurrent()
+            for number in 1..<40 { desktops.add(copy: false); store.change { $0.widgets = (sets[number % 3] + sets[(number + 1) % 3] + sets[0]).map { Presets.widget($0) } } }
+            check("forty desktops", desktops.all.count == 40 && Set(desktops.all.map(\.name)).count == 40)
+            editor.chooseDesktop()
+        }
+        step(2) {
+            let all = desktops.all.map(\.id), kept = desktops.all.map { desktops.content(of: $0).widgets }
+            let time = slowest(200) { desktops.show(all[($0 * 7) % 40]) }
+            check("changing desktop 200 times", desktops.currentID == all[(199 * 7) % 40] && desktops.all.map { desktops.content(of: $0).widgets } == kept && time < 400, ms(time))
+            let typing = slowest(60) { desktops.rename(all[0], String(repeating: "n", count: $0 + 1)) }
+            check("typing a name", typing < 40, ms(typing))
+            let days = slowest(100) { desktops.toggleDay($0 % 7 + 1, all[1]); desktops.setStart(all[1], $0) }
+            check("days and times a hundred times", desktops.all[1].starts == 99 && days < 30, ms(days))
+            desktops.setStart(all[1], nil)
+        }
+        step(1.5) {
+            desktops.saveNow()
+            let again = Desktops(folder: AppInfo.support, store: store)
+            check("all of it is in the file", again.all == desktops.all && !again.isDamaged)
+            let time = slowest(39) { _ in desktops.remove(desktops.all[0].id) }
+            desktops.bringBack(); desktops.bringBack()
+            check("removing them all quickly, and one back, once", desktops.all.count == 2, ms(time))
+            editor.show()
+        }
+        step(1) {
+            store.change { $0.widgets = ["Note", "Habits", "Focus timer", "Files at hand"].map { Presets.widget($0) } }
+            let parts = store.document.widgets.flatMap(\.elements)
+            func part(_ kind: ElementKind) -> Element { parts.first { $0.kind == kind } ?? Element(kind) }
+            let habit = part(.habit), timer = part(.timer), note = part(.note), shelf = part(.files)
+            var time = slowest(101) { _ in live.toggle(Live.day(Date()), habit.id) }
+            check("a habit ticked 101 times", live.days(habit.id).count == 1, ms(time))
+            time = slowest(101) { _ in live.startOrPause(timer) }
+            check("a timer started and paused 101 times", live.session(timer.id).ends != nil && Live.left(live.session(timer.id), timer, now: Date()) > timer.minutes * 60 - 5, ms(time))
+            live.reset(timer.id)
+            let folder = AppInfo.support.appendingPathComponent("many")
+            try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+            let many = (0..<1500).map { folder.appendingPathComponent("file \($0) " + String(repeating: "long ", count: 30) + ".txt") }
+            many.forEach { try? Data("x".utf8).write(to: $0) }
+            time = slowest(1) { _ in live.put(many, shelf.id) }
+            check("1500 files dropped at once", live.files(shelf.id).count == Live.mostFiles && live.files(shelf.id).last?.path == many.last?.path && time < 200, ms(time))
+            live.write(String(repeating: "A long note. ", count: 8_000), note.id)
+        }
+        step(3) {
+            live.saveNow()
+            let time = slowest(20) { live.write(String(repeating: "A long note. ", count: 8_000) + "\($0)", store.document.widgets[0].elements.first { $0.kind == .note }!.id) }
+            check("a note of a hundred thousand letters", time < 400, ms(time))
+            live.write("", store.document.widgets[0].elements.first { $0.kind == .note }!.id)
+            // A damaged link to another app, or something that pretends to be one.
+            for _ in 0..<500 { DistributedNotificationCenter.default().postNotificationName(.init("io.github.catelixs.velieko.clock.ready"), object: ProcessInfo.processInfo.environment["WIDIKO_PARTNER"], userInfo: ["patch": "nonsense"], deliverImmediately: true) }
+        }
+        step(2) {
+            let looks = UITheme.allCases
+            let time = slowest(300) { index in settings.change { $0.uiTheme = looks[index % looks.count]; $0.uiLook = UILook() } }
+            check("the look of the window 300 times", settings.values.uiTheme == looks[299 % looks.count] && time < 40, ms(time))
+        }
+        step(2) {
+            let file = AppInfo.support.appendingPathComponent("settings.json")
+            check("the last look is kept", (try? JSONDecoder().decode(Preferences.self, from: Data(contentsOf: file)))?.uiTheme == settings.values.uiTheme)
+            // Sixty parts in one widget, all chosen and moved together.
+            editor.add(Presets.widget("Battery"))
+            editor.isEditing = true
+            let many = (0..<60).map { (index: Int) -> Element in
+                let kind: ElementKind = index % 2 == 0 ? .text : .symbol, x = Double(index % 10) * 12, y = Double(index / 10) * 14
+                return Presets.element(kind, x, y, 20, 12) { $0.text = "x" }
+            }
+            store.changeWidget(editor.widgetID!) { $0.elements = many }
+            editor.pickAll()
+            let from = editor.starts
+            var time = slowest(200) { (step: Int) in editor.move(from, x: Double(step % 40), y: Double(step % 25), group: "stress", within: .infinity) }
+            check("sixty parts moved together", editor.chosen.count == 60 && time < 100, ms(time))
+            time = slowest(200) { editor.click(editor.widget!.elements[$0 % 60].id, adds: true) }
+            check("parts chosen and let go 200 times", time < 150, ms(time))
+            for _ in 0..<20 { editor.pickAll(); editor.duplicateElement(); editor.removeElement() }
+            check("copied and removed twenty times", editor.widget?.elements.count == 60 && editor.chosen.isEmpty)
+            editor.isEditing = false
+            // The disk is full, or the folder is not ours.
+            try? files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: AppInfo.support.path)
+            store.message = nil
+            store.change { $0.widgets.removeLast() }
+        }
+        step(7) {
+            check("a disk that is full is told", store.message != nil)
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: AppInfo.support.path)
+            store.message = nil
+        }
+        step(7) {
+            let saved = try? JSONDecoder().decode(Document.self, from: Data(contentsOf: AppInfo.support.appendingPathComponent("widgets.json")))
+            check("and it is saved as soon as there is room", saved?.widgets == store.document.widgets)
+            before = memory()
+        }
+        let rounds = 60
+        for index in 0..<rounds {
+            step(0.35) {
+                NSApp.windows.filter { $0.title == AppInfo.name && $0.styleMask.contains(.titled) }.forEach { $0.close() }
+                // Otherwise the Dock keeps an extra icon every time.
+                if NSApp.activationPolicy() != .regular { check("still in the Dock right after closing", false) }
+                app.openWindow()
+                if index % 10 == 9 { print(String(format: "      memory after %d times: %.0f MB", index + 1, memory())) }
+                if index == rounds / 2 { before = memory() }
+            }
+        }
+        step(3) {
+            check("the window closed and opened sixty times", NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.titled) }.count == 1 && memory() - before < 40, String(format: "(%.0f to %.0f MB in the second half)", before, memory()))
+        }
+        step(4) { NSApp.windows.filter { $0.title == AppInfo.name && $0.styleMask.contains(.titled) }.forEach { $0.close() } }
+        step(0) { check("closed: out of the Dock", NSApp.activationPolicy() == .accessory, String(format: "(%.0f MB)", memory())) }
+        func next(_ index: Int) {
+            guard index < steps.count else {
+                print(failed == 0 ? "All good" : "\(failed) failed")
+                return NSApp.terminate(nil)
+            }
+            steps[index].body()
+            DispatchQueue.main.asyncAfter(deadline: .now() + steps[index].wait) { next(index + 1) }
+        }
+        next(0)
+    }
+}
+#endif

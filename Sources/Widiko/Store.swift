@@ -14,7 +14,7 @@ enum AppInfo {
 
     /// Tests set WIDIKO_HOME, so they never touch the user's own widgets.
     static let support: URL = {
-        if let test = ProcessInfo.processInfo.environment["WIDIKO_HOME"] { return URL(fileURLWithPath: test, isDirectory: true) }
+        if let test = Hook.value("WIDIKO_HOME") { return URL(fileURLWithPath: test, isDirectory: true) }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Widiko", isDirectory: true)
     }()
 }
@@ -30,7 +30,11 @@ final class Store: ObservableObject {
     private let file: URL
     private var undoStack: [Document] = [], redoStack: [Document] = []
     private var lastGroup: String?, lastChange = Date.distantPast
-    private var pendingSave: DispatchWorkItem?
+    private lazy var saver = Saver(file) { [unowned self] in
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(document)
+    } onProblem: { [weak self] in self?.message = L("Your widgets could not be saved: %@", $0.localizedDescription) }
 
     init(folder: URL = AppInfo.support) {
         file = folder.appendingPathComponent("widgets.json")
@@ -47,20 +51,15 @@ final class Store: ObservableObject {
             Document.skipped = 0
             document = try JSONDecoder().decode(Document.self, from: Data(contentsOf: file))
             // Made by a newer Widiko: keep the original, because saving may drop what we do not know.
-            if document.schema > Document.currentSchema { keepCopy("newer") }
-            else if Document.skipped > 0 { keepCopy("damaged") }
+            if document.schema > Document.currentSchema { Saver.keepCopy(of: file, "newer") }
+            else if Document.skipped > 0, Saver.keepCopy(of: file) { saver.soon() }
             if Document.skipped > 0 { message = L("A part of your widgets could not be read and was left out. A copy of the file was kept.") }
             document.schema = Document.currentSchema
         } catch {
-            NSLog("Widgets could not be read: %@", String(describing: error))
-            keepCopy("damaged")
+            NSLog("Widgets could not be read: %@ %d", (error as NSError).domain, (error as NSError).code)
+            if Saver.keepCopy(of: file) { saver.soon() }
             message = L("Your widgets could not be read. A copy of the file was kept.")
         }
-    }
-
-    private func keepCopy(_ reason: String) {
-        let name = "widgets-\(reason)-\(Int(Date().timeIntervalSince1970)).json"
-        try? FileManager.default.copyItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent(name))
     }
 
     // MARK: Changing
@@ -79,7 +78,7 @@ final class Store: ObservableObject {
         lastGroup = group
         lastChange = Date()
         document = new
-        scheduleSave()
+        saver.soon()
     }
 
     /// A change the app makes by itself, such as following the wallpaper: nothing to undo.
@@ -88,7 +87,15 @@ final class Store: ObservableObject {
         body(&new)
         guard new != document else { return }
         document = new
-        scheduleSave()
+        saver.soon()
+    }
+
+    /// Gives this desktop, also in its earlier steps, the name it is kept under.
+    func belongs(to id: UUID, unless known: Set<UUID>) {
+        func mark(_ document: inout Document) { if document.desktop.map({ !known.contains($0) }) ?? true { document.desktop = id } }
+        for index in undoStack.indices { mark(&undoStack[index]) }
+        for index in redoStack.indices { mark(&redoStack[index]) }
+        adapt(mark)
     }
 
     func changeWidget(_ id: UUID, group: String? = nil, within seconds: TimeInterval = 1, _ body: (inout Widget) -> Void) {
@@ -117,32 +124,10 @@ final class Store: ObservableObject {
         to.append(document)
         lastGroup = nil
         document = other
-        scheduleSave()
+        saver.soon()
     }
 
     // MARK: Saving
 
-    private func scheduleSave() {
-        pendingSave?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.save() }
-        pendingSave = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
-    }
-
-    func saveNow() {
-        guard pendingSave != nil else { return }
-        save()
-    }
-
-    private func save() {
-        pendingSave?.cancel()
-        pendingSave = nil
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(document).write(to: file, options: .atomic)
-        } catch {
-            message = L("Your widgets could not be saved: %@", error.localizedDescription)
-        }
-    }
+    func saveNow() { saver.finish() }
 }

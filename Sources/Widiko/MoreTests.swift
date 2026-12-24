@@ -1,0 +1,528 @@
+#if DEBUG
+import AppKit
+import ImageIO
+
+/// Tests of what came with keeping desktops: switching, sharing, music, copied texts, files, graphs, and the plant, pet and game.
+extension SelfTest {
+    static func desktops(_ folder: URL) {
+        var player = Presets.widget("Music")
+        (player.centerX, player.scale) = (0.7, 1.4)
+        player.elements = player.elements.map { var new = $0; if new.kind == .music { new.player = .spotify }; return new }
+        let other = player.exchanged(for: Presets.widget("Large player"))
+        check("another player in the same place", other.id == player.id && other.centerX == 0.7 && other.scale == 1.4 && other.preset == "Large player" && other.elements.filter { $0.kind == .music }.allSatisfy { $0.player == .spotify } && player.versions.count >= 10)
+        var withMine = Document()
+        withMine.mine = [player]
+        check("a widget that was kept is there after a restart", (try? JSONDecoder().decode(Document.self, from: JSONEncoder().encode(withMine)))?.mine == [player])
+        withMine.mine = [player, other]
+        withMine.looks = [OwnLook(of: player, name: "A"), OwnLook(of: other, name: "B")]
+        var file = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(withMine))) as? [String: Any] ?? [:]
+        for key in ["mine", "looks"] { if var list = file[key] as? [Any], !list.isEmpty { list[0] = "broken"; file[key] = list } }
+        let skipped = Document.skipped, rest = (try? JSONSerialization.data(withJSONObject: file)).flatMap { try? JSONDecoder().decode(Document.self, from: $0) }
+        check("one damaged widget or template of your own does not take the others along, and is told", rest?.mine == [other] && rest?.looks.map(\.name) == ["B"] && Document.skipped == skipped + 2)
+        Document.skipped = skipped
+        var hidden = player
+        hidden.visible = false
+        check("a hidden widget that is kept can be seen when it is used again", hidden.kept(as: "Mine").visible && !hidden.kept(as: "Mine").isBehind)
+        let dot = NSImage(size: CGSize(width: 100, height: 50), flipped: false) { _ in NSColor.white.setFill(); CGRect(x: 20, y: 10, width: 30, height: 20).fill(); return true }
+        let ink = Neighbour.ink(dot, in: CGRect(x: 1000, y: 500, width: 200, height: 100))
+        check("empty space around letters does not count", abs(ink.minX - 1040) < 3 && abs(ink.minY - 520) < 3 && abs(ink.width - 60) < 5 && abs(ink.height - 40) < 5)
+        let folder = folder.appendingPathComponent("desktops-test")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = Store(folder: folder), desktops = Desktops(folder: folder, store: store)
+        store.change { $0.widgets = [Presets.widget("Note"), Presets.widget("Battery")] }
+        let work = store.document.widgets
+        check("nothing is kept until it is asked", desktops.all.isEmpty && desktops.currentID == nil)
+        desktops.saveCurrent()
+        let first = desktops.all[0].id
+        check("a desktop is kept", desktops.all.count == 1 && desktops.currentID == first && desktops.all[0].widgets == work)
+        desktops.saveCurrent()
+        check("keeping it twice gives no second one", desktops.all.count == 1)
+        desktops.add(copy: false)
+        let second = desktops.all[1].id
+        check("an empty desktop next to it", store.document.widgets.isEmpty && desktops.currentID == second && desktops.all[0].widgets == work && Set(desktops.all.map(\.name)).count == 2)
+        store.change { $0.widgets = [Presets.widget("Moon")]; $0.theme = Theme.all[3] }
+        desktops.show(first)
+        check("switching keeps the changes of both", store.document.widgets == work && desktops.all[1].widgets.map(\.name) == [Presets.widget("Moon").name] && desktops.all[1].theme == Theme.all[3])
+        store.undo()
+        check("undo goes back over a switch", desktops.currentID == second && store.document.widgets.count == 1)
+        store.redo()
+        check("and redo", desktops.currentID == first && store.document.widgets == work)
+        store.changeWidget(work[0].id) { $0.name = "Changed" }
+        check("the list shows the latest changes", desktops.content(of: desktops.all[0]).widgets[0].name == "Changed")
+        store.saveNow()
+        desktops.rename(first, String(repeating: "x", count: 100))
+        desktops.saveNow()
+        let again = Desktops(folder: folder, store: Store(folder: folder))
+        check("desktops are the same after a restart", again.all == desktops.all && again.currentID == first && again.all[0].name.count == 60 && !again.isDamaged)
+
+        // By itself
+        let calendar = Calendar.current, noon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date().addingTimeInterval(3 * 86_400))!
+        func at(_ hour: Int, _ minute: Int = 0, _ day: Int = 0) -> Date { calendar.date(byAdding: .day, value: day, to: calendar.date(bySettingHour: hour, minute: minute, second: 0, of: noon)!)! }
+        desktops.setStart(first, 9 * 60)
+        desktops.setStart(second, 0)
+        desktops.check(at(8, 0), isBusy: false)
+        check("a time that passed while the Mac was asleep: only the last one counts", desktops.currentID == second)
+        desktops.check(at(8, 59), isBusy: false)
+        check("not before its time", desktops.currentID == second)
+        desktops.check(at(9), isBusy: true)
+        check("not while someone is busy", desktops.currentID == second)
+        desktops.check(at(9, 1), isBusy: false)
+        check("but right after", desktops.currentID == first && !store.canUndo)
+        desktops.show(second)
+        desktops.check(at(15), isBusy: false)
+        check("a choice by hand stays until the next time", desktops.currentID == second)
+        desktops.check(at(8, 0, 1), isBusy: false)
+        desktops.check(at(9, 30, 1), isBusy: false)
+        check("the next day it comes back", desktops.currentID == first)
+        desktops.check(at(0, 0, 2), isBusy: false)
+        check("midnight is a time as well", desktops.currentID == second)
+        desktops.check(at(10, 0, 0), isBusy: false)
+        desktops.check(at(10, 30, 0), isBusy: false)
+        check("a clock that is put back does no harm", desktops.due(at(10, 30, 0)) == nil && desktops.due(at(9, 0, 1))?.id == first)
+        desktops.setStart(first, nil)
+        desktops.setStart(second, nil)
+        check("without times nothing changes", desktops.due(at(23, 59, 9)) == nil)
+        weekdays(desktops, first, second)
+
+        // Removing
+        desktops.show(first)
+        let kept = store.document.widgets
+        desktops.remove(first)
+        check("another one takes the place of a removed one", desktops.all.map(\.id) == [second] && desktops.currentID == second)
+        desktops.bringBack()
+        check("and it can be brought back", desktops.all.map(\.id) == [first, second] && desktops.currentID == first && store.document.widgets == kept && desktops.removed == nil)
+        desktops.remove(second)
+        desktops.remove(first)
+        check("the last one stays on the desktop", desktops.all.isEmpty && store.document.widgets == kept && desktops.currentID == nil)
+
+        try? Data("{ broken".utf8).write(to: folder.appendingPathComponent("desktops.json"))
+        let broken = Desktops(folder: folder, store: store)
+        check("a damaged list is kept and noticed", broken.isDamaged && broken.all.isEmpty && ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).contains { $0.hasPrefix("desktops-damaged") })
+    }
+
+    /// Work from Monday to Friday, and another one in the weekend.
+    private static func weekdays(_ desktops: Desktops, _ work: UUID, _ home: UUID) {
+        let calendar = Calendar.current
+        // A whole week, a few years from now, so nothing depends on today.
+        let monday = calendar.nextDate(after: Date().addingTimeInterval(400 * 86_400), matching: DateComponents(hour: 0, weekday: 2), matchingPolicy: .nextTime)!
+        func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date { calendar.date(bySettingHour: hour, minute: minute, second: 0, of: calendar.date(byAdding: .day, value: day, to: monday)!)! }
+        desktops.setStart(work, 9 * 60)
+        desktops.setStart(home, 8 * 60)
+        for day in [1, 7] { desktops.toggleDay(day, work) }
+        for day in 2...6 { desktops.toggleDay(day, home) }
+        func days(_ id: UUID) -> Set<Int> { desktops.all.first { $0.id == id }!.days }
+        check("days are chosen one by one", days(work) == [2, 3, 4, 5, 6] && days(home) == [1, 7])
+        var shown: [Bool] = []
+        for day in 0..<9 { for hour in [7, 8, 9, 12] { desktops.check(at(day, hour, 1), isBusy: false); if hour == 12 { shown.append(desktops.currentID == work) } } }
+        check("work on weekdays, home in the weekend", shown == [true, true, true, true, true, false, false, true, true])
+        check("Monday starts at nine, not before", { desktops.check(at(13, 12), isBusy: false); desktops.check(at(14, 8, 59), isBusy: false); let before = desktops.currentID; desktops.check(at(14, 9), isBusy: false); return before == home && desktops.currentID == work }())
+        desktops.check(at(20, 23), isBusy: false)
+        check("asleep for a week: what belongs to that day", desktops.currentID == home)
+        let desktop = desktops.all.first { $0.id == work }!
+        check("the next time skips the weekend", desktop.moment(after: at(4, 9)) == at(7, 9) && desktop.moment(before: at(6, 12)) == at(4, 9))
+        check("two on the same moment are noticed", { var other = SavedDesktop(name: ""); other.starts = 9 * 60; let every = other.collides(with: desktop); other.days = [1, 7]; return every && !other.collides(with: desktop) }())
+        for day in 2...6 { desktops.toggleDay(day, work) }
+        check("one day always stays", days(work).count == 1)
+        for day in 1...7 where !days(work).contains(day) { desktops.toggleDay(day, work) }
+        check("all seven is every day", days(work).isEmpty)
+        var odd = SavedDesktop(name: "x")
+        odd.days = [0, 3, 9, -4]
+        check("days that do not exist are left out", (try? JSONDecoder().decode(SavedDesktop.self, from: JSONEncoder().encode(odd)))?.days == [3])
+        let old = Data("{\"name\":\"Old\",\"starts\":540,\"widgets\":[]}".utf8)
+        check("a desktop from before the days shows every day", (try? JSONDecoder().decode(SavedDesktop.self, from: old)).map { $0.starts == 540 && $0.days.isEmpty } == true)
+        // Every hour of a year, also when the clocks change: a time that passed is found, and never one that is still to come.
+        let zone = { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "Europe/Amsterdam")!; return c }()
+        var night = SavedDesktop(name: "x")
+        (night.starts, night.days) = (150, [1])
+        check("also when the clocks change", (0..<9000).allSatisfy { hour in
+            let now = monday.addingTimeInterval(Double(hour) * 3600)
+            guard let before = night.moment(before: now, zone), let after = night.moment(after: now, zone) else { return false }
+            return before <= now && after > now && now.timeIntervalSince(before) < 7.1 * 86_400 && after.timeIntervalSince(now) < 7.1 * 86_400
+        })
+        desktops.setStart(work, nil)
+        desktops.setStart(home, nil)
+    }
+
+    static func damage(_ folder: URL) {
+        let folder = folder.appendingPathComponent("damage-test"), files = FileManager.default
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        check("a first start is no damage", !AppSettings(folder: folder).isDamaged && !Live(folder: folder).isDamaged)
+        for name in ["settings", "contents"] { try? Data("{ broken".utf8).write(to: folder.appendingPathComponent(name + ".json")) }
+        let settings = AppSettings(folder: folder)
+        check("damaged settings and notes are noticed", settings.isDamaged && settings.values.knowsBasics && Live(folder: folder).isDamaged)
+        let kept = (try? files.contentsOfDirectory(atPath: folder.path)) ?? []
+        check("and a copy is kept", ["settings-damaged", "contents-damaged"].allSatisfy { name in kept.contains { $0.hasPrefix(name) } })
+        let live = Live(folder: folder), later = AppSettings(folder: folder)
+        live.saveNow()
+        later.saveNow()
+        check("told once: the next start is normal", !AppSettings(folder: folder).isDamaged && !Live(folder: folder).isDamaged)
+        Translations.use(AppSettings.shared.values.language)
+    }
+
+    static func saving(_ folder: URL) {
+        let file = folder.appendingPathComponent("saver-test/list.json"), files = FileManager.default
+        func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        var value = 0, written = 0, problems = 0
+        let saver = Saver(file, delay: 0.1) { written += 1; return Data("\(value)".utf8) } onProblem: { _ in problems += 1 }
+        for number in 1...1000 { value = number; saver.soon() }
+        wait(0.3)
+        check("a thousand changes are written once, with the last value", written == 1 && (try? String(contentsOf: file, encoding: .utf8)) == "1000")
+        value = 7; saver.soon(); saver.finish(); saver.finish()
+        check("quitting writes what waits, once", written == 2 && (try? String(contentsOf: file, encoding: .utf8)) == "7")
+        try? files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: file.deletingLastPathComponent().path)
+        for _ in 0..<5 { value += 1; saver.soon(); wait(0.15) }
+        check("a problem is told once", problems == 1 && saver.isWaiting)
+        try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.deletingLastPathComponent().path)
+        wait(Saver.patience + 0.3)
+        check("and it is written after all", (try? String(contentsOf: file, encoding: .utf8)) == "12" && !saver.isWaiting)
+        written = 0
+        let steady = Saver(file, delay: 0.1, keepsPace: true) { written += 1; return Data() }
+        for _ in 0..<10 { steady.soon(); wait(0.05) }
+        check("some are also written while the changes go on", written >= 2 && written <= 6)
+    }
+
+    static func sharing(_ folder: URL) {
+        let screens = [(key: "one", size: CGSize(width: 1440, height: 900)), (key: "two", size: CGSize(width: 1920, height: 1080))]
+        let photo = folder.appendingPathComponent("share.png")
+        let paint = CGContext(data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        try? NSBitmapImageRep(cgImage: paint.makeImage()!).representation(using: .png, properties: [:])?.write(to: photo)
+        let name = Images.add(photo) ?? ""
+        var desktop = SavedDesktop(name: "Mine")
+        desktop.theme = Theme.all[2]
+        desktop.widgets = Presets.all.map(\.widget)
+        var special = Presets.widget("Photo")
+        special.screen = "two"
+        special.elements[0].photos = [name]
+        special.click = Click(.file, "/Users/someone/secret.txt")
+        special.elements.append(Presets.element(.button, 0, 0, 40, 40) { $0.action = .shortcut; $0.target = "Private" })
+        special.elements.append(Presets.element(.button, 0, 0, 40, 40) { $0.action = .website; $0.target = "example.com" })
+        desktop.widgets.append(special)
+        guard let file = try? SharedFile(desktop, screens: screens), let data = try? file.data(), let read = try? SharedFile.read(data) else { return check("a desktop can be shared", false) }
+        let new = read.unpacked(screens: screens), last = new.widgets.last!
+        check("a shared desktop comes back whole", new.name == "Mine" && new.theme == desktop.theme && new.widgets.count == desktop.widgets.count && zip(new.widgets, desktop.widgets).allSatisfy { $0.elements.count == $1.elements.count && $0.name == $1.name && $0.backdrop.shape == $1.backdrop.shape })
+        check("with new ids", Set(new.widgets.map(\.id)).isDisjoint(with: desktop.widgets.map(\.id)) && Set(new.widgets.flatMap(\.elements).map(\.id)).isDisjoint(with: desktop.widgets.flatMap(\.elements).map(\.id)))
+        check("photos go along, as new copies", last.elements[0].photos.count == 1 && last.elements[0].photos != [name] && Images.url(last.elements[0].photos[0]) != nil && last.screen == "two")
+        check("nothing about this Mac goes along", last.click == nil && last.elements.map(\.target).allSatisfy { $0 != "Private" } && last.elements.last?.target == "example.com" && data.range(of: Data("secret.txt".utf8)) == nil && data.range(of: Data("Private".utf8)) == nil && data.range(of: Data("two".utf8)) == nil)
+        let large = read.unpacked(screens: [(key: "big", size: CGSize(width: 2160, height: 1350))])
+        check("it takes the size of another screen", abs(large.widgets[0].scale - min(Widget.scales.upperBound, desktop.widgets[0].scale * 1.5)) < 0.001)
+
+        func fails(_ problem: SharedFile.Problem, _ change: (inout SharedFile) -> Void) -> Bool {
+            var bad = file
+            change(&bad)
+            guard let data = try? bad.data() else { return false }
+            do { _ = try SharedFile.read(data); return false } catch { return error as? SharedFile.Problem == problem }
+        }
+        check("a file of a newer Widiko says so", fails(.newer) { $0.format = 99 })
+        check("a file without a widget is refused", fails(.unreadable) { $0.isWidget = true; $0.widgets = [] })
+        for path: WritableKeyPath<Widget, Double> in [\.centerX, \.scale, \.width, \.elements[0].width, \.elements[0].x, \.elements[0].opacity, \.elements[0].rotation, \.backdrop.opacity] {
+            for number in [Double.nan, .infinity] {
+                var odd = file
+                odd.widgets[1][keyPath: path] = number
+                let back = (try? odd.data()).flatMap { try? SharedFile.read($0) }
+                if let widget = back?.widgets[1], !widget[keyPath: path].isFinite { check("a number that is no number is refused: \(path)", false) }
+            }
+        }
+        check("nonsense is refused", (try? SharedFile.read(Data("nonsense".utf8))) == nil && (try? SharedFile.read(Data())) == nil)
+        var huge = file
+        huge.widgets = (0..<300).map { _ in special }
+        huge.widgets[0].elements = (0..<500).map { _ in Presets.element(.text, 1e9, -1e9, 1e12, -5) { $0.fontSize = 1e9; $0.blur = 1e6; $0.text = String(repeating: "a", count: 100_000) } }
+        huge.images = [name: Data("not a photo".utf8), "../../evil.png": Data("x".utf8)]
+        huge.widgets[0].elements[1].photos = ["../../evil.png"]
+        if let data = try? huge.data(), let read = try? SharedFile.read(data) {
+            let part = read.widgets[0].elements[0], result = read.unpacked(screens: screens)
+            check("too much and too large is cut off", read.widgets.count == 200 && read.widgets[0].elements.count == 100 && part.width <= 4000 && part.height >= 1 && part.fontSize <= 1000 && part.blur <= 200 && part.text.count == 5000)
+            check("photos that are none are left out", result.widgets.allSatisfy { $0.images.isEmpty })
+        } else { check("a file that is too full can be read", false) }
+        let dots = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 100, pixelsHigh: 50, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?.representation(using: .png, properties: [:])
+        if let source = dots.flatMap({ CGImageSourceCreateWithData($0 as CFData, nil) }) {
+            check("a picture with too many points is not opened", Images.isWithinReason(source) && Images.isWithinReason(source, 5000) && !Images.isWithinReason(source, 4999))
+        } else { check("a small picture can be made", false) }
+        // A file of 1 MB that is a picture of 100 000 by 100 000 points.
+        if let bomb = ProcessInfo.processInfo.environment["WIDIKO_BOMB"].flatMap({ try? Data(contentsOf: URL(fileURLWithPath: $0)) }) {
+            var trap = file
+            (trap.widgets, trap.images) = ([Presets.widget("Photo")], ["trap.png": bomb])
+            trap.widgets[0].backdrop.image = "trap.png"
+            let start = Date(), shared = (try? trap.data()).flatMap { try? SharedFile.read($0) }
+            check("a picture that would fill the memory is left out", shared?.widgets[0].backdrop.image == "trap.png" && shared?.unpacked(screens: screens).widgets[0].images.isEmpty == true && Music.picture(bomb) == nil && Date().timeIntervalSince(start) < 1)
+        }
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://name:pass@example.com"] { check("no button to \(bad)", !Click(.website, bad).isSafeToShare) }
+        check("no button that runs something", !Click(.app, "/Applications/../tmp/x.app").isSafeToShare && !Click(.app, "/tmp/x.app").isSafeToShare && !Click(.file, "~/x.sh").isSafeToShare && Click(.app, "/System/Applications/Notes.app").isSafeToShare && Click(.file, "~/Downloads").isSafeToShare)
+        for image in Set([name] + last.images) { if let url = Images.url(image) { try? FileManager.default.removeItem(at: url) } }
+    }
+
+    static func closeAtHand(_ folder: URL) {
+        // Music, without playing or asking anything.
+        let music = Music()
+        music.hear(["Player State": "Playing", "Name": "A", "Artist": "B"], .spotify)
+        check("the song that plays", music.player(.any) == .spotify && music.tracks[.spotify] == Music.Track(title: "A", artist: "B", album: "", isPlaying: true))
+        music.hear(["Player State": "Paused", "Name": "A", "Artist": "B"], .spotify)
+        check("a paused song stays", music.player(.any) == .spotify && music.tracks[.spotify]?.isPlaying == false)
+        music.hear(["Player State": "Stopped"], .spotify)
+        music.hear([:], .spotify)
+        check("nothing after stopping", music.tracks[.spotify] == nil)
+
+        // Covers
+        check("covers only come from Spotify itself", Music.coverAddress("https://i.scdn.co/image/ab67")?.absoluteString == "https://i.scdn.co/image/ab67" && Music.coverAddress("http://i.scdn.co/image/ab67\n")?.scheme == "https"
+            && ["", "missing value", "https://example.com/a", "https://scdn.co.example.com/a", "https://evilscdn.co/a", "file:///etc/passwd", "https://a:b@i.scdn.co/a", "https://i.scdn.co:8080/a", "spotify:image:1"].allSatisfy { Music.coverAddress($0) == nil })
+        check("only a real song is looked up", Music.songAddress("spotify:track:4uLU6hMCjMI75M1A2tKUQC")?.absoluteString == "https://open.spotify.com/oembed?url=spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+            && ["", "spotify:local:a:b:c:1", "spotify:track:short", "spotify:track:4uLU6hMCjMI75M1A2tKUQC&a=b", "spotify:track:4uLU6hMCjMI75M1A2tKUQC\n", "https://example.com"].allSatisfy { Music.songAddress($0) == nil })
+        check("a cover that is no picture is none", Music.picture(Data("x".utf8)) == nil && Music.picture(Data()) == nil)
+        covers()
+        #if DEBUG
+        // By hand, with a real address: it is the only test that needs the internet.
+        if let song = ProcessInfo.processInfo.environment["WIDIKO_SONG"] {
+            let music = Music()
+            music.setActive(false, covers: true)
+            music.hear(["Player State": "Playing", "Name": "A", "Artist": "B", "Track ID": song], .spotify)
+            for _ in 0..<100 where music.behind[.spotify] == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+            check("a real song shows its cover without permission", (music.behind[.spotify]?.image.size.width ?? 0) >= 600)
+        }
+        if let address = ProcessInfo.processInfo.environment["WIDIKO_COVER"].flatMap(Music.coverAddress) {
+            if case let .picture(picture) = Music.load(address) { check("a real cover", picture.representations.first.map { $0.pixelsWide > 200 && $0.pixelsWide <= 800 } == true) } else { check("a real cover", false) }
+        }
+        #endif
+
+        // A clipboard of our own, never the one of the user.
+        let board = NSPasteboard(name: .init("widiko-test-\(UUID())")), clipboard = Clipboard(board)
+        defer { board.releaseGlobally() }
+        func put(_ text: String, _ type: String? = nil) {
+            board.clearContents()
+            board.setString(text, forType: .string)
+            if let type { board.setString("", forType: .init(type)) }
+            clipboard.read()
+        }
+        put("one"); put("two"); put("one")
+        check("copied texts, the last one first and never twice", clipboard.texts == ["one", "two"])
+        put("password", "org.nspasteboard.ConcealedType")
+        put("  \n ")
+        put(String(repeating: "x", count: 60_000))
+        check("passwords, empty and endless texts are left out", clipboard.texts == ["one", "two"])
+        clipboard.copy("two")
+        check("copying again", clipboard.texts == ["two", "one"] && board.string(forType: .string) == "two")
+        for number in 0..<50 { put("text \(number)") }
+        check("the list stays short", clipboard.texts.count == Clipboard.most && clipboard.texts[0] == "text 49")
+        clipboard.setActive(true)
+        clipboard.setActive(false)
+        check("without a widget it forgets everything", clipboard.texts.isEmpty)
+        clipboard.setActive(true)
+        clipboard.copy("kept")
+        clipboard.setActive(true, sleeps: true)
+        let kept = clipboard.texts
+        clipboard.setActive(true)
+        check("the list stays while the screen is off", kept == ["kept"] && clipboard.texts == kept)
+        clipboard.setActive(true, sleeps: true)
+        clipboard.setActive(false, sleeps: true)
+        check("a widget that goes while the screen is off", clipboard.texts.isEmpty)
+        let whole = Date(timeIntervalSinceReferenceDate: 0), some = Date(timeIntervalSinceReferenceDate: 100.4)
+        let ticks = Array(Seconds(from: whole, isPaused: false).entries(from: some, mode: .normal).prefix(3)).map(\.timeIntervalSinceReferenceDate), still = Array(Seconds(from: whole, isPaused: true).entries(from: some, mode: .normal).prefix(3))
+        check("seconds tick at whole seconds, and stand still behind other windows", ticks.suffix(2) == [101, 102] && still == [some])
+
+        // Files
+        let live = Live(folder: folder.appendingPathComponent("shelf")), id = UUID(), files = FileManager.default
+        let old = folder.appendingPathComponent("letter.txt"), moved = folder.appendingPathComponent("other name.txt")
+        try? Data("x".utf8).write(to: old)
+        live.put([old, old, URL(string: "https://example.com")!], id)
+        live.put([old], id)
+        check("a file is put on a widget once", live.files(id).map(\.path) == [old.path])
+        try? files.moveItem(at: old, to: moved)
+        live.findFiles(id)
+        check("a file with another name is found", live.files(id).map { URL(fileURLWithPath: $0.path).lastPathComponent } == ["other name.txt"])
+        try? files.removeItem(at: moved)
+        live.findFiles(id)
+        check("a file that is gone stays in the list, as gone", live.files(id).count == 1 && live.files(id)[0].found == nil)
+        live.put((0..<80).map { folder.appendingPathComponent("\($0)") }, id)
+        check("not more than fits", live.files(id).count == Live.mostFiles)
+
+        // The plant
+        let now = Date()
+        func days(_ range: Range<Int>) -> [Set<String>] { [Set(range.map { Live.day(now, $0) })] }
+        check("a plant grows with habits", Plant.growth([Set<String>](), now: now) == 0 && Plant.growth(days(0..<7), now: now) > 0.3 && Plant.growth(days(0..<21), now: now) == 1 && Plant.growth(days(0..<30), now: now) == 1)
+        check("and asks for water after three days", !Plant.isThirsty([Set<String>](), now: now) && !Plant.isThirsty(days(3..<9), now: now) && Plant.isThirsty(days(4..<9), now: now))
+        func hour(_ hour: Int) -> Date { Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: now)! }
+        check("a pet sleeps at night", PetView.sleeps(hour(22)) && PetView.sleeps(hour(6)) && !PetView.sleeps(hour(7)) && !PetView.sleeps(hour(21)))
+
+        // The game
+        check("the Mac wins and stops you", Board(cells: [2, 2, 0, 1, 1, 0, 0, 0, 0]).reply() == 2 && Board(cells: [1, 1, 0, 0, 2, 0, 0, 0, 0]).reply() == 2)
+        check("every game ends well", (0..<300).allSatisfy { round in
+            var board = Board(), turn = round % 2 + 1
+            while !board.isOver {
+                guard let choice = turn == 1 ? board.free.randomElement() : board.reply(), board.cells[choice] == 0 else { return false }
+                board.cells[choice] = turn
+                turn = 3 - turn
+            }
+            return board.reply() == nil || board.winner != 0
+        })
+    }
+
+    /// Several parts of a widget at once.
+    static func several() {
+        let editor = Editor.shared, store = Store.shared, old = store.document
+        var widget = Widget(name: "Several")
+        (widget.width, widget.height) = (300, 200)
+        widget.elements = [Presets.element(.text, 10, 20, 60, 20) { $0.text = "A"; $0.fontSize = 14 }, Presets.element(.text, 100, 50, 80, 30) { $0.text = "B"; $0.fontSize = 14 }, Presets.element(.symbol, 240, 90, 40, 40), Presets.element(.gradient, 0, 0, 300, 200)]
+        widget.elements.swapAt(0, 3)
+        store.change { $0.widgets = [widget] }
+        editor.widgetID = widget.id
+        editor.isEditing = true
+        var now: [Element] { store.document.widgets[0].elements }
+        let back = now[0].id, symbol = now[2].id, a = now[3].id, b = now[1].id
+        editor.click(a, adds: false)
+        editor.click(b, adds: true)
+        check("two parts are chosen", editor.chosenIDs == [a, b] && editor.element?.id == a)
+        editor.click(a, adds: true)
+        check("and one of them is let go", editor.chosenIDs == [b] && editor.elementID == b)
+        editor.click(b, adds: true)
+        check("and the last one too", editor.chosen.isEmpty && editor.elementID == nil)
+        check("a box around parts leaves what fills the widget", store.document.widgets[0].parts(in: CGRect(x: 0, y: 0, width: 190, height: 90)) == [a, b] && store.document.widgets[0].parts(in: CGRect(x: -5, y: -5, width: 320, height: 220)).count == 4)
+
+        editor.pick([a, b, symbol])
+        var before = store.document
+        editor.move(editor.starts, x: -500, y: 3, group: "test")
+        check("moving stops together at the edge", now[3].x == -30 && now[1].x == 60 && now[2].x == 200 && now[3].y == 23 && now[0].x == 0)
+        store.undo()
+        check("and is undone in one go", store.document == before)
+        editor.line(y: 0.5)
+        check("in line with each other", Set([a, b, symbol].map { id in now.first { $0.id == id }!.frame.midY }) == [75])
+        editor.line(x: 1)
+        check("on the right", Set([a, b, symbol].map { id in now.first { $0.id == id }!.frame.maxX }) == [280])
+        store.undo(); store.undo()
+        editor.spread(vertical: false)
+        let gaps = (now[1].frame.minX - now[3].frame.maxX, now[2].frame.minX - now[1].frame.maxX)
+        check("the same space between them", abs(gaps.0 - gaps.1) < 0.01 && now[3].x == 10 && now[2].x == 240)
+        store.undo()
+        editor.centre(vertical: false)
+        check("together in the middle", abs(Editor.around(editor.chosen).midX - 150) < 0.01 && now[1].x - now[3].x == 90)
+        store.undo()
+        check("every step back", store.document == before)
+
+        editor.pick([a, b])
+        editor.changeTexts("font") { $0.font = "serif" }
+        editor.changeParts(editor.chosenIDs) { $0.opacity = 0.5 }
+        check("only the chosen parts change", now[3].font == "serif" && now[1].opacity == 0.5 && now[2].opacity == 1 && now[0].opacity == 1)
+        editor.duplicateElement()
+        check("copies are chosen", now.count == 6 && editor.chosen.count == 2 && editor.chosenIDs.isDisjoint(with: [a, b]) && editor.chosen.map(\.text).sorted() == ["A", "B"])
+        editor.removeElement()
+        check("and removed together", now.count == 4 && editor.chosen.isEmpty)
+        store.undo()
+        check("one undo brings both back", now.count == 6)
+        editor.copiedLook = now[0]
+        editor.pickAll()
+        check("everything", editor.chosen.count == 6)
+        store.changeWidget(widget.id) { $0.elements = [$0.elements[0]] }
+        check("parts that are gone are not chosen", editor.chosen.map(\.id) == [back])
+        before = store.document
+        editor.spread(vertical: true)
+        check("one part has nothing to spread", store.document == before)
+        editor.widgetID = nil
+        check("another widget lets go", editor.others.isEmpty && editor.elementID == nil)
+        editor.isEditing = false
+        editor.copiedLook = nil
+        store.change { $0 = old }
+    }
+
+    private static func looseSong() {
+        let music = Music(), start = Date()
+        func hear(_ facts: [AnyHashable: Any], _ player: MusicPlayer = .spotify) { music.hear(["Name": "A", "Artist": "B", "Player State": "Playing"].merging(facts) { $1 }, player) }
+        hear(["Duration": NSNumber(value: 200_000), "Playback Position": NSNumber(value: 20.5)])
+        let clock = music.clocks[.spotify]
+        check("how far a song is", clock.map { $0.length == 200 && abs($0.now(start.addingTimeInterval(10)) - 30.5) < 0.5 && $0.now(start.addingTimeInterval(9999)) == 200 && $0.now(start.addingTimeInterval(-9999)) == 0 } == true)
+        hear(["Player State": "Paused", "Duration": NSNumber(value: 200_000), "Playback Position": NSNumber(value: 40)])
+        check("a paused song stands still", music.clocks[.spotify]?.now(Date().addingTimeInterval(60)) == 40)
+        hear(["Total Time": NSNumber(value: 100_000)], .music)
+        check("Apple Music does not say how far it is", music.clocks[.music] == nil)
+        hear(["Name": "Next", "Total Time": NSNumber(value: 100_000)], .music)
+        check("but the next song starts at the beginning", music.clocks[.music].map { $0.now() < 1 && $0.length == 100 } == true)
+        hear(["Player State": "Stopped"])
+        check("after stopping there is no clock", music.clocks[.spotify] == nil)
+        check("times are written well", SongClock.text(0) == "0:00" && SongClock.text(65) == "1:05" && SongClock.text(3725) == "1:02:05" && SongClock.text(.infinity) == "–:––" && SongClock.text(.nan) == "–:––" && SongClock.text(-1) == "–:––")
+        let commands: [Music.Command] = [.toggle, .next, .back, .shuffle, .loop, .seek(.greatestFiniteMagnitude), .seek(-5), .volume(1e9), .volume(-1)]
+        check("strange numbers never reach a player", commands[5].script(.spotify) == ["set player position to 1000000"] && commands[6].script(.music) == ["set player position to 0"] && commands[7].script(.music) == ["set sound volume to 100"] && commands[8].script(.spotify) == ["set sound volume to 0"])
+        for name in ["Music", "Small music", "Song on its cover", "Song with a soft cover"] {
+            var widget = Presets.widget(name)
+            let whole = widget.elements[0], parts = whole.inParts()
+            widget.elements = parts
+            let inside = parts.allSatisfy { whole.frame.insetBy(dx: -0.5, dy: -0.5).contains($0.frame) }, apart = parts.indices.allSatisfy { a in parts.indices.allSatisfy { a == $0 || !parts[a].frame.insetBy(dx: 0.5, dy: 0.5).intersects(parts[$0].frame.insetBy(dx: 0.5, dy: 0.5)) } }
+            check("\(name) in loose parts fits and nothing overlaps", inside && apart && Set(parts.map(\.id)).count == parts.count && parts.count == (whole.showsIcon ? 4 : 3))
+        }
+        for hue in stride(from: 0.0, to: 1, by: 0.1) {
+            for tone in [0.15, 0.5, 1] {
+                let art = Art(NSImage(size: NSSize(width: 60, height: 60), flipped: false) { NSColor(hue: hue, saturation: 0.8, brightness: tone, alpha: 1).setFill(); $0.fill(); return true })
+                for colours in CoverColours.allCases {
+                    guard let theme = art.theme(colours) else { continue }
+                    let paper = NSColor(hex: theme.background)
+                    if Widget.contrast(NSColor(hex: theme.text), paper) < 4.5 || Widget.contrast(NSColor(hex: theme.accent), paper) < 3 || Widget.contrast(NSColor(hex: theme.muted), paper) < 3 { check("colours of a cover can be read (\(hue), \(tone), \(colours))", false) }
+                }
+            }
+        }
+        check("no colours when they are off", Art.sample.theme(.off) == nil)
+    }
+
+    private static func covers() {
+        let music = Music(), lock = NSLock()
+        var asked: [String] = [], answer = Music.Cover.picture(NSImage(size: NSSize(width: 1, height: 1)))
+        func count() -> Int { lock.lock(); defer { lock.unlock() }; return asked.count }
+        music.readCover = { _, track in lock.lock(); defer { lock.unlock() }; asked.append(track.title); return answer }
+        func play(_ name: String, _ state: String = "Playing", _ player: MusicPlayer = .spotify) { music.hear(["Player State": state, "Name": name, "Artist": "B"], player) }
+        func wait(_ seconds: Double = 0.7) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        play("A"); wait()
+        check("no cover is asked when no widget shows one", count() == 0)
+        music.setActive(false, covers: true); wait()
+        check("it is asked when one does", asked == ["A"] && music.covers[.spotify] != nil)
+        for _ in 0..<50 { play("A", "Paused"); play("A") }
+        wait()
+        check("pausing fifty times asks nothing more", count() == 1 && music.covers[.spotify] != nil)
+        for number in 0..<500 { play("song \(number)") }
+        check("another song never keeps the old cover", music.covers[.spotify] == nil)
+        wait()
+        check("five hundred songs quickly: only the cover of the last one", asked == ["A", "song 499"] && music.covers[.spotify] != nil)
+        play("M", "Playing", .music); wait()
+        check("each player has its own cover", music.covers.count == 2)
+        answer = .failed
+        play("B"); wait()
+        check("a cover that did not come is not there", music.covers[.spotify] == nil)
+        answer = .picture(NSImage(size: NSSize(width: 1, height: 1)))
+        play("B", "Paused"); wait()
+        check("and is asked again", music.covers[.spotify] != nil)
+        let art = music.behind[.spotify]
+        play("E")
+        check("behind a whole widget the old cover stays until the next is there", art != nil && music.behind[.spotify] == art && music.covers[.spotify] == nil)
+        answer = .locked; play("F"); wait()
+        check("without permission the widget offers to show it", music.locked == [.spotify] && music.behind[.spotify] == nil)
+        answer = .picture(NSImage(size: NSSize(width: 1, height: 1))); play("F", "Paused"); wait()
+        check("and with permission that is gone", music.locked.isEmpty && music.behind[.spotify] != nil)
+        for (name, colour) in [("white", NSColor.white), ("yellow", .yellow), ("grey", .gray), ("black", .black)] {
+            let art = Art(NSImage(size: NSSize(width: 40, height: 40), flipped: false) { colour.setFill(); $0.fill(); return true })
+            let left = 1 - art.shade(0.35), under = NSColor(srgbRed: art.brightness * left, green: art.brightness * left, blue: art.brightness * left, alpha: 1)
+            check("letters can be read on a \(name) cover", Theme.all.allSatisfy { Widget.contrast(NSColor(hex: $0.onCover.text), under) >= 4.5 })
+        }
+        looseSong()
+        play("C"); play("", "Stopped"); wait()
+        check("nothing after stopping", music.covers[.spotify] == nil && !asked.contains("C") && music.behind[.spotify] == nil)
+        play("D"); music.setActive(false, covers: false); wait()
+        check("switched off: nothing is asked any more", music.covers.isEmpty && !asked.contains("D"))
+    }
+
+    /// The widgets someone has, on every kind of screen.
+    static func rearranging() {
+        several()
+        let sets = [["Clock with date"], ["Month calendar", "Battery", "Note", "Weather now"], ["Music", "Photo", "Habits", "Moon", "System", "Cat"]]
+        var problems: [String] = []
+        for (w, h) in [(1280.0, 800.0), (1512, 982), (1920, 1080), (3440, 1440), (1080, 1920)] {
+            for names in sets {
+                let own = names.map { Presets.widget($0) }, visible = CGRect(x: 60, y: 0, width: w - 60, height: h - 30)
+                let ideas = Arranger(key: "k", frame: CGRect(x: 0, y: 0, width: w, height: h), visible: visible, clock: [], taken: [], scene: nil, focus: nil, own: own).ideas(.own, 1)
+                if ideas.isEmpty { problems.append("nothing for \(names.count) on \(Int(w))") }
+                for idea in ideas {
+                    let areas = idea.widgets.map { CGRect(x: $0.centerX * w - $0.width * $0.scale / 2, y: $0.centerY * h - $0.height * $0.scale / 2, width: $0.width * $0.scale, height: $0.height * $0.scale) }
+                    if Set(idea.widgets.map(\.id)) != Set(own.map(\.id)) { problems.append("widgets lost") }
+                    if !idea.widgets.allSatisfy({ new in own.contains { $0.id == new.id && $0.elements == new.elements && $0.backdrop == new.backdrop && $0.theme == new.theme } }) { problems.append("design changed") }
+                    if !areas.allSatisfy(visible.insetBy(dx: -1, dy: -1).contains) { problems.append("outside \(Int(w)) \(idea.title)") }
+                    if areas.indices.contains(where: { a in areas.indices.contains { a < $0 && areas[a].insetBy(dx: 1, dy: 1).intersects(areas[$0]) } }) { problems.append("on each other \(Int(w)) \(idea.title)") }
+                }
+            }
+        }
+        Set(problems).sorted().forEach { print("     ", $0) }
+        check("better places for your own widgets, on every screen", problems.isEmpty)
+    }
+}
+#endif

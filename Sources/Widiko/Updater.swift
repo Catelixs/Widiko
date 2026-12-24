@@ -12,12 +12,12 @@ enum Updater {
         let digest: String
     }
     enum Result { case newer(Release), upToDate, failed }
-    private struct Problem: Error { let text: String }
+    struct Problem: Error { let text: String }
     private static let lastCheckKey = "lastUpdateCheck"
 
     private static var latest: URL {
         #if DEBUG
-        if let test = ProcessInfo.processInfo.environment["WIDIKO_UPDATE_TEST"].flatMap(URL.init) { return test }
+        if let test = Hook.value("WIDIKO_UPDATE_TEST").flatMap(URL.init) { return test }
         #endif
         return URL(string: "https://api.github.com/repos/\(AppInfo.repository)/releases/latest")!
     }
@@ -45,11 +45,20 @@ enum Updater {
         }.resume()
     }
 
+    /// Widiko is about 10 MB; far more than that is something else.
+    private static let largest = 200 << 20
+
+    /// Nothing but the releases of Widiko itself.
+    static func isOurs(_ url: URL) -> Bool {
+        url.scheme == "https" && url.host == "github.com" && url.user == nil && url.port == nil && !url.path.contains("..") && url.path.lowercased().hasPrefix("/\(AppInfo.repository)/releases/download/".lowercased())
+    }
+
     static func release(from answer: Data) -> Release? {
         guard let json = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], let tag = json["tag_name"] as? String,
               let file = (json["assets"] as? [[String: Any]])?.first(where: { $0["name"] as? String == "Widiko.dmg" }),
-              let url = (file["browser_download_url"] as? String).flatMap(URL.init), url.scheme == "https" || latest.scheme == "http",
-              let digest = file["digest"] as? String, digest.hasPrefix("sha256:") else { return nil }
+              let url = (file["browser_download_url"] as? String).flatMap(URL.init), isOurs(url) || latest.scheme == "http", file["size"] as? Int ?? 0 <= largest,
+              let digest = file["digest"] as? String, digest.hasPrefix("sha256:"),
+              tag.range(of: "^[vV]?[0-9]{1,4}(\\.[0-9]{1,4}){0,3}\\z", options: .regularExpression) != nil else { return nil }
         return Release(version: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV ")), download: url, digest: String(digest.dropFirst(7)))
     }
 
@@ -76,6 +85,7 @@ enum Updater {
         let (download, response) = try await URLSession.shared.download(from: release.download)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem(text: "download") }
         try files.moveItem(at: download, to: image)
+        guard let size = try image.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largest else { throw Problem(text: "size") }
         let hash = SHA256.hash(data: try Data(contentsOf: image, options: .mappedIfSafe)).map { String(format: "%02x", $0) }.joined()
         guard hash == release.digest.lowercased() else { throw Problem(text: "digest") }
 
@@ -86,12 +96,27 @@ enum Updater {
         let near = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: app, create: true)
         defer { try? files.removeItem(at: near) }
         let new = near.appendingPathComponent("Widiko.app")
+        // The app itself, not a link to something else on this Mac.
+        guard try disk.appendingPathComponent("Widiko.app").resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]).isSymbolicLink != true else { throw Problem(text: "link") }
         try run("/usr/bin/ditto", [disk.appendingPathComponent("Widiko.app").path, new.path])
         try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", new.path])
         let info = NSDictionary(contentsOf: new.appendingPathComponent("Contents/Info.plist"))
         guard info?["CFBundleIdentifier"] as? String == AppInfo.bundleID,
               info?["CFBundleShortVersionString"] as? String == release.version else { throw Problem(text: "contents") }
         _ = try files.replaceItemAt(app, withItemAt: new)
+    }
+
+    /// What stayed behind when the Mac or Widiko stopped halfway: an update, a photo that was being read, or a file that was being saved.
+    static func tidy(_ folder: URL = FileManager.default.temporaryDirectory, olderThan age: TimeInterval = 86_400) {
+        let files = FileManager.default
+        for file in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
+            let name = file.lastPathComponent, isUpdate = name.hasPrefix("Widiko-Update-")
+            guard isUpdate || name.hasPrefix("widiko-cover-") || name.range(of: "^[a-z]+\\.json\\.sb-[A-Za-z0-9-]+\\z", options: .regularExpression) != nil || name.range(of: "^widiko-[0-9A-F-]{36}\\.(gif|image)\\z", options: .regularExpression) != nil,
+                  let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, Date().timeIntervalSince(date) > age else { continue }
+            let disk = file.appendingPathComponent("disk")
+            if isUpdate, files.fileExists(atPath: disk.path) { try? run("/usr/bin/hdiutil", ["detach", disk.path, "-force", "-quiet"]) }
+            try? files.removeItem(at: file)
+        }
     }
 
     /// Opens the new version as soon as this one has stopped.
@@ -118,10 +143,11 @@ enum Updater {
 /// What the window and the menu show about new versions.
 final class Updates: ObservableObject {
     static let shared = Updates()
-    enum State: Equatable { case unknown, checking, latest, failed, available(Updater.Release), installing }
+    enum State: Equatable { case unknown, checking, latest, failed, offline, available(Updater.Release), installing }
 
     @Published private(set) var state = State.unknown
     private var timer: Timer?
+    private var asked = Date.distantPast
 
     var available: Updater.Release? { if case let .available(release) = state { return release } else { return nil } }
 
@@ -133,18 +159,25 @@ final class Updates: ObservableObject {
     }
 
     private func checkQuietly() {
-        guard AppSettings.shared.values.checksForUpdates, Updater.isDue, ProcessInfo.processInfo.environment["WIDIKO_HOME"] == nil else { return }
+        guard AppSettings.shared.values.checksForUpdates, Updater.isDue, Hook.value("WIDIKO_HOME") == nil else { return }
         Updater.check { [weak self] in if case let .newer(release) = $0, self?.state != .installing { self?.state = .available(release) } }
     }
 
     func check() {
         guard state != .checking, state != .installing else { return }
+        guard NuvikoOnline.shared.isOnline else { return state = .offline }
+        // GitHub only answers so many questions an hour: a minute later there is nothing new.
+        guard state == .failed || state == .offline || abs(asked.timeIntervalSinceNow) > 60 else { return }
+        guard abs(asked.timeIntervalSinceNow) > 3 else { return }
+        asked = Date()
         state = .checking
         Updater.check { [weak self] in
+            // Someone started the update meanwhile.
+            guard self?.state == .checking else { return }
             switch $0 {
             case .newer(let release): self?.state = .available(release)
             case .upToDate: self?.state = .latest
-            case .failed: self?.state = .failed
+            case .failed: self?.state = NuvikoOnline.shared.isOnline ? .failed : .offline
             }
         }
     }
@@ -156,7 +189,8 @@ final class Updates: ObservableObject {
         Task.detached(priority: .userInitiated) { [weak self] in
             var worked = true
             do { try await Updater.install(release) } catch {
-                NSLog("Update failed: %@", "\(error)")
+                // Without paths: they contain the name of the user.
+                NSLog("Update failed: %@", (error as? Updater.Problem)?.text ?? "\((error as NSError).domain) \((error as NSError).code)")
                 worked = false
             }
             await self?.installed(release, worked)
@@ -166,12 +200,14 @@ final class Updates: ObservableObject {
     @MainActor private func installed(_ release: Updater.Release, _ worked: Bool) {
         guard worked else {
             state = .available(release)
+            // The settings say why, and a website would not open either.
+            guard NuvikoOnline.shared.isOnline else { return }
             Store.shared.message = L("The update did not work; you can download it yourself.")
             NSWorkspace.shared.open(AppInfo.releasesPage)
             return
         }
         // A test has its own widgets, and a new start would show the real ones.
-        if ProcessInfo.processInfo.environment["WIDIKO_HOME"] == nil { Updater.reopenAfterQuit(withWindow: NSApp.activationPolicy() == .regular) }
+        if Hook.value("WIDIKO_HOME") == nil { Updater.reopenAfterQuit(withWindow: NSApp.activationPolicy() == .regular) }
         NSApp.terminate(nil)
     }
 }
@@ -180,12 +216,13 @@ final class Updates: ObservableObject {
 struct UpdateSettings: View {
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var online = NuvikoOnline.shared
 
     var body: some View {
         Row(L("Version")) {
             HStack(spacing: 8) {
                 switch updates.state {
-                case .unknown: EmptyView()
+                case .unknown, .offline: EmptyView()
                 case .checking: Text(L("Checking…"))
                 case .latest: Label(L("You have the latest version"), systemImage: "checkmark.circle.fill")
                 case .failed: Text(L("Could not check. Are you online?"))
@@ -198,11 +235,12 @@ struct UpdateSettings: View {
         }
         Row(L("New versions")) {
             if let release = updates.available {
-                Button(Updater.canInstall ? L("Update now") : L("Go to download")) { updates.install(release) }.buttonStyle(.borderedProminent)
+                Button(Updater.canInstall ? L("Update now") : L("Go to download")) { updates.install(release) }.buttonStyle(.borderedProminent).disabled(!online.isOnline)
             } else {
                 Button(L("Check now")) { updates.check() }.disabled(updates.state == .checking || updates.state == .installing)
             }
         }
+        if updates.state == .offline || updates.available != nil { OfflineNotice(.updates, dutch: L("language code") == "nl") }
         SwitchRow(L("Check once a day"), Binding(get: { settings.values.checksForUpdates }, set: { on in settings.change { $0.checksForUpdates = on } }))
         Text(L("Widiko then asks GitHub for the newest version. Nothing about you or your widgets is sent.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
     }

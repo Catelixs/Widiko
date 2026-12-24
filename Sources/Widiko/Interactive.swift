@@ -24,19 +24,22 @@ final class Live: ObservableObject {
         var habits: [String: Set<String>] = [:]
         var timers: [String: Session] = [:]
         var palettes: [String: [String]] = [:]
+        var files: [String: [ShelfItem]] = [:]
 
         init() {}
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             notes = c.value(.notes, notes); habits = c.value(.habits, habits)
-            timers = c.value(.timers, timers); palettes = c.value(.palettes, palettes)
+            timers = c.value(.timers, timers); palettes = c.value(.palettes, palettes); files = c.value(.files, files)
         }
     }
 
-    @Published private(set) var contents = Contents() { didSet { if contents != oldValue { scheduleSave() } } }
+    /// The notes and the rest could not be read; a copy was kept.
+    private(set) var isDamaged = false
+    @Published private(set) var contents = Contents() { didSet { if contents != oldValue { saver.soon() } } }
     private let file: URL
-    private var pendingSave: DispatchWorkItem?
+    private lazy var saver = Saver(file) { [unowned self] in try JSONEncoder().encode(contents) } onProblem: { Store.shared.message = L("Your widgets could not be saved: %@", $0.localizedDescription) }
     private var alarm: Timer?
     private var sampler: NSColorSampler?
 
@@ -44,40 +47,26 @@ final class Live: ObservableObject {
         file = folder.appendingPathComponent("contents.json")
         guard let data = try? Data(contentsOf: file) else { return }
         if let found = try? JSONDecoder().decode(Contents.self, from: data) { contents = found } else {
-            let copy = "contents-damaged-\(Int(Date().timeIntervalSince1970)).json"
-            try? FileManager.default.copyItem(at: file, to: folder.appendingPathComponent(copy))
+            isDamaged = true
+            if Saver.keepCopy(of: file) { saver.soon() }
         }
         setAlarm()
     }
 
     /// Forgets what belonged to widgets that were removed in an earlier session.
-    func prune(keeping document: Document) {
-        let ids = Set(document.widgets.flatMap(\.elements).map(\.id.uuidString))
+    func prune(keeping widgets: [Widget]) {
+        let ids = Set(widgets.flatMap(\.elements).map(\.id.uuidString))
         var new = contents
         new.notes = new.notes.filter { ids.contains($0.key) }
         new.habits = new.habits.filter { ids.contains($0.key) }
         new.timers = new.timers.filter { ids.contains($0.key) }
         new.palettes = new.palettes.filter { ids.contains($0.key) }
+        new.files = new.files.filter { ids.contains($0.key) }
         contents = new
         setAlarm()
     }
 
-    private func scheduleSave() {
-        pendingSave?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.save() }
-        pendingSave = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
-    }
-
-    func saveNow() { if pendingSave != nil { save() } }
-
-    private func save() {
-        pendingSave?.cancel()
-        pendingSave = nil
-        do { try JSONEncoder().encode(contents).write(to: file, options: .atomic) } catch {
-            Store.shared.message = L("Your widgets could not be saved: %@", error.localizedDescription)
-        }
-    }
+    func saveNow() { saver.finish() }
 
     /// A copy of a widget starts with the same note, days and colours. A running timer stays with the original.
     func copy(_ old: UUID, to new: UUID) {
@@ -85,10 +74,13 @@ final class Live: ObservableObject {
         if let note = contents.notes[old] { contents.notes[new] = note }
         if let days = contents.habits[old] { contents.habits[new] = days }
         if let colours = contents.palettes[old] { contents.palettes[new] = colours }
+        if let files = contents.files[old] { contents.files[new] = files }
     }
 
+    func setFiles(_ files: [ShelfItem], _ id: UUID) { contents.files[id.uuidString] = files }
+
     func isSame(_ a: UUID, _ b: UUID) -> Bool {
-        note(a) == note(b) && days(a) == days(b) && contents.palettes[a.uuidString] == contents.palettes[b.uuidString] && session(a) == session(b)
+        note(a) == note(b) && days(a) == days(b) && contents.palettes[a.uuidString] == contents.palettes[b.uuidString] && files(a) == files(b) && session(a) == session(b)
     }
 
     // MARK: Notes
@@ -266,7 +258,7 @@ extension Element {
     }
 }
 
-private struct Pressed: ButtonStyle {
+struct Pressed: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.contentShape(Rectangle()).scaleEffect(configuration.isPressed ? 0.93 : 1).opacity(configuration.isPressed ? 0.75 : 1)
     }
@@ -289,6 +281,11 @@ struct InteractiveView: View {
         case .habit: HabitView(live: .shared, element: element, color: color, color2: color2, empty: color3?.opacity(0.35) ?? color.opacity(0.16), k: k, sample: sample).allowsHitTesting(live)
         case .wheel: WheelView(element: element, color: color, color2: color2, color3: color3, k: k).allowsHitTesting(live)
         case .palette: PaletteView(live: .shared, element: element, color: color, color2: color2, k: k, sample: sample).allowsHitTesting(live)
+        case .music: MusicView(music: .shared, element: element, color: color, color2: color2, soft: color3 ?? color.opacity(element.coverFills ? 0.85 : 0.65), k: k, stage: stage).allowsHitTesting(live)
+        case .files: ShelfView(live: .shared, element: element, color: color, color2: color2, k: k, stage: stage).allowsHitTesting(live)
+        case .clipboard: ClipboardView(clipboard: .shared, element: element, color: color, color2: color2, soft: color3 ?? color.opacity(0.65), k: k, sample: sample).allowsHitTesting(live)
+        case .pet: PetView(element: element, color: color, color2: color2, k: k, sample: sample).allowsHitTesting(live)
+        case .game: GameView(element: element, color: color, color2: color2, soft: color3 ?? color.opacity(0.65), k: k, sample: sample).allowsHitTesting(live)
         default: EmptyView()
         }
     }
@@ -357,7 +354,7 @@ private struct TimerView: View {
         let session = sample ? Live.Session(left: element.minutes * 60 * 0.7) : live.session(element.id)
         if let ends = session.ends {
             // Changes at whole seconds before the end.
-            TimelineView(.periodic(from: ends.addingTimeInterval(-86400), by: 1)) { ring(session, now: $0.date) }
+            EverySecond(from: ends.addingTimeInterval(-86400)) { ring(session, now: $0) }
         } else { ring(session, now: Date()) }
     }
 
@@ -491,7 +488,9 @@ private struct WheelView: View {
                 var turned = context
                 turned.translateBy(x: center.x, y: center.y)
                 turned.rotate(by: .radians(start + slice / 2))
-                let text = turned.resolve(Text(option).font(Fonts.font(element, k)).foregroundColor(color))
+                // White on a white part: then black, and the other way around.
+                let part = index % 2 == 1 ? color3 : color2, isLost = part.map { Widget.contrast(NSColor($0), NSColor(color)) < 1.6 } ?? false
+                let text = turned.resolve(Text(option).font(Fonts.font(element, k)).foregroundColor(isLost ? NSColor(color).luminance > 0.5 ? .black : .white : color))
                 let wide = text.measure(in: CGSize(width: 10_000, height: 1000)), room = radius * 0.68
                 turned.translateBy(x: radius * 0.92, y: 0)
                 let fit = min(1, room / max(1, wide.width))

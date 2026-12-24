@@ -30,10 +30,20 @@ extension Element {
         case .text where !text.isEmpty: return text.components(separatedBy: .newlines)[0]
         case .stat: return stat.title
         case .weather: return weather.title
+        case .music where song != .all: return song.title
         case .phrase: return phrase.title
         case .agenda where reminders: return L("Reminders")
         default: return kind.title
         }
+    }
+}
+
+extension Element {
+    /// Can have a gradient.
+    var canFade: Bool { [.time, .date, .text, .symbol, .shape, .countdown, .phrase].contains(kind) || kind == .weather && !natural || isSongText || song == .waves }
+    var usesSecondColour: Bool {
+        if isSong { return gradient && canFade || [.progress, .buttons, .volume].contains(song) }
+        return gradient && canFade || [.analogClock, .calendar, .stat, .moon, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game].contains(kind) || reminders || kind == .button || kind == .weather && weather == .forecast
     }
 }
 
@@ -45,7 +55,11 @@ struct Inspector: View {
     var body: some View {
         if let widget = editor.widget {
             VStack(alignment: .leading, spacing: 14) {
-                if let element = editor.element {
+                let several = editor.chosen
+                if several.count > 1 {
+                    Heading(L("%@ parts chosen", "\(several.count)"))
+                    SeveralSettings(parts: several, widget: widget, theme: widget.theme ?? store.document.theme, editor: editor)
+                } else if let element = several.first {
                     let design = widget.original(of: element, in: widget.reference)
                     Heading(title: element.label) {
                         if !design.keepingContent(of: element).looksLike(element) { Button(L("Reset")) { editor.restoreElement() }.controlSize(.small).help(L("This part as it was designed")) }
@@ -148,6 +162,7 @@ private struct WidgetSettings: View {
                 Text(Wallpaper.shared.canHide(on: widget.screen) ? L("The mountains, trees or person on your wallpaper cover a part of the widget.") : L("This wallpaper has no clear landscape or person that stays in its place, so the widget stays in front."))
                     .font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            FrontButton(widget: widget)
         }
         SettingsGroup(L("When you click")) {
             SwitchRow(L("Open something"), Binding(get: { widget.click != nil }, set: { on in store.changeWidget(widget.id) { $0.click = on ? Click(.app, "/System/Applications/Calendar.app") : nil } }))
@@ -160,35 +175,7 @@ private struct WidgetSettings: View {
     private static var whole: String { L("Larger spoils the design. Use “Size on desktop” to make everything larger.") }
     private static var small: String { L("Smaller does not fit. Use “Size on desktop” to make everything smaller.") }
 
-    private var texts: some View {
-        SettingsGroup(L("All text in this widget")) {
-            let texts = widget.elements.filter { $0.kind.usesFont && $0.withoutLetters == nil }, fonts = Set(texts.map(\.font))
-            if texts.isEmpty { Text(L("This widget has no text.")).foregroundColor(.secondary) } else {
-                Row(L("Font")) {
-                    Picker(L("Font"), selection: Binding(get: { fonts.count == 1 ? fonts.first! : "" }, set: { new in if !new.isEmpty { Editor.shared.changeTexts("allfont") { $0.font = new } } })) {
-                        if fonts.count > 1 { Text(L("Different")).tag("") }
-                        ForEach(Fonts.designs, id: \.self) { Text(Fonts.title($0)).tag($0) }
-                        Divider()
-                        ForEach(Fonts.families, id: \.self) { Text($0).tag($0) }
-                        if let only = fonts.first, fonts.count == 1, !Fonts.designs.contains(only), !Fonts.families.contains(only) { Text(only).tag(only) }
-                    }
-                    .frame(maxWidth: 170)
-                }
-                let canShrink = Editor.shared.canScaleTexts(1 / 1.08), canGrow = Editor.shared.canScaleTexts(1.08)
-                VStack(alignment: .leading, spacing: 3) {
-                    Row(L("Size")) {
-                        HStack(spacing: 4) {
-                            Button { Editor.shared.scaleTexts(1 / 1.08) } label: { Image(systemName: "textformat.size.smaller").frame(width: 22) }.accessibilityLabel(L("%@: less", L("Size"))).disabled(!canShrink)
-                            Button { Editor.shared.scaleTexts(1.08) } label: { Image(systemName: "textformat.size.larger").frame(width: 22) }.accessibilityLabel(L("%@: more", L("Size"))).disabled(!canGrow)
-                        }
-                    }
-                    if !canGrow { Reason(L("Larger does not fit in the widget.")) } else if !canShrink { Reason(L("Smaller cannot be read.")) }
-                }
-                step(L("Letter thickness"), "minus", "plus", canLess: texts.contains { $0.weight > ($0.fontSize < 16 ? 3 : 1) }, canMore: texts.contains { $0.weight < Fonts.weights.count - 1 }, { $0.weight = max($0.fontSize < 16 ? 3 : 1, $0.weight - 1) }, { $0.weight = min(Fonts.weights.count - 1, $0.weight + 1) })
-                    .blocked(texts.allSatisfy { Fonts.hasOneWeight($0.font) } ? L("This font has only one thickness.") : nil)
-            }
-        }
-    }
+    private var texts: some View { TextsTogether(title: L("All text in this widget"), all: widget.elements) }
 
     @ViewBuilder private var background: some View {
         let cover = widget.cover(theme) ?? (widget.backdrop.shape == .none ? nil : widget.movingCover)
@@ -268,18 +255,6 @@ private struct WidgetSettings: View {
     }
 }
 
-private extension WidgetSettings {
-    /// Smaller or larger for all texts together, so their proportions stay.
-    func step(_ title: String, _ less: String, _ more: String, canLess: Bool, canMore: Bool, _ down: @escaping (inout Element) -> Void, _ up: @escaping (inout Element) -> Void) -> some View {
-        Row(title) {
-            HStack(spacing: 4) {
-                Button { Editor.shared.changeTexts("all" + title, down) } label: { Image(systemName: less).frame(width: 22) }.accessibilityLabel(L("%@: less", title)).disabled(!canLess)
-                Button { Editor.shared.changeTexts("all" + title, up) } label: { Image(systemName: more).frame(width: 22) }.accessibilityLabel(L("%@: more", title)).disabled(!canMore)
-            }
-        }
-    }
-}
-
 /// What a click opens, for a button and for a whole widget.
 private struct ClickSettings: View {
     @Binding var click: Click
@@ -342,10 +317,9 @@ private struct ElementSettings: View {
     @ViewBuilder private var look: some View {
         if element.kind.usesFont || element.kind == .analogClock { font }
         SettingsGroup(L("Colour")) {
-            if element.kind != .image || element.photos.isEmpty { TintPicker(title: L("Colour"), tint: bind(\.color), theme: theme, reset: back(\.color)).blocked(why(\.color)) }
+            if !element.isCover, element.kind != .image || element.photos.isEmpty { TintPicker(title: L("Colour"), tint: bind(\.color), theme: theme, reset: back(\.color)).blocked(why(\.color)) }
             if element.kind.usesFont, widget.isHardToRead(element, theme) { Text(L("Hard to read on this background.")).font(.caption).foregroundColor(.orange) }
-            let usesSecond = element.gradient && canFade || [.analogClock, .calendar, .stat, .moon, .gradient, .timer, .habit, .wheel, .palette].contains(element.kind) || element.reminders || element.kind == .button || element.kind == .weather && element.weather == .forecast
-            if usesSecond { TintPicker(title: L("Second colour"), tint: bind(\.color2), theme: theme, reset: back(\.color2)).blocked(why(\.color2)) }
+            if element.usesSecondColour { TintPicker(title: L("Second colour"), tint: bind(\.color2), theme: theme, reset: back(\.color2)).blocked(why(\.color2)) }
             More("colour") {
                 if let third {
                     SwitchRow(third, Binding(get: { element.color3 != nil }, set: { on in editor.changeElement(element.id) { $0.color3 = on ? Tint(.muted) : nil } })).blocked(why(\.color3))
@@ -353,7 +327,7 @@ private struct ElementSettings: View {
                         TintPicker(title: L("Colour"), tint: Binding(get: { bind(\.color3).wrappedValue ?? Tint(.muted) }, set: { bind(\.color3).wrappedValue = $0 }), theme: theme, reset: back(\.color3))
                     }
                 }
-                if canFade {
+                if element.canFade {
                     SwitchRow(L("Gradient"), Binding(get: { element.gradient }, set: { on in
                         // Twice the same colour would not be a gradient.
                         editor.changeElement(element.id) { $0.gradient = on; if on, $0.color == $0.color2 { $0.color2 = $0.color.other } }
@@ -367,7 +341,7 @@ private struct ElementSettings: View {
                     Amount(title: L("Strength of the shadow"), value: bind(\.shadowStrength), range: 0...1, percent: true, reset: back(\.shadowStrength))
                     TintPicker(title: L("Colour of the shadow"), tint: bind(\.shadowColor), theme: theme, reset: back(\.shadowColor)).blocked(why(\.shadowColor))
                 }
-                if element.kind == .image || element.kind == .shape {
+                if element.kind == .image || element.kind == .shape || element.isCover {
                     Amount(title: L("Border"), value: bind(\.borderWidth), range: limits.border, reset: back(\.borderWidth)).blocked(why(\.borderWidth))
                     if element.borderWidth > 0 { TintPicker(title: L("Border colour"), tint: bind(\.border), theme: theme, reset: back(\.border)) }
                 }
@@ -413,6 +387,7 @@ private struct ElementSettings: View {
                 Button { editor.moveElement(element.id, by: -1) } label: { Label(L("Send backward"), systemImage: "square.2.layers.3d.bottom.filled") }
             }
         }
+        if widget.elements.count > 1 { Reason(L("More parts at once? Hold Shift and click them, or drag a box around them.")) }
     }
 
     @ViewBuilder private var rounding: some View {
@@ -428,8 +403,9 @@ private struct ElementSettings: View {
         switch element.kind {
         case .time, .date, .countdown, .phrase: return true
         case .weather: return element.weather != .symbol && element.weather != .forecast
-        case .stat: return element.stat.isTextOnly || element.statStyle != .bar
+        case .stat: return element.drawn != .bar
         case .moon: return element.moon == .name
+        case .music: return element.isSongText
         default: return false
         }
     }
@@ -441,8 +417,12 @@ private struct ElementSettings: View {
         case .calendar: return L("Own colour for the weekdays")
         case .agenda where !element.reminders: return L("Own colour for the time")
         case .weather where element.weather == .forecast: return L("Own colour for small text")
-        case .stat where element.statStyle != .text, .timer, .habit: return L("Own colour for the empty part")
+        case .stat where [.ring, .bar].contains(element.drawn), .timer, .habit: return L("Own colour for the empty part")
         case .wheel: return L("Own colour for every other slice")
+        case .music where [.progress, .volume].contains(element.song): return L("Own colour for the empty part")
+        case .music where element.isSong: return nil
+        case .music, .clipboard, .game: return L("Own colour for small text")
+        case .plant: return L("Own colour for the pot")
         default: return nil
         }
     }
@@ -450,8 +430,6 @@ private struct ElementSettings: View {
     private func count(_ title: String, _ path: WritableKeyPath<Element, Int>, _ range: ClosedRange<Double>, atMaximum: String = "") -> some View {
         Amount(title: title, value: Binding(get: { Double(bind(path).wrappedValue) }, set: { bind(path).wrappedValue = Int($0.rounded()) }), range: range, reset: back(path), atMaximum: atMaximum)
     }
-
-    private var canFade: Bool { [.time, .date, .text, .symbol, .shape, .countdown, .phrase].contains(element.kind) || element.kind == .weather && !element.natural }
 
     private func alignment(_ icon: String, _ title: String, x: Double? = nil, y: Double? = nil) -> some View {
         Button { editor.align(x: x, y: y) } label: { Image(systemName: icon).frame(width: 20) }.controlSize(.small).help(title).accessibilityLabel(title)
@@ -489,8 +467,14 @@ private struct ElementSettings: View {
             }
         case .stat:
             MenuRow(L("Shows"), bind(\.stat), StatKind.allCases.map { ($0, $0.title) }, reset: back(\.stat))
-            MenuRow(L("Style"), element.stat.isTextOnly ? .constant(.text) : bind(\.statStyle), StatStyle.allCases.map { ($0, $0.title) }, reset: back(\.statStyle), closed: element.stat.isTextOnly ? [] : limits.tooLargeStyles, why: L("For a ring this part has to be larger.")).blocked(why(\.statStyle))
-            if element.statStyle != .text, !element.stat.isTextOnly {
+            let small = limits.tooLargeStyles.filter { !element.stat.closed.contains($0) }
+            MenuRow(L("Style"), Binding(get: { element.drawn }, set: { bind(\.statStyle).wrappedValue = $0 }), StatStyle.allCases.map { ($0, $0.title) }, reset: back(\.statStyle), closed: element.stat == .uptime ? [] : element.stat.closed + small,
+                    why: !small.isEmpty ? L("For a ring this part has to be larger.") : element.stat.isTextOnly ? L("A speed has no maximum, so it cannot be a ring or a bar.") : L("Time always goes on at the same pace, so there is no graph.")).blocked(why(\.statStyle))
+            if element.drawn == .graph {
+                Amount(title: L("Thickness"), value: bind(\.lineWidth), range: 1...8, reset: back(\.lineWidth))
+                SwitchRow(L("Show the number"), bind(\.showsValue), reset: back(\.showsValue))
+                Amount(title: L("Colour below the line"), value: bind(\.trackOpacity), range: 0...0.6, percent: true, reset: back(\.trackOpacity))
+            } else if element.drawn != .text {
                 if element.statStyle == .ring { Amount(title: L("Thickness"), value: bind(\.lineWidth), range: limits.lineWidth, reset: back(\.lineWidth), atMaximum: L("Thicker? Make this part larger first.")) }
                 More("stat") {
                     if element.statStyle == .ring {
@@ -584,6 +568,16 @@ private struct ElementSettings: View {
                 SwitchRow(L("Round ends"), bind(\.roundEnds), reset: back(\.roundEnds))
                 Amount(title: L("Empty part"), value: bind(\.trackOpacity), range: 0...0.6, percent: true, reset: back(\.trackOpacity))
             }
+        case .music: music
+        case .files: files
+        case .clipboard: clipboard
+        case .plant:
+            Text(L("Grows with every day you tick a habit in one of your widgets. After three weeks it has a flower.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .pet:
+            MenuRow(L("Animal"), bind(\.pet), PetKind.allCases.map { ($0, $0.title) }, reset: back(\.pet))
+            Text(L("Click it on your desktop to stroke it. It sleeps from ten in the evening until seven.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .game:
+            SwitchRow(L("Score"), bind(\.showsTitle), reset: back(\.showsTitle))
         case .habit:
             Row(L("Name")) { TextField(L("Name"), text: bind(\.text)).textFieldStyle(.roundedBorder).frame(maxWidth: 170) }
             Row(L("Tick"), reset: back(\.tick)) {
@@ -604,6 +598,106 @@ private struct ElementSettings: View {
                 SwitchRow(L("Round"), bind(\.ellipse), reset: back(\.ellipse))
             }
         }
+    }
+
+    /// The song part that says how the whole widget looks.
+    private var leader: Element { widget.elements.first { $0.kind == .music && ($0.coverFills || $0.coverColours != .off || $0.coverGlow > 0) } ?? element }
+
+    /// What counts for the whole widget is the same in all its music parts.
+    private func together<T>(_ path: WritableKeyPath<Element, T>) -> Binding<T> {
+        Binding(get: { leader[keyPath: path] }, set: { value in
+            editor.changeParts(Set(widget.elements.filter { $0.kind == .music }.map(\.id)), group: "music\(path.hashValue)") { $0[keyPath: path] = value }
+        })
+    }
+
+    private func allBack<T: Equatable>(_ path: WritableKeyPath<Element, T>) -> (() -> Void)? {
+        let standard = standard[keyPath: path]
+        return Setting.isSame(leader[keyPath: path], standard) ? nil : { together(path).wrappedValue = standard }
+    }
+
+    @ViewBuilder private var behind: some View {
+        if leader.coverFills {
+            Amount(title: L("Darken"), value: together(\.coverShade), range: 0...0.8, percent: true, reset: allBack(\.coverShade))
+            Amount(title: L("Blur the cover"), value: together(\.blur), range: 0...30, reset: allBack(\.blur))
+        }
+        MenuRow(L("Colours from the cover"), together(\.coverColours), CoverColours.allCases.map { ($0, $0.title) }, reset: allBack(\.coverColours))
+        if leader.coverFills || leader.coverColours != .off {
+            Text(L("While nothing plays, the widget keeps its own background. Here you see an example then.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var songPart: some View {
+        switch element.song {
+        case .cover:
+            MenuRow(L("Look"), bind(\.coverLook), CoverLook.allCases.map { ($0, $0.title) }, reset: back(\.coverLook))
+            if element.coverLook == .record { SwitchRow(L("Turns while it plays"), bind(\.spins), reset: back(\.spins)) } else { rounding }
+        case .progress:
+            SwitchRow(L("Show the times"), bind(\.showsValue), reset: back(\.showsValue))
+            line
+            if element.player != .spotify { Text(L("Apple Music only tells this after you have allowed the buttons.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+        case .volume:
+            line
+            Text(L("This is the volume of the player, not of your Mac. It works after you have allowed the buttons.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .buttons:
+            MenuRow(L("Which"), bind(\.buttonSet), ButtonSet.allCases.map { ($0, $0.title) }, reset: back(\.buttonSet))
+            MenuRow(L("Look"), bind(\.buttonLook), ButtonLook.allCases.map { ($0, $0.title) }, reset: back(\.buttonLook))
+            if element.buttonSet != .play {
+                SwitchRow(L("Arrows with a line"), bind(\.endIcons), reset: back(\.endIcons))
+                Amount(title: L("Space in between"), value: bind(\.rowSpace), range: 0.5...3, percent: true, reset: back(\.rowSpace))
+            }
+            Text(L("Make this part larger and the buttons grow along. At the first click, macOS asks whether Widiko may use the player.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .waves:
+            MenuRow(L("Look"), bind(\.waveLook), WaveLook.allCases.map { ($0, $0.title) }, reset: back(\.waveLook))
+            count(L("Number of bars"), \.waveCount, 5...60)
+            SwitchRow(L("Round ends"), bind(\.roundEnds), reset: back(\.roundEnds))
+            Text(L("Moves while a song plays. It is only for the look: Widiko never listens along.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        default: EmptyView()
+        }
+    }
+
+    @ViewBuilder private var line: some View {
+        Amount(title: L("Thickness"), value: bind(\.lineWidth), range: limits.lineWidth, reset: back(\.lineWidth))
+        SwitchRow(L("Dot on the line"), bind(\.showsKnob), reset: back(\.showsKnob))
+        SwitchRow(L("Round ends"), bind(\.roundEnds), reset: back(\.roundEnds)).blocked(why(\.roundEnds))
+        Amount(title: L("Empty part"), value: bind(\.trackOpacity), range: 0...0.6, percent: true, reset: back(\.trackOpacity))
+    }
+
+    @ViewBuilder private var music: some View {
+        MenuRow(L("Shows"), bind(\.song), SongPart.allCases.map { ($0, $0.title) }, reset: back(\.song), closed: limits.tooLargeSongs, why: L("For everything together this part has to be larger."))
+        if element.song == .all { wholeMusic } else {
+            songPart
+            Divider()
+            Text(L("For the whole widget")).font(.system(size: 12, weight: .semibold)).foregroundColor(.secondary)
+            MenuRow(L("Player"), together(\.player), MusicPlayer.allCases.map { ($0, $0.title) }, reset: allBack(\.player))
+            SwitchRow(L("Cover over the whole widget"), together(\.coverFills), reset: allBack(\.coverFills))
+            Amount(title: L("Light around the widget"), value: together(\.coverGlow), range: 0...1, percent: true, reset: allBack(\.coverGlow))
+            behind
+            if !Music.shared.refused.isEmpty { Button(L("Open System Settings")) { Music.openPrivacy() } }
+        }
+    }
+
+    @ViewBuilder private var wholeMusic: some View {
+        Button { editor.splitMusic(element) } label: { Label(L("Split into loose parts"), systemImage: "square.on.square.dashed") }
+        Text(L("Then you give the cover, title, artist and buttons each their own size, colour and place.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        MenuRow(L("Player"), bind(\.player), MusicPlayer.allCases.map { ($0, $0.title) }, reset: back(\.player))
+        MenuRow(L("Cover"), bind(\.coverPlace), CoverPlace.allCases.map { ($0, $0.title) }, reset: back(\.coverPlace))
+        behind
+        Amount(title: L("Rounding"), value: bind(\.cornerRadius), range: 0...40, reset: back(\.cornerRadius)).blocked(why(\.cornerRadius))
+        SwitchRow(L("Artist"), bind(\.showsTitle), reset: back(\.showsTitle))
+        Text(L("At the first click on a button, macOS asks whether Widiko may use the player; Apple Music needs that for the cover too. The cover of Spotify comes from the internet, from Spotify itself; without the cover nothing is loaded.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        if element.coverPlace != .none, element.player != .music { OfflineNotice(.other(en: "The cover of Spotify comes back as soon as you are online again.", nl: "De hoes van Spotify komt terug zodra je weer online bent."), dutch: L("language code") == "nl") }
+        if !Music.shared.refused.isEmpty { Button(L("Open System Settings")) { Music.openPrivacy() } }
+    }
+
+    @ViewBuilder private var files: some View {
+        Text(L("Drop files or folders on the widget on your desktop. They stay in their own folder.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Amount(title: L("Size of the icons"), value: bind(\.iconSize), range: limits.fileIcon, percent: true, reset: back(\.iconSize)).blocked(why(\.iconSize))
+        SwitchRow(L("Names"), bind(\.showsTitle), reset: back(\.showsTitle)).blocked(why(\.showsTitle))
+    }
+
+    @ViewBuilder private var clipboard: some View {
+        Text(L("Click a text to copy it again. The list is only kept in memory, and is empty after a restart. Passwords from password apps are left out.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Amount(title: L("Space between the lines"), value: bind(\.rowSpace), range: limits.rowSpace, percent: true, reset: back(\.rowSpace))
     }
 
     @ViewBuilder private var button: some View {
@@ -665,7 +759,7 @@ private struct ElementSettings: View {
                 Amount(title: L("Size"), value: bind(\.fontSize), range: limits.fontSize, reset: back(\.fontSize), atMaximum: L("Want it larger? Make this part larger first.")).blocked(only(\.fontSize))
                 Amount(title: L("Letter thickness"), value: Binding(get: { Double(bind(\.weight).wrappedValue) }, set: { bind(\.weight).wrappedValue = Int($0.rounded()) }),
                        range: limits.weight, reset: back(\.weight), atMinimum: limits.weight.lowerBound > 0 ? L("Thinner cannot be read at this size.") : "").blocked(only(\.weight))
-                if ![.calendar, .agenda, .button, .timer, .habit, .wheel, .palette, .analogClock].contains(element.kind), element.kind != .stat || element.stat.isTextOnly || element.statStyle == .text {
+                if ![.calendar, .agenda, .button, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .game, .analogClock].contains(element.kind) || element.isSongText, element.kind != .stat || element.drawn == .text {
                     Row(L("Alignment"), reset: back(\.align)) {
                         Picker(L("Alignment"), selection: bind(\.align)) { ForEach(Side.allCases, id: \.self) { Image(systemName: $0.icon).tag($0) } }
                             .pickerStyle(.segmented).fixedSize()
@@ -674,8 +768,8 @@ private struct ElementSettings: View {
                 }
                 More("font") {
                     SwitchRow(L("Italic"), bind(\.italic), reset: back(\.italic))
-                    if ![.stat, .agenda, .note, .timer, .wheel, .palette, .analogClock].contains(element.kind) { SwitchRow(L("Capitals"), bind(\.uppercase), reset: back(\.uppercase)).blocked(only(\.uppercase)) }
-                    if [.time, .date, .text, .countdown, .phrase].contains(element.kind) { Amount(title: L("Letter spacing"), value: bind(\.spacing), range: limits.spacing, reset: back(\.spacing)).blocked(only(\.spacing)) }
+                    if ![.stat, .agenda, .note, .timer, .wheel, .palette, .music, .files, .clipboard, .game, .analogClock].contains(element.kind) || element.isSongText { SwitchRow(L("Capitals"), bind(\.uppercase), reset: back(\.uppercase)).blocked(only(\.uppercase)) }
+                    if [.time, .date, .text, .countdown, .phrase].contains(element.kind) || element.isSongText { Amount(title: L("Letter spacing"), value: bind(\.spacing), range: limits.spacing, reset: back(\.spacing)).blocked(only(\.spacing)) }
                     if [.text, .phrase].contains(element.kind) { Amount(title: L("Line spacing"), value: bind(\.lineSpacing), range: limits.lineSpacing, reset: back(\.lineSpacing)).blocked(only(\.lineSpacing)) }
                 }
             }
@@ -717,9 +811,11 @@ private struct ElementSettings: View {
 struct PlacePicker: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var weather = Weather.shared
+    @ObservedObject private var online = NuvikoOnline.shared
     @Local private var query = ""
     @Local private var found: [Place] = []
     @Local private var nothing = false
+    @Local private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -743,7 +839,9 @@ struct PlacePicker: View {
                 .buttonStyle(.plain)
             }
             if nothing { Text(L("Nothing found")).foregroundColor(.secondary) }
-            if let problem = weather.problem { Text(problem).font(.caption).foregroundColor(.orange) }
+            if failed, online.isOnline { Text(L("Searching did not work. Try again in a moment.")).foregroundColor(.secondary) }
+            OfflineNotice(.weather, dutch: L("language code") == "nl")
+            if let problem = weather.problem, online.isOnline { Text(problem).font(.caption).foregroundColor(.orange) }
             // The licences ask for these links.
             HStack(spacing: 10) {
                 Link(L("Weather data by Open-Meteo.com"), destination: Weather.site)
@@ -756,10 +854,13 @@ struct PlacePicker: View {
 
     private func search() {
         let name = query.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
+        // The notice below says why.
+        guard !name.isEmpty, online.isOnline else { return }
         Task { @MainActor in
-            found = (try? await Weather.search(name)) ?? []
-            nothing = found.isEmpty
+            let answer = try? await Weather.search(name)
+            // Another city was typed meanwhile.
+            guard name == query.trimmingCharacters(in: .whitespaces) else { return }
+            (found, nothing, failed) = (answer ?? [], answer?.isEmpty == true, answer == nil)
         }
     }
 }

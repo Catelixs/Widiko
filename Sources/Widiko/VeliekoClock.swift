@@ -66,7 +66,7 @@ struct VeliekoClockView: View {
     var body: some View {
         if neighbour.clock.isOn, neighbour.screens.contains(screen.key) {
             let clock = neighbour.clock, area = CGRect(origin: .zero, size: screen.frame.size)
-            let sky = clock.isBehind ? wallpaper.skies[screen.key]?.place(from: area, on: area, k) : nil
+            let sky = clock.isBehind ? wallpaper.clockSkies[screen.key]?.place(from: area, on: area, k) : nil
             ClockTime(seconds: clock.showsSeconds) { now in
                 let drawing = VeliekoDrawing(clock: clock, now: now), places = drawing.places(in: area.size), digits = places.digits.insetBy(dx: -places.edge, dy: -places.edge)
                 ZStack(alignment: .topLeading) {
@@ -263,7 +263,7 @@ struct VeliekoClockPanel: View {
         }
         colour(L("Colour"), Binding(get: { clock.colour }, set: { new in neighbour.change("colour") { $0.colour = new } }), reset: back(\.colour))
         SwitchRow(L("Behind the landscape"), bind(\.isBehind), reset: back(\.isBehind))
-        if clock.isBehind, let key = Editor.shared.screen?.key, wallpaper.searched.contains(key), wallpaper.skies[key] == nil {
+        if clock.isBehind, let key = Editor.shared.screen?.key, wallpaper.searched.contains(key), wallpaper.clockSkies[key] == nil {
             Text(L("This wallpaper has no clear landscape or person, so the clock stays in front.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         More("velieko") {

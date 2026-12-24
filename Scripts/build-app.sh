@@ -4,8 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-VERSION="0.1.2"
-BUILD="3"
+VERSION="0.2.0"
+BUILD="4"
 
 # For Apple Silicon and Intel when possible, otherwise only for this Mac.
 UNIVERSAL=(--arch arm64 --arch x86_64)
@@ -51,8 +51,23 @@ cat > "$APP/Contents/Info.plist" << PLIST
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>en</string><string>nl</string></array>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>CFBundleDocumentTypes</key>
+  <array><dict>
+    <key>CFBundleTypeName</key><string>Widiko desktop</string>
+    <key>CFBundleTypeRole</key><string>Editor</string>
+    <key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>io.github.catelixs.widiko.desktop</string></array>
+  </dict></array>
+  <key>UTExportedTypeDeclarations</key>
+  <array><dict>
+    <key>UTTypeIdentifier</key><string>io.github.catelixs.widiko.desktop</string>
+    <key>UTTypeDescription</key><string>Widiko desktop</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>widiko</string></array></dict>
+  </dict></array>
   <key>NSCalendarsUsageDescription</key><string>To show your appointments in a widget. They stay on your Mac.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>To show your appointments in a widget. They stay on your Mac.</string>
+  <key>NSAppleEventsUsageDescription</key><string>To play, pause and skip songs with the buttons in a music widget.</string>
   <key>NSRemindersUsageDescription</key><string>To show your reminders in a widget. They stay on your Mac.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>To show your reminders in a widget. They stay on your Mac.</string>
   <key>LSUIElement</key><true/>
@@ -67,6 +82,7 @@ echo '/* The texts in Info.plist are English. */' > "$APP/Contents/Resources/en.
 cat > "$APP/Contents/Resources/nl.lproj/InfoPlist.strings" << 'STRINGS'
 "NSCalendarsUsageDescription" = "Om je afspraken in een widget te tonen. Ze blijven op je Mac.";
 "NSCalendarsFullAccessUsageDescription" = "Om je afspraken in een widget te tonen. Ze blijven op je Mac.";
+"NSAppleEventsUsageDescription" = "Om nummers af te spelen, te pauzeren en over te slaan met de knoppen in een muziekwidget.";
 "NSRemindersUsageDescription" = "Om je herinneringen in een widget te tonen. Ze blijven op je Mac.";
 "NSRemindersFullAccessUsageDescription" = "Om je herinneringen in een widget te tonen. Ze blijven op je Mac.";
 STRINGS
@@ -74,7 +90,18 @@ STRINGS
 xattr -cr "$APP"
 # With an Apple Developer account: SIGN_IDENTITY="Developer ID Application: …"
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+  # The stricter rules that come with it: say what Widiko may ask permission for.
+  RIGHTS="$(mktemp)"
+  cat > "$RIGHTS" << 'RIGHTS_PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>com.apple.security.automation.apple-events</key><true/>
+  <key>com.apple.security.personal-information.calendars</key><true/>
+</dict></plist>
+RIGHTS_PLIST
+  codesign --force --options runtime --timestamp --entitlements "$RIGHTS" --sign "$SIGN_IDENTITY" "$APP"
+  rm "$RIGHTS"
 else
   codesign --force --sign - "$APP"
 fi

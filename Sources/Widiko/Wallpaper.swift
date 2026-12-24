@@ -25,13 +25,12 @@ struct Velieko: Decodable {
     var clock: VeliekoClock?
 
     static let file: URL = {
-        if let test = ProcessInfo.processInfo.environment["WIDIKO_VELIEKO"] { return URL(fileURLWithPath: test) }
+        if let test = Hook.value("WIDIKO_VELIEKO") { return URL(fileURLWithPath: test) }
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Velieko/settings.json")
     }()
     /// Its settings while it is running. Tests bring their own, or do without.
     static var current: Velieko? {
-        let environment = ProcessInfo.processInfo.environment
-        if environment["WIDIKO_HOME"] != nil { return environment["WIDIKO_VELIEKO"] == nil ? nil : read() }
+        if Hook.value("WIDIKO_HOME") != nil { return Hook.value("WIDIKO_VELIEKO") == nil ? nil : read() }
         return app == nil ? nil : read()
     }
 
@@ -74,13 +73,23 @@ struct Velieko: Decodable {
 final class Wallpaper: ObservableObject {
     static let shared = Wallpaper()
 
-    enum Source: Equatable { case picture(URL), video(URL, Double, Double), colours([String]) }
+    enum Source: Equatable {
+        case picture(URL), video(URL, Double, Double), colours([String])
+        var url: URL? {
+            switch self {
+            case .picture(let url), .video(let url, _, _): return url
+            case .colours: return nil
+            }
+        }
+    }
     struct Picture { let large: NSImage, small: NSImage }
 
     @Published private(set) var pictures: [String: Picture] = [:]
     @Published private(set) var mood: WallpaperMood?
     /// What is behind the landscape on every screen, when there is a clear one.
     @Published private(set) var skies: [String: WallpaperSky] = [:]
+    /// The same for Velieko's clock: it does not know what was painted here.
+    @Published private(set) var clockSkies: [String: WallpaperSky] = [:]
     /// Screens where the landscape does not stay in its place, so a widget cannot stand behind it.
     @Published private(set) var leaning: Set<String> = []
     /// Screens where the search for a landscape is done.
@@ -88,9 +97,13 @@ final class Wallpaper: ObservableObject {
     @Published private(set) var scenes: [String: WallpaperScene] = [:]
     /// Screens where the colours were looked for, also when the file could not be read.
     private(set) var looked: Set<String> = []
+    /// Screens that got another wallpaper, until someone said what to do with the widgets.
+    @Published private(set) var changed: Set<String> = []
+    private var asksAfterChange = true
+    func knowsChange(asksAgain: Bool) { (changed, asksAfterChange) = ([], asksAgain) }
     /// The window is there.
     var isOpen = false
-    private struct Search: Equatable { let source: Source; var pictures: Bool, sky: Bool }
+    private struct Search: Equatable { let source: Source; var pictures: Bool, sky: Bool; let front: String }
     private var asked: [String: Search] = [:]
     private var hasFollowed = false
     private let queue = DispatchQueue(label: "wallpaper", qos: .userInitiated), slow = DispatchQueue(label: "sky", qos: .utility)
@@ -107,24 +120,24 @@ final class Wallpaper: ObservableObject {
 
     func refresh() {
         let app = Velieko.app, velieko = app == nil ? nil : Velieko.read()
-        let moving = Set(NSScreen.screens.map(\.key).filter { velieko?.leans(on: $0) == true })
+        let isTest = Hook.value("WIDIKO_WALLPAPER") != nil, moving = Set(NSScreen.screens.map(\.key).filter { !isTest && velieko?.leans(on: $0) == true })
         if moving != leaning { leaning = moving }
         for screen in NSScreen.screens {
             let key = screen.key
             var source = velieko?.source(for: key, resources: app?.bundleURL?.appendingPathComponent("Contents/Resources") ?? AppInfo.support)
             if source == nil, let url = NSWorkspace.shared.desktopImageURL(for: screen), !Self.asksPermission(url) { source = .picture(url) }
             // For tests and pictures for the website: never someone's own wallpaper.
-            if let test = ProcessInfo.processInfo.environment["WIDIKO_WALLPAPER"] { source = .picture(URL(fileURLWithPath: test)) }
+            if let test = Hook.value("WIDIKO_WALLPAPER") { source = test.hasSuffix(".mp4") ? .video(URL(fileURLWithPath: test), 0, 0) : .picture(URL(fileURLWithPath: test)) }
             guard let source else {
                 // Unknown now: what was there before would be wrong.
-                if asked.removeValue(forKey: key) != nil { (pictures[key], skies[key], scenes[key]) = (nil, nil, nil) }
+                if asked.removeValue(forKey: key) != nil { (pictures[key], skies[key], clockSkies[key], scenes[key]) = (nil, nil, nil, nil) }
                 looked.remove(key)
                 searched.remove(key)
                 continue
             }
             let old = asked[key], isSame = old?.source == source
             // Only the window shows pictures; only the window and widgets behind the landscape need to know where that is.
-            let wish = Search(source: source, pictures: isOpen || isSame && old?.pictures == true, sky: isOpen || hidesWidgets || isSame && old?.sky == true)
+            let wish = Search(source: source, pictures: isOpen || isSame && old?.pictures == true, sky: isOpen || hidesWidgets || isSame && old?.sky == true, front: Fronts.stamp(source.url))
             guard wish != old else { continue }
             asked[key] = wish
             if !isSame {
@@ -132,8 +145,11 @@ final class Wallpaper: ObservableObject {
                 looked.remove(key)
             }
             let aspect = screen.frame.width / max(1, screen.frame.height)
-            let needsPicture = wish.pictures && !(isSame && old?.pictures == true), needsScene = !isSame, needsSky = wish.sky && !(isSame && old?.sky == true)
+            let needsPicture = wish.pictures && !(isSame && old?.pictures == true), needsScene = !isSame, needsSky = wish.sky && !(isSame && old?.sky == true && old?.front == wish.front)
             queue.async { [weak self] in
+                // Another one came meanwhile: only the last of many quick changes is worth the work.
+                func isWanted() -> Bool { DispatchQueue.main.sync { self?.asked[key]?.source == source } }
+                guard isWanted() else { return }
                 autoreleasepool {
                     guard needsPicture || needsScene else { return }
                     let image = Self.image(source, 1920)
@@ -150,6 +166,7 @@ final class Wallpaper: ObservableObject {
                         let isNew = self.scenes[key] != nil
                         self.looked.insert(key)
                         self.scenes[key] = scene
+                        if isNew, scene != nil, self.asksAfterChange { self.changed.insert(key) }
                         if isNew || !self.hasFollowed { self.hasFollowed = true; Editor.shared.followWallpaper() }
                     }
                 }
@@ -157,10 +174,12 @@ final class Wallpaper: ObservableObject {
                 guard needsSky else { return }
                 // Takes longer, and the pictures do not have to wait for it.
                 self?.slow.async {
-                    let sky = autoreleasepool { WallpaperSky.find(source) }
+                    guard isWanted() else { return }
+                    let sky = autoreleasepool { WallpaperSky.find(source) }, clock = autoreleasepool { source.url.flatMap(Fronts.own) == nil ? sky : WallpaperSky.find(source, forVelieko: true) }
                     Self.tidyMemory()
                     DispatchQueue.main.async {
                         guard let self, self.asked[key]?.source == source, self.asked[key]?.sky == true else { return }
+                        self.clockSkies[key] = clock
                         if self.skies[key] != sky { self.skies[key] = sky }
                         self.searched.insert(key)
                     }
@@ -181,7 +200,7 @@ final class Wallpaper: ObservableObject {
             if !keepsSky { asked[key]?.sky = false }
         }
         if !keepsSky {
-            skies = [:]
+            (skies, clockSkies) = ([:], [:])
             searched = []
         }
     }

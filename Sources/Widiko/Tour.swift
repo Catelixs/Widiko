@@ -60,8 +60,9 @@ final class Tour: ObservableObject {
 
     func start() {
         let editor = Editor.shared
+        editor.finishFront()
         editor.chooseNothing()
-        (editor.isEditing, editor.isPlanning, editor.isAdding, editor.query, editor.category) = (false, false, false, "", nil)
+        (editor.isEditing, editor.isPlanning, editor.isChoosing, editor.isAdding, editor.query, editor.category) = (false, false, false, false, "", nil)
         go(to: .welcome)
     }
 

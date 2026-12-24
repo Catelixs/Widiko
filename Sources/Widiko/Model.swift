@@ -111,7 +111,7 @@ struct Theme: Codable, Hashable {
 // MARK: - Widgets
 
 enum ElementKind: String, Codable, CaseIterable {
-    case time, date, analogClock, calendar, weather, agenda, countdown, stat, moon, text, phrase, image, symbol, shape, gradient, button, note, timer, habit, wheel, palette
+    case time, date, analogClock, calendar, weather, agenda, countdown, stat, moon, text, phrase, image, symbol, shape, gradient, button, note, timer, habit, wheel, palette, music, files, clipboard, plant, pet, game
 
     var title: String {
         switch self {
@@ -136,6 +136,12 @@ enum ElementKind: String, Codable, CaseIterable {
         case .habit: return L("Habit")
         case .wheel: return L("Wheel of choices")
         case .palette: return L("Colour picker")
+        case .music: return L("Music")
+        case .files: return L("Files at hand")
+        case .clipboard: return L("Copied texts")
+        case .plant: return L("Plant")
+        case .pet: return L("Pet")
+        case .game: return L("Three in a row")
         }
     }
 
@@ -162,6 +168,12 @@ enum ElementKind: String, Codable, CaseIterable {
         case .habit: return "checkmark.circle"
         case .wheel: return "chart.pie"
         case .palette: return "eyedropper"
+        case .music: return "music.note"
+        case .files: return "tray.full"
+        case .clipboard: return "doc.on.clipboard"
+        case .plant: return "leaf"
+        case .pet: return "pawprint"
+        case .game: return "gamecontroller"
         }
     }
 
@@ -177,13 +189,16 @@ enum ElementKind: String, Codable, CaseIterable {
         case .timer: return L("Timer")
         case .wheel: return L("Wheel")
         case .palette: return L("Colours")
+        case .files: return L("Files")
+        case .clipboard: return L("Copied")
+        case .game: return L("Game")
         default: return title
         }
     }
 
-    var usesFont: Bool { ![.analogClock, .image, .symbol, .shape, .gradient].contains(self) }
+    var usesFont: Bool { ![.analogClock, .image, .symbol, .shape, .gradient, .plant, .pet].contains(self) }
     /// Does something when it is clicked on the desktop.
-    var isInteractive: Bool { [.button, .note, .timer, .habit, .wheel, .palette].contains(self) }
+    var isInteractive: Bool { [.button, .note, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .pet, .game].contains(self) }
 }
 
 enum StatKind: String, Codable, CaseIterable {
@@ -209,6 +224,11 @@ enum StatKind: String, Codable, CaseIterable {
     var isClock: Bool { [.day, .week, .month, .year].contains(self) }
     /// Not a part of something, so a ring or bar says nothing.
     var isTextOnly: Bool { [.download, .upload, .uptime].contains(self) }
+
+    /// Goes up and down, so there is something to see over time.
+    var hasGraph: Bool { !isClock && self != .uptime }
+    /// Ways to show it that would say nothing.
+    var closed: [StatStyle] { StatStyle.allCases.filter { $0 == .graph && !hasGraph || [.ring, .bar].contains($0) && isTextOnly } }
 
     /// How much of the day, week, month or year has passed.
     func passed(_ now: Date, calendar: Calendar = .current) -> Double? {
@@ -355,13 +375,14 @@ enum PhraseKind: String, Codable, CaseIterable {
 }
 
 enum StatStyle: String, Codable, CaseIterable {
-    case text, ring, bar
+    case text, ring, bar, graph
 
     var title: String {
         switch self {
         case .text: return L("Number")
         case .ring: return L("Ring")
         case .bar: return L("Bar")
+        case .graph: return L("Graph")
         }
     }
 }
@@ -502,6 +523,22 @@ struct Element: Codable, Hashable, Identifiable {
     var shuffles = false, fades = true, turnsOnClick = false
     /// Of a GIF.
     var speed = 1.0
+    var player = MusicPlayer.any
+    /// The cover of the song behind the whole widget, and how much darker it is.
+    var coverFills = false, coverShade = 0.35
+    /// The colours of the cover shine around the widget.
+    var coverGlow = 0.0
+    /// The colours of the whole widget made from the cover.
+    var coverColours = CoverColours.off
+    /// Which part of a music widget this is, and how it looks.
+    var song = SongPart.all
+    var coverLook = CoverLook.picture, spins = true
+    var buttonLook = ButtonLook.plain, buttonSet = ButtonSet.three, endIcons = false
+    var showsKnob = true
+    var waveLook = WaveLook.middle, waveCount = 24
+    var pet = PetKind.cat
+    /// How the meter is really drawn: not everything can be a ring, a bar or a graph.
+    var drawn: StatStyle { stat.closed.contains(statStyle) ? .text : statStyle }
 
     init(_ kind: ElementKind) { self.kind = kind }
 
@@ -546,7 +583,11 @@ struct Element: Codable, Hashable, Identifiable {
         origin = c.value(.origin, origin)
         more = Array(c.value(.more, more).prefix(Images.most - 1)); interval = min(max(1, c.value(.interval, interval)), 86_400)
         shuffles = c.value(.shuffles, shuffles); fades = c.value(.fades, fades); turnsOnClick = c.value(.turnsOnClick, turnsOnClick)
-        speed = min(max(0.1, c.value(.speed, speed)), 10)
+        speed = min(max(0.1, c.value(.speed, speed)), 10); player = c.value(.player, player); pet = c.value(.pet, pet)
+        coverFills = c.value(.coverFills, coverFills); coverGlow = min(max(0, c.value(.coverGlow, coverGlow)), 1); coverShade = min(max(0, c.value(.coverShade, coverShade)), 0.9)
+        coverColours = c.value(.coverColours, coverColours); song = c.value(.song, song); coverLook = c.value(.coverLook, coverLook); spins = c.value(.spins, spins)
+        buttonLook = c.value(.buttonLook, buttonLook); buttonSet = c.value(.buttonSet, buttonSet); endIcons = c.value(.endIcons, endIcons); showsKnob = c.value(.showsKnob, showsKnob)
+        waveLook = c.value(.waveLook, waveLook); waveCount = min(max(3, c.value(.waveCount, waveCount)), 80)
     }
 
     var frame: CGRect {
@@ -688,6 +729,10 @@ struct Document: Codable, Equatable {
     var followsWallpaper = false
     /// Templates someone made.
     var looks: [OwnLook] = []
+    /// Whole widgets that were kept, to use again.
+    var mine: [Widget] = []
+    /// Which of the kept desktops this is, see `Desktops.swift`.
+    var desktop: UUID?
 
     init() {}
 
@@ -696,7 +741,7 @@ struct Document: Codable, Equatable {
         schema = c.value(.schema, schema)
         theme = c.value(.theme, theme)
         widgets = try c.decode([Lenient<Widget>].self, forKey: .widgets).compactMap(\.value)
-        showsWidgets = c.value(.showsWidgets, showsWidgets); followsWallpaper = c.value(.followsWallpaper, followsWallpaper); looks = c.value(.looks, looks)
+        showsWidgets = c.value(.showsWidgets, showsWidgets); followsWallpaper = c.value(.followsWallpaper, followsWallpaper); looks = c.value(.looks, [Lenient<OwnLook>]()).compactMap(\.value); mine = c.value(.mine, [Lenient<Widget>]()).compactMap(\.value); desktop = c.value(.desktop, desktop)
     }
 }
 

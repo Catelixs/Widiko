@@ -12,7 +12,7 @@ extension NSScreen {
         }
         #if DEBUG
         // To see the window as with two screens; nothing can really go there.
-        if let name = ProcessInfo.processInfo.environment["WIDIKO_EXTRA_SCREEN"] { all.append(("extra", name)) }
+        if let name = Hook.value("WIDIKO_EXTRA_SCREEN") { all.append(("extra", name)) }
         #endif
         return all
     }

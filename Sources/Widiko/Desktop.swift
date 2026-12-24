@@ -50,9 +50,11 @@ final class Desktop: ObservableObject {
         let wallpaper = Wallpaper.shared
         wallpaper.$skies.map { _ in }.merge(with: wallpaper.$leaning.map { _ in }).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.show(Store.shared.document) }.store(in: &subscriptions)
-        // Completely behind other windows: nobody sees the meters.
+        // Completely behind other windows: nobody sees the meters and the seconds.
         NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification).sink { [weak self] note in
-            if note.object is WidgetPanel { self?.updateStats(Store.shared.document) }
+            guard let panel = note.object as? WidgetPanel else { return }
+            panel.isPaused = panel.isCovered
+            self?.updateStats(Store.shared.document)
         }.store(in: &subscriptions)
         let workspace = NSWorkspace.shared.notificationCenter
         for (name, sleeps) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
@@ -91,7 +93,11 @@ final class Desktop: ObservableObject {
         let parts = screenSleeps || !document.showsWidgets ? [] : Self.present(document.widgets).flatMap(\.elements)
         // The window shows them all, also what is hidden or behind it.
         let seen = screenSleeps ? [] : document.widgets.filter { isWindowOpen || document.showsWidgets && $0.visible && panels[$0.id]?.isCovered == false }.flatMap(\.elements)
-        SystemStats.shared.setActive(Set(seen.filter { $0.kind == .stat && !$0.stat.isClock && $0.stat != .uptime }.map(\.stat)))
+        SystemStats.shared.setActive(Set(seen.filter { $0.kind == .stat && !$0.stat.isClock && $0.stat != .uptime }.map(\.stat)), graphs: Set(parts.filter { $0.kind == .stat && $0.drawn == .graph }.map(\.stat)))
+        // Also while they are covered: a song or a text would be missed.
+        let all = document.showsWidgets ? document.widgets.filter(\.visible).flatMap(\.elements) : []
+        Music.shared.setActive(all.contains { $0.kind == .music }, covers: all.contains(where: \.wantsCover), details: all.contains(where: \.wantsDetails))
+        Clipboard.shared.setActive(all.contains { $0.kind == .clipboard }, sleeps: screenSleeps)
         Weather.shared.setActive(parts.contains { $0.kind == .weather })
         Agenda.shared.setActive(Set(parts.filter { $0.kind == .agenda }.map { $0.reminders ? .reminder : .event }))
     }
@@ -205,6 +211,8 @@ final class WidgetPanel: NSPanel {
     private(set) var widget: Widget?
     /// Nothing of it can be seen, because other windows are in front of it.
     var isCovered: Bool { !occlusionState.contains(.visible) }
+    /// Only after macOS told so: a new window counts as covered until it is on the screen.
+    var isPaused = false { didSet { if isPaused != oldValue { redraw() } } }
     private var theme = Theme()
     private var sky: SkyMask?
     private let hosting: NSHostingView<WidgetView>
@@ -277,12 +285,16 @@ final class WidgetPanel: NSPanel {
         level = arranging ? .floating : NSWindow.Level(Int(CGWindowLevelForKey(new.isInteractive ? .desktopIconWindow : .desktopWindow)) + 1)
         ignoresMouseEvents = !arranging && !new.isInteractive
         grip.isHidden = !arranging
-        if !isVisible { orderFrontRegardless() }
+        if !isVisible {
+            orderFrontRegardless()
+            // Behind another window from the start: then macOS has nothing to tell.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in if let self, self.isVisible { self.isPaused = self.isCovered } }
+        }
     }
 
     func redraw() {
         guard let widget else { return }
-        hosting.rootView = WidgetView(widget: widget, theme: theme, k: widget.scale, sky: sky)
+        hosting.rootView = WidgetView(widget: widget, theme: theme, k: widget.scale, sky: sky, isCovered: isPaused)
     }
 
     /// Shows the size while dragging the corner, before it is saved.

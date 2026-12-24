@@ -13,10 +13,15 @@ macOS 13 or newer · Apple Silicon and Intel · free
 - **Let Widiko set it up**: say what you use your Mac for, and it puts together complete desktops on the calmest places of your wallpaper, also when that is a video
 - A preview of your own desktop, where you put the widgets in place
 - More than one screen? Each has its own widgets; copy a layout with one click, and unplugging a screen loses nothing
-- 54 ready-made widgets: clocks, calendar and agenda, weather, countdowns, system meters, text and photos
+- Keep more than one desktop, for work and for the weekend: change with one click, or by itself at the time and on the days you choose
+- Share a widget or a whole desktop as a file, and open what others made
+- 77 ready-made widgets: clocks, calendar and agenda, weather, countdowns, system meters and graphs, text and photos
 - Widgets to click: buttons for apps, folders and websites, notes, focus timer, habits, wheel of choices, colour picker
+- Music from Apple Music or Spotify: ten ready-made players, or build your own from loose parts, in the colours of the cover
+- Files close at hand, and the texts you copied last
+- For fun: a plant that grows with your habits, a pet that sleeps at night, and three in a row
 - Photo albums that change at your pace, and GIFs: drop them on the preview
-- Widgets can stand behind the mountains or the person on your wallpaper
+- Widgets can stand behind the mountains or the person on your wallpaper; choose yourself what stands in front with a brush, a click on an object or a magic wand
 - Search them, or browse by category
 - Seven styles with one click, and finer details when you want them
 - Templates for every widget, and templates of your own; *Find match* takes the colours from your wallpaper, *Surprise me* tries something new
@@ -56,16 +61,24 @@ Widiko is part of a family of small, free apps for your Mac. They share one styl
 
 No account, no ads, no tracking. Your widgets and photos stay on your Mac. Once a day Widiko asks GitHub for a new version; you can turn that off, and it only installs one when you click **Update now**. The weather comes from [Open-Meteo](https://open-meteo.com/en/terms), only while a weather widget is on: it gets a rounded location, or the name of the city you search for, and like every website your IP address. It keeps those logs for 90 days at most.
 
+- **Copied texts**: only while you have that widget, only in memory, and never saved. What password apps mark as secret is left out.
+- **Music**: the song comes from the player on your own Mac. macOS asks for permission before the buttons work. The cover of a song in Spotify is looked up and loaded at Spotify itself (`open.spotify.com` and its picture servers), without a permission, an account or cookies, and only when the widget shows a cover; like every website it gets your IP address. Turn **Cover** off and nothing is loaded.
+- **Shared files**: the texts and photos in the widgets go along. Your notes, habits and saved colours do not, and neither do buttons for your own files and shortcuts.
+
 ## Build
 
 Needs macOS 13 or newer and the Command Line Tools (`xcode-select --install`); Xcode is not required.
 
 ```sh
 Scripts/build-app.sh                              # makes .build/Widiko.app
-.build/Widiko.app/Contents/MacOS/Widiko --self-test      # runs the tests
+swift build && .build/debug/Widiko --self-test    # runs the tests
 ```
 
 Your widgets are kept in `~/Library/Application Support/Widiko`.
+
+## Support
+
+Widiko and the other apps are free and stay free. If you like them, you can [buy us a coffee on Ko-fi](https://ko-fi.com/catelixs).
 
 ## Credits and sources
 

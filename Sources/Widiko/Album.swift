@@ -72,7 +72,15 @@ enum Images {
         CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { picture($0, pixels) }.map { NSImage(cgImage: $0, size: .zero) }
     }
 
+    /// A tiny file can claim to be a picture of a hundred thousand by a hundred thousand, and opening it would fill the memory of the Mac.
+    /// Also the largest cameras stay far below this.
+    static func isWithinReason(_ source: CGImageSource, _ most: Int = 300_000_000) -> Bool {
+        guard let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any], let wide = facts[kCGImagePropertyPixelWidth] as? Int, let high = facts[kCGImagePropertyPixelHeight] as? Int else { return false }
+        return wide > 0 && high > 0 && wide <= most / high
+    }
+
     private static func picture(_ source: CGImageSource, _ pixels: Int) -> CGImage? {
+        guard isWithinReason(source) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: pixels
         ]
@@ -86,7 +94,7 @@ enum Images {
         let type = CGImageSourceGetType(source).flatMap { UTType($0 as String) }
         // A GIF, or another picture that moves. Other files with more pictures are photos with extras.
         if CGImageSourceGetCount(source) > 1, let type, let end = [UTType.gif: "gif", .png: "png", .webP: "webp"][type],
-           let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largestFile {
+           let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largestFile, isWithinReason(source, 40_000_000) {
             let name = UUID().uuidString + ".moving." + end
             return (try? FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(name))) == nil ? nil : name
         }
@@ -575,6 +583,9 @@ extension Editor {
 
     func give(_ names: [String], to widgetID: UUID, _ elementID: UUID? = nil) {
         store.changeWidget(widgetID) { widget in
+            // A mood board: every empty place gets a photo first.
+            let empty = widget.elements.indices.filter { widget.elements[$0].kind == .image && widget.elements[$0].photos.isEmpty }
+            if elementID == nil, empty.count > 1 { return zip(empty, names).forEach { widget.elements[$0].photos = [$1] } }
             guard let index = widget.elements.firstIndex(where: { elementID == nil ? $0.kind == .image : $0.id == elementID }) else { return }
             widget.elements[index].photos += names
         }

@@ -5,6 +5,10 @@ import Vision
 /// What someone wants to use the Mac for. That decides which widgets come together.
 enum Goal: String, CaseIterable {
     case productive, study, calm, glance, system, minimal
+    /// Better places for the widgets that are there already.
+    case own
+
+    static let allCases: [Goal] = [.productive, .study, .calm, .glance, .system, .minimal]
 
     var title: String {
         switch self {
@@ -14,6 +18,7 @@ enum Goal: String, CaseIterable {
         case .glance: return L("My day")
         case .system: return L("My Mac")
         case .minimal: return L("Minimal")
+        case .own: return L("My own widgets")
         }
     }
 
@@ -25,6 +30,7 @@ enum Goal: String, CaseIterable {
         case .glance: return "sun.max"
         case .system: return "gauge.medium"
         case .minimal: return "circle"
+        case .own: return "square.grid.2x2"
         }
     }
 
@@ -38,6 +44,7 @@ enum Goal: String, CaseIterable {
         case .glance: all = [["Weather now", "Month calendar"], ["Weather in the coming days"], ["World clock", "Day so far"]]
         case .system: all = [["System"], [SystemStats.battery() == nil ? "Year so far" : "Battery"], ["Internet speed", "Month calendar"]]
         case .minimal: all = [["Date with week number"], ["Moon", "Month calendar"], ["Saying of the day"]]
+        case .own: all = []
         }
         return Array(all.prefix(amount + 1).joined())
     }
@@ -116,14 +123,16 @@ struct Arranger {
     /// The ready-made widgets that are there already; a second one is of no use.
     var present: Set<String> = []
     let scene: WallpaperScene?, focus: WallpaperFocus?
+    /// Only these get a new place; their design stays as it is.
+    var own: [Widget] = []
 
-    private var addsClock: Bool { clock.isEmpty && !hasClock }
+    private var addsClock: Bool { clock.isEmpty && !hasClock && own.isEmpty }
     private static let gap = 16.0, margin = 36.0
     private typealias Piece = (widget: Widget, frame: CGRect)
     private struct Layout { let title: String; let pieces: [Piece]; let cost: Double }
 
     func ideas(_ goal: Goal, _ amount: Int) -> [Idea] {
-        let usual = min(max(visible.height / 900, 0.8), 1.5)
+        let usual = own.isEmpty ? min(max(visible.height / 900, 0.8), 1.5) : 1
         var layouts: [Layout] = []
         // Smaller only when it does not fit, and one group less when even that is not enough.
         for (amount, size) in [(amount, 1), (amount, 0.85), (amount, 0.72), (amount - 1, 0.85), (amount - 1, 0.72), (0, 0.72)] where amount >= 0 && layouts.count < 2 {
@@ -132,6 +141,8 @@ struct Arranger {
         layouts.sort { $0.cost < $1.cost }
         // What is clearly worse than the best place is not worth showing.
         if let best = layouts.first { layouts = layouts.filter { $0.cost < best.cost + 0.35 } }
+        // One idea for every kind of layout: the colours are not ours to change here.
+        if !own.isEmpty { return layouts.map { Idea(title: $0.title, theme: Theme(), widgets: placed($0.pieces)) } }
         var all: [Idea] = []
         for round in 0..<4 {
             for (index, layout) in layouts.enumerated() {
@@ -159,6 +170,16 @@ struct Arranger {
     /// The widgets of a goal in rows of the same width: one wide one, or two small ones.
     private func rows(_ goal: Goal, _ amount: Int, _ scale: Double) -> [[Widget]] {
         var rows: [[Widget]] = [], half: [Widget] = []
+        if !own.isEmpty {
+            // What is about as high goes next to each other, the largest first.
+            let all = own.map { old in var new = old; new.screen = key; new.scale = max(Widget.scales.lowerBound, old.scale * scale); return new }
+            func size(_ widget: Widget) -> CGSize { CGSize(width: widget.width * widget.scale, height: widget.height * widget.scale) }
+            let widest = max(356 * scale, all.map { size($0).width }.max() ?? 0)
+            for widget in all.sorted(by: { ($0.elements.contains { $0.kind == .time } ? 1 : 0, size($0).height, size($0).width) > ($1.elements.contains { $0.kind == .time } ? 1 : 0, size($1).height, size($1).width) }) {
+                if let last = rows.indices.last, abs(size(rows[last][0]).height - size(widget).height) < 2, rows[last].reduce(0, { $0 + size($1).width + Self.gap * scale }) + size(widget).width <= widest + 1 { rows[last].append(widget) } else { rows.append([widget]) }
+            }
+            return rows
+        }
         let names = goal.widgets(amount), new = names.filter { !present.contains($0) }
         for name in new.isEmpty ? names : new {
             // With a clock of our own, the date is already there.
@@ -175,23 +196,23 @@ struct Arranger {
 
     /// Below each other, from the top; the corner is at the lower left.
     private func stack(_ rows: [[Widget]], _ scale: Double) -> [Piece] {
-        let gap = Self.gap * scale, height = rows.reduce(-gap) { $0 + $1[0].height * $1[0].scale + gap }
+        let gap = Self.gap * scale, high = rows.map { row in row.map { $0.height * $0.scale }.max() ?? 0 }, height = high.reduce(-gap) { $0 + $1 + gap }
         var top = height, pieces: [Piece] = []
-        for row in rows {
+        for (index, row) in rows.enumerated() {
             var x = 0.0
             for widget in row {
                 let size = CGSize(width: widget.width * widget.scale, height: widget.height * widget.scale)
                 pieces.append((widget, CGRect(x: x, y: top - size.height, width: size.width, height: size.height)))
                 x += size.width + gap
             }
-            top -= row[0].height * row[0].scale + gap
+            top -= high[index] + gap
         }
         return pieces
     }
 
     /// Next to each other. The flat ones do not fit in such a row.
     private func line(_ rows: [[Widget]], _ scale: Double) -> [Piece] {
-        let all = rows.flatMap { $0 }, tall = all.filter { $0.height * $0.scale > 100 * scale }
+        let all = rows.flatMap { $0 }, tall = own.isEmpty ? all.filter { $0.height * $0.scale > 100 * scale } : all
         var x = 0.0
         return (tall.isEmpty ? all : tall).map { widget in
             let size = CGSize(width: widget.width * widget.scale, height: widget.height * widget.scale)
@@ -307,6 +328,14 @@ struct Arranger {
         return scene.isCalm(in: area) && scene.contrast(of: theme.text, in: area) > 4.5 && [theme.accent, theme.muted].allSatisfy { scene.contrast(of: $0, in: area) > 3 }
     }
 
+    private func placed(_ pieces: [Piece]) -> [Widget] {
+        pieces.map { piece in
+            var widget = piece.widget
+            (widget.centerX, widget.centerY) = (part(piece.frame).midX, part(piece.frame).midY)
+            return widget
+        }
+    }
+
     private func dressed(_ pieces: [Piece], _ look: Surprise) -> [Widget] {
         // The scale most of them have; the note is a bit larger by itself.
         let scale = pieces.map(\.widget.scale).max() ?? 1
@@ -393,13 +422,30 @@ final class Planner: ObservableObject {
         // The colours are looked for elsewhere, and this is called again when they are there.
         guard wallpaper.source(on: key) == nil || wallpaper.looked.contains(key) else { return isLooking = true }
         isLooking = false
-        let kept = keepsOwn ? Self.here(screen) : []
+        let kept = keepsOwn && goal != .own ? Self.here(screen) : [], own = goal == .own ? Self.here(screen) : []
+        if goal == .own, own.isEmpty { return ideas = [] }
         ideas = Arranger(key: key, frame: screen.frame, visible: screen.visibleFrame, clock: Neighbour.shared.clockAreas(on: screen), taken: kept.map(Desktop.frame), hasClock: kept.contains { $0.elements.contains { $0.kind == .time || $0.kind == .analogClock } }, present: Set(kept.map(\.preset)),
-                         scene: wallpaper.scenes[key], focus: found[key]?.focus).ideas(goal, amount)
+                         scene: wallpaper.scenes[key], focus: found[key]?.focus, own: own).ideas(goal, amount)
+    }
+
+    /// Better places for what is on this screen.
+    func rearrange() {
+        Editor.shared.plan()
+        goal = .own
     }
 
     func use(_ idea: Idea) {
         guard let screen = Editor.shared.screen else { return }
+        if goal == .own {
+            Store.shared.change { document in
+                for new in idea.widgets {
+                    guard let index = document.widgets.firstIndex(where: { $0.id == new.id }) else { continue }
+                    (document.widgets[index].screen, document.widgets[index].centerX, document.widgets[index].centerY, document.widgets[index].scale) = (new.screen, new.centerX, new.centerY, new.scale)
+                }
+            }
+            Wallpaper.shared.knowsChange(asksAgain: true)
+            return Editor.shared.isPlanning = false
+        }
         let old = keepsOwn ? [] : Set(Self.here(screen).filter { Store.shared.widget($0.id)?.isAway == false }.map(\.id))
         Store.shared.change { document in
             document.widgets.removeAll { old.contains($0.id) }
@@ -438,14 +484,14 @@ struct PlanPage: View {
                 Spacer(minLength: 0)
                 if planner.goal != nil { options }
             }
-            HStack(spacing: 10) { ForEach(Goal.allCases, id: \.self) { button($0) } }
+            HStack(spacing: 10) { ForEach(Goal.allCases + (editor.screen.map { !Planner.here($0).isEmpty } == true ? [.own] : []), id: \.self) { button($0) } }
             result.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 20).padding(.top, 6)
         .onAppear { planner.think() }
         .onChange(of: editor.screenKey) { _ in planner.think() }
         .onChange(of: neighbour.clock) { _ in planner.think() }
-        .onChange(of: store.document.widgets) { _ in if planner.keepsOwn { planner.think() } }
+        .onChange(of: store.document.widgets) { _ in if planner.keepsOwn || planner.goal == .own { planner.think() } }
         .onReceive(wallpaper.$scenes.dropFirst().receive(on: DispatchQueue.main)) { _ in planner.think() }
     }
 
@@ -467,13 +513,13 @@ struct PlanPage: View {
 
     private var options: some View {
         HStack(spacing: 14) {
-            Picker(L("How many widgets"), selection: $planner.amount) { ForEach(0..<3) { Text([L("A few"), L("Normal"), L("Many")][$0]).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
+            if planner.goal != .own { Picker(L("How many widgets"), selection: $planner.amount) { ForEach(0..<3) { Text([L("A few"), L("Normal"), L("Many")][$0]).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().fixedSize() }
             if NSScreen.choices.count > 1 {
                 Picker(L("Screen"), selection: Binding(get: { editor.screen?.key ?? "" }, set: { editor.screenKey = $0 })) { ForEach(NSScreen.choices, id: \.key) { Text($0.name).tag($0.key) } }
                     .labelsHidden().frame(maxWidth: 190).modifier(FreshColours())
             }
-            if let screen = editor.screen, !Planner.here(screen).isEmpty { Toggle(L("Keep the widgets I have"), isOn: $planner.keepsOwn).toggleStyle(.checkbox).fixedSize() }
+            if planner.goal != .own, let screen = editor.screen, !Planner.here(screen).isEmpty { Toggle(L("Keep the widgets I have"), isOn: $planner.keepsOwn).toggleStyle(.checkbox).fixedSize() }
             Button { planner.more() } label: { Label(L("Other ideas"), systemImage: "arrow.triangle.2.circlepath") }.fixedSize().disabled(!planner.hasMore || planner.isLooking)
         }
         .frame(height: 26)
@@ -488,7 +534,7 @@ struct PlanPage: View {
         } else if planner.isLooking {
             VStack(spacing: 10) { ProgressView().controlSize(.small); Text(L("Looking at your wallpaper…")).foregroundColor(.secondary) }
         } else if planner.ideas.isEmpty {
-            Text(L("There is no room for this. Choose fewer widgets, or do not keep the ones you have.")).foregroundColor(.secondary)
+            Text(planner.goal == .own ? L("There is no better place for all of these together. Make them smaller, or remove one.") : L("There is no room for this. Choose fewer widgets, or do not keep the ones you have.")).foregroundColor(.secondary)
         } else {
             GeometryReader { space in
                 // Two by two, as large as fits.
@@ -504,7 +550,7 @@ struct PlanPage: View {
     }
 
     private func card(_ idea: Idea, _ width: Double, _ height: Double) -> some View {
-        IdeaCard(idea: idea, screen: editor.screen, kept: planner.keepsOwn ? editor.screen.map(Planner.here) ?? [] : [], theme: store.document.theme, size: CGSize(width: width, height: height)) { planner.use(idea) }
+        IdeaCard(idea: idea, screen: editor.screen, kept: planner.keepsOwn && planner.goal != .own ? editor.screen.map(Planner.here) ?? [] : [], theme: store.document.theme, size: CGSize(width: width, height: height)) { planner.use(idea) }
     }
 }
 
@@ -521,18 +567,9 @@ private struct IdeaCard: View {
     @Local private var isHovered = false
 
     var body: some View {
-        let area = screen?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900), k = size.width / area.width
         Button(action: choose) {
             VStack(spacing: 5) {
-                ZStack(alignment: .topLeading) {
-                    WallpaperPicture(screen: screen?.key ?? "", theme: theme)
-                    if let screen { VeliekoClockView(screen: screen, k: k) }
-                    ForEach(kept + idea.widgets) { widget in
-                        let frame = Desktop.frame(of: widget)
-                        WidgetView(widget: widget, theme: widget.theme ?? theme, k: widget.scale * k, stage: .sample).offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
-                    }
-                }
-                .frame(width: size.width, height: size.height, alignment: .topLeading).clipShape(style.shape(0.75))
+                DesktopPicture(widgets: kept + idea.widgets, screen: screen, theme: theme, size: size).clipShape(style.shape(0.75))
                 .overlay(style.shape(0.75).strokeBorder(isHovered ? style.accentColor : Color.primary.opacity(0.14), lineWidth: isHovered ? 3 : 1))
                 Text(idea.title).font(.system(size: 12, weight: isHovered ? .semibold : .regular)).lineLimit(1)
             }

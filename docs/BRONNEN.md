@@ -15,6 +15,7 @@ Uitgezocht in december 2026. Dit is geen juridisch advies; controleer de voorwaa
 |---|---|---|
 | Weer en plaatsen zoeken | [Open-Meteo](https://open-meteo.com/en/terms) | Gegevens CC BY 4.0: bron noemen, link naar de bron waar het weer te zien is, link naar de licentie. Plaatsnamen komen van [GeoNames](https://www.geonames.org/) (CC BY). Gratis dienst alleen niet-commercieel (geen abonnement of reclame), minder dan 10.000 aanvragen per dag. Bewaart logboeken met IP-adres en coördinaten hooguit 90 dagen |
 | Agenda en herinneringen | macOS (EventKit) | Gebruiker geeft toestemming; gegevens blijven op de Mac |
+| Hoes bij Spotify | Het openbare adres dat Spotify aan elke website geeft (`open.spotify.com/oembed`), en anders het adres dat de Spotify-app zelf aan macOS geeft (`artwork url`); het plaatje komt van `scdn.co` of `spotifycdn.com` | De hoes is van de artiest of het label. Widiko toont hem alleen bij het nummer dat speelt, bewaart hem niet en levert er geen mee. Geen sleutel of account, dus de Web API van Spotify wordt niet gebruikt |
 | Maanstand, aftellen, systeem | Zelf berekend of gelezen van de Mac | Geen |
 | Spreuken | Traditionele spreekwoorden | Van niemand |
 | Symbolen | SF Symbols van Apple | Alleen in apps voor Apple-apparaten, niet in een logo of app-icoon ([Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf), artikel 2.10). Het app-icoon van Widiko is zelf getekend |

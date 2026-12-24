@@ -23,6 +23,7 @@ struct MainView: View {
     @ObservedObject private var neighbour = Neighbour.shared
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var tour = Tour.shared
+    @ObservedObject private var login = LoginState.shared
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -32,7 +33,7 @@ struct MainView: View {
             Group {
                 switch editor.tab {
                 case .widgets:
-                    if editor.isEditing, let widget = editor.widget { EditPage(widget: widget, store: store, editor: editor) } else if editor.isPlanning { PlanPage(store: store, editor: editor) } else { DesktopPage(store: store, editor: editor) }
+                    if let front = editor.front { FrontPage(painting: front) } else if editor.isEditing, let widget = editor.widget { EditPage(widget: widget, store: store, editor: editor) } else if editor.isPlanning { PlanPage(store: store, editor: editor) } else if editor.isChoosing { DesktopsPage(store: store, editor: editor) } else { DesktopPage(store: store, editor: editor) }
                 case .gallery: GalleryPage(store: store, editor: editor)
                 case .look: LookPage(settings: settings)
                 case .settings: SettingsPage(settings: settings, store: store)
@@ -67,17 +68,34 @@ struct MainView: View {
         }
     }
 
+    /// Once there is something to come back, and until someone answered.
+    private var asksForLogin: Bool {
+        !login.isOn && !settings.values.declinedLogin && settings.values.knowsBasics && !store.document.widgets.isEmpty && !AppInfo.isRunningFromDownload
+            && editor.tab == .widgets && !editor.isEditing && !editor.isPlanning && !editor.isChoosing && editor.front == nil && updates.available == nil
+    }
+
     private var footer: some View {
         HStack(spacing: 10) {
             if let message = store.message {
                 Text(message).foregroundColor(.orange)
                 Button(L("OK")) { store.message = nil }.controlSize(.small)
+            } else if asksForLogin {
+                Text(L("Your widgets back after a restart?")).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
+                Button(L("Open at login")) {
+                    LoginItem.set(true)
+                    // Switched off in the settings of macOS: only there it can be switched on again.
+                    if !LoginItem.isOn, store.message == nil, Hook.value("WIDIKO_HOME") == nil { SMAppService.openSystemSettingsLoginItems() }
+                }.controlSize(.small)
+                Button(L("No thanks")) { settings.change { $0.declinedLogin = true } }.buttonStyle(.link).font(.system(size: 12))
+            } else if editor.tab == .widgets, editor.front != nil {
+                Text(L("This belongs to this wallpaper: all your widgets use it")).font(.system(size: 12)).foregroundColor(.secondary)
             } else {
                 Text(L("Everything is saved automatically")).font(.system(size: 12)).foregroundColor(.secondary)
                 if let release = updates.available { Button(L("Version %@ is available", release.version)) { editor.tab = .settings }.buttonStyle(.link).font(.system(size: 12)) }
+                else if !editor.isEditing { CoffeeNote(dutch: L("language code") == "nl").font(.system(size: 12)).lineLimit(1) }
             }
             Spacer()
-            if [.widgets, .gallery].contains(editor.tab) {
+            if editor.tab == .widgets, let front = editor.front { FrontFooter(painting: front, editor: editor) } else if [.widgets, .gallery].contains(editor.tab) {
                 Button { editor.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                     .disabled(!editor.canUndo).help(L("Undo")).accessibilityLabel(L("Undo"))
                 Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }
@@ -86,7 +104,8 @@ struct MainView: View {
                     Button { editor.addEmpty() } label: { Label(L("Make your own widget"), systemImage: "plus") }
                 } else if editor.isEditing {
                     Button(L("Done")) { editor.isEditing = false }.buttonStyle(.borderedProminent)
-                } else if !editor.isPlanning {
+                } else if !editor.isPlanning, !editor.isChoosing {
+                    Button { editor.chooseDesktop() } label: { Label(L("My desktops"), systemImage: "rectangle.stack") }.help(L("Keep more than one desktop, and change between them"))
                     Button(L("Arrange on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
                 }
             }
@@ -181,6 +200,17 @@ private struct DesktopPage: View {
     /// Only what belongs to the chosen widget, or the colours of all of them.
     @ViewBuilder private var side: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if let screen = editor.screen, wallpaper.changed.contains(screen.key), !Planner.here(screen).isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L("You have another wallpaper")).font(.system(size: 13, weight: .semibold))
+                    Text(L("Widiko can look for places on it that suit your widgets better.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button(L("Look for places")) { Planner.shared.rearrange() }.buttonStyle(.borderedProminent)
+                        Button(L("No")) { wallpaper.knowsChange(asksAgain: false) }
+                    }
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(style.shape(0.75).fill(style.accentColor.opacity(0.14)))
+            }
             if editor.isClock { VeliekoClockPanel() } else if let widget = editor.widget {
                 HStack {
                     Text(widget.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
@@ -202,11 +232,13 @@ private struct DesktopPage: View {
                     SwitchRow(L("Behind the landscape"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
                         .help(L("The mountains, trees or person on your wallpaper cover a part of the widget."))
                 }
+                FrontButton(widget: widget)
                 VStack(alignment: .leading, spacing: 8) {
                     Heading(L("Style"))
                     MagicButtons(title: L("Style"), match: { editor.match(widget.id) }, surprise: { editor.surprise(widget.id) })
                     StylePicker(widget: widget, store: store, columns: 4)
                 }
+                VersionPicker(widget: widget, store: store)
                 TemplatePicker(widget: widget, store: store)
                 Button { editor.chooseNothing() } label: { Label(L("Colours of all widgets"), systemImage: "paintpalette") }.buttonStyle(.link)
             } else {
@@ -220,6 +252,7 @@ private struct DesktopPage: View {
                             editor.followWallpaper()
                         }))
                         Text(L("Another wallpaper? Then your widgets change colour along with it.")).font(.system(size: 12)).foregroundColor(.secondary)
+                        Button { Planner.shared.rearrange() } label: { Label(L("Find better places"), systemImage: "wand.and.stars").frame(maxWidth: .infinity) }.help(L("Puts your widgets on the calmest places of your wallpaper"))
                     }
                 }
             }
@@ -258,7 +291,8 @@ private struct GalleryPage: View {
             let presets = Search.presets(editor.query, editor.category).filter { !$0.widget.elements.isEmpty }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if presets.isEmpty {
+                    if !mine.isEmpty { own }
+                    if presets.isEmpty, mine.isEmpty {
                         VStack(spacing: 10) {
                             Text(L("No widgets found for “%@”", editor.query)).font(.system(size: 14, weight: .semibold))
                             HStack {
@@ -290,7 +324,7 @@ private struct GalleryPage: View {
                         .buttonStyle(.plain).help(L("Clear search")).accessibilityLabel(L("Clear search"))
                 }
             }
-            .padding(.horizontal, 9).frame(width: 190, height: 30)
+            .padding(.horizontal, 9).frame(width: 170, height: 30)
             .background(Capsule().fill(Color(nsColor: style.box)))
             .overlay(Capsule().strokeBorder(isSearching ? style.accentColor : Color(nsColor: style.border), lineWidth: isSearching ? 2 : 1))
             .background(Button("") { isSearching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
@@ -317,6 +351,23 @@ private struct GalleryPage: View {
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 
+    /// The widgets someone kept, of this kind and with this name.
+    private var mine: [Widget] {
+        store.document.mine.filter { (editor.category == nil || $0.category == editor.category) && (editor.query.isEmpty || $0.name.localizedCaseInsensitiveContains(editor.query)) }
+    }
+
+    private var own: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Heading(L("My own widgets"))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: style.pictures), spacing: 14)], alignment: .leading, spacing: 14) {
+                ForEach(mine) { widget in
+                    Card(title: widget.name, isSelected: false, onRemove: { store.change { $0.mine.removeAll { $0.id == widget.id } } }, choose: { editor.addFromGallery(widget) }) { Thumbnail(widget: widget, theme: store.document.theme, stage: .sample) }
+                }
+            }
+            .padding(.bottom, 6)
+        }
+    }
+
     private func grid(_ presets: [Preset]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: style.pictures), spacing: 14)], alignment: .leading, spacing: 14) {
             ForEach(presets) { preset in
@@ -335,6 +386,9 @@ private struct WidgetMenu: View {
         Button(L("Edit…")) { editor.widgetID = widget.id; editor.isEditing = true }
         Button(widget.visible ? L("Hide") : L("Show")) { store.changeWidget(widget.id) { $0.visible.toggle() } }
         Button(L("Duplicate")) { editor.duplicate(widget.id) }
+        VersionMenu(widget: widget)
+        Button(L("Keep as my own widget")) { editor.keep(widget) }
+        Button(L("Share…")) { DispatchQueue.main.async { Sharing.share(widget, theme: store.document.theme) } }
         ScreenMenu(widget: widget, editor: editor)
         Divider()
         Button(L("Remove")) { editor.remove(widget.id) }
@@ -518,12 +572,15 @@ private struct EditPage: View {
                 .popover(isPresented: $editor.isAdding, arrowEdge: .top) { AddPart(editor: editor) }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    chip(L("Whole widget"), "square.dashed", editor.elementID == nil) { editor.elementID = nil }
+                    chip(L("Whole widget"), "square.dashed", editor.chosen.isEmpty) { editor.elementID = nil }
                     ForEach(widget.elements) { element in
-                        chip(element.label, element.kind.icon, element.id == editor.elementID) { editor.elementID = element.id }
+                        chip(element.kind == .text && !element.text.isEmpty ? "“\(element.label)”" : element.label, element.kind.icon, editor.isChosen(element.id)) { editor.click(element.id) }
                             .contextMenu {
-                                Button(L("Duplicate")) { editor.elementID = element.id; editor.duplicateElement() }
-                                Button(L("Remove")) { editor.elementID = element.id; editor.removeElement() }
+                                Button(L("Choose this one too")) { editor.click(element.id, adds: true) }.disabled(editor.isChosen(element.id) || editor.chosen.isEmpty)
+                                Button(L("Choose all parts")) { editor.pickAll() }
+                                Divider()
+                                Button(L("Duplicate")) { editor.chooseForMenu(element.id); editor.duplicateElement() }
+                                Button(L("Remove")) { editor.chooseForMenu(element.id); editor.removeElement() }
                             }
                     }
                 }
@@ -553,9 +610,10 @@ struct AddPart: View {
 
     private static let groups: [(String, [ElementKind])] = [
         ("Time and date", [.time, .date, .analogClock, .calendar, .countdown, .agenda]),
-        ("Weather and Mac", [.weather, .moon, .stat]),
+        ("Weather and Mac", [.weather, .moon, .stat, .music]),
         ("Text and pictures", [.text, .phrase, .image, .symbol, .shape, .gradient]),
-        ("To click on", [.button, .note, .timer, .habit, .wheel, .palette])
+        ("To click on", [.button, .note, .timer, .habit, .wheel, .palette]),
+        ("Close at hand and for fun", [.files, .clipboard, .plant, .pet, .game])
     ]
     static var all: [ElementKind] { groups.flatMap(\.1) }
 
@@ -775,6 +833,7 @@ private struct SettingsPage: View {
                     Row(L("Your widgets and images")) {
                         Button(L("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([AppInfo.support]) }
                     }
+                    Row(L("Like Widiko?")) { CoffeeButton(dutch: L("language code") == "nl") }
                 }
             }
             .frame(maxWidth: 560).padding(.vertical, 6).frame(maxWidth: .infinity)
@@ -786,10 +845,20 @@ enum LoginItem {
     static var isOn: Bool { SMAppService.mainApp.status == .enabled }
 
     static func set(_ on: Bool) {
+        // A test is not the app that has to open.
+        guard Hook.value("WIDIKO_HOME") == nil else { return }
+        defer { LoginState.shared.refresh() }
         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {
             Store.shared.message = L("Opening at login could not be changed: %@", error.localizedDescription)
         }
     }
+}
+
+/// Whether the widgets come back after a restart. Asking macOS takes a moment, so only when the window opens or it changes.
+final class LoginState: ObservableObject {
+    static let shared = LoginState()
+    @Published private(set) var isOn = LoginItem.isOn
+    func refresh() { if isOn != LoginItem.isOn { isOn.toggle() } }
 }
 
 /// How the two apps work together, in one line.

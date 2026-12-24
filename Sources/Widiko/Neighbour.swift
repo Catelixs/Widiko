@@ -19,8 +19,8 @@ final class Neighbour: ObservableObject {
     @Published private(set) var canEdit = false
     private static let ask = Notification.Name("io.github.catelixs.velieko.clock.ask"), ready = Notification.Name("io.github.catelixs.velieko.clock.ready"), change = Notification.Name("io.github.catelixs.velieko.clock.change")
     /// Tests talk to a Velieko of their own, never to the one that is really in use.
-    private static let partner = ProcessInfo.processInfo.environment["WIDIKO_PARTNER"]
-    private static let isAlone = ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil && partner == nil
+    private static let partner = Hook.value("WIDIKO_PARTNER")
+    private static let isAlone = Hook.value("WIDIKO_HOME") != nil && partner == nil
 
     /// The clock as Velieko has it.
     private var sent = VeliekoClock()
@@ -110,8 +110,30 @@ final class Neighbour: ObservableObject {
     func clockAreas(on screen: NSScreen) -> [CGRect] {
         guard clock.isOn, screens.contains(screen.key) else { return [] }
         let places = clock.places(in: screen.frame.size)
-        let all: [CGRect] = places.date.map { [places.digits, $0] } ?? [places.digits]
+        // Many letters have empty space around them: only what can be seen counts.
+        let key = Seen(clock: clock, size: screen.frame.size, minute: Int(Date().timeIntervalSince1970 / 60))
+        if seen?.key != key {
+            let drawing = VeliekoDrawing(clock: clock, now: Date()), digits = places.digits.insetBy(dx: -places.edge, dy: -places.edge)
+            seen = (key, [Self.ink(drawing.digits(places.height, scale: 0.5), in: digits)] + (places.date.map { [Self.ink(drawing.date(places.small, scale: 0.5), in: $0)] } ?? []))
+        }
+        let all = seen?.areas ?? []
         return all.map { $0.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY) }
+    }
+
+    private struct Seen: Equatable { let clock: VeliekoClock, size: CGSize, minute: Int }
+    private var seen: (key: Seen, areas: [CGRect])?
+
+    /// The part of `area` where the picture is not empty.
+    static func ink(_ image: NSImage?, in area: CGRect) -> CGRect {
+        guard let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil), let context = Fronts.alpha(picture.width, picture.height) else { return area }
+        let wide = picture.width, high = picture.height
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: wide, height: high))
+        guard let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return area }
+        var (left, right, top, bottom) = (wide, -1, high, -1)
+        for y in 0..<high { for x in 0..<wide where bytes[y * wide + x] > 40 { left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y) } }
+        guard right >= left else { return area }
+        let kx = area.width / Double(wide), ky = area.height / Double(high)
+        return CGRect(x: area.minX + Double(left) * kx, y: area.maxY - Double(bottom + 1) * ky, width: Double(right - left + 1) * kx, height: Double(bottom - top + 1) * ky)
     }
 
     func isOverClock(_ widget: Widget) -> Bool {
@@ -284,10 +306,22 @@ extension Desktop {
             xs += [other.maxX + gap, other.minX - gap - frame.width, other.minX, other.midX - frame.width / 2]
             ys += [other.maxY + gap, other.minY - gap - frame.height, other.maxY - frame.height, other.midY - frame.height / 2]
         }
-        xs = xs.filter { $0 >= area.minX - 0.5 && $0 + frame.width <= area.maxX + 0.5 }
-        ys = ys.filter { $0 >= area.minY - 0.5 && $0 + frame.height <= area.maxY + 0.5 }
-        return xs.flatMap { x in ys.map { CGRect(x: x, y: $0, width: frame.width, height: frame.height) } }.filter(isFree)
-            .min { hypot($0.midX - frame.midX, $0.midY - frame.midY) < hypot($1.midX - frame.midX, $1.midY - frame.midY) }
+        // Many widgets in line give the same places over and over.
+        xs = Set(xs.filter { $0 >= area.minX - 0.5 && $0 + frame.width <= area.maxX + 0.5 }).sorted { abs($0 - frame.minX) < abs($1 - frame.minX) }
+        ys = Set(ys.filter { $0 >= area.minY - 0.5 && $0 + frame.height <= area.maxY + 0.5 }).sorted { abs($0 - frame.minY) < abs($1 - frame.minY) }
+        // The closest first, so most places never have to be looked at.
+        var best: (place: CGRect, away: Double)?
+        for x in xs {
+            let aside = abs(x - frame.minX)
+            if let best, aside >= best.away { break }
+            for y in ys {
+                let away = hypot(aside, y - frame.minY)
+                if let best, away >= best.away { break }
+                let place = CGRect(x: x, y: y, width: frame.width, height: frame.height)
+                if isFree(place) { best = (place, away); break }
+            }
+        }
+        return best?.place
     }
 }
 
@@ -303,11 +337,12 @@ extension Editor {
 struct VeliekoNotice: View {
     let widget: Widget
     @ObservedObject private var neighbour = Neighbour.shared
+    @ObservedObject private var settings = AppSettings.shared
     @Environment(\.style) private var style
 
     var body: some View {
         let over = neighbour.isOverClock(widget)
-        if over || neighbour.isDouble(widget) {
+        if !settings.values.quiet.contains(widget.id.uuidString), over || neighbour.isDouble(widget) {
             VStack(alignment: .leading, spacing: 8) {
                 Label(over ? L("This widget is on top of Velieko's clock.") : L("Velieko shows a clock too."), systemImage: "clock.badge.exclamationmark").font(.system(size: 12, weight: .medium))
                     .fixedSize(horizontal: false, vertical: true)
@@ -318,8 +353,20 @@ struct VeliekoNotice: View {
                 }
                 .controlSize(.small)
             }
-            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10).padding(.trailing, 16).frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topTrailing) { CloseButton(what: widget.id.uuidString).padding(6) }
             .background(style.shape(0.6).fill(style.accentColor.opacity(0.16)))
         }
+    }
+}
+
+/// Puts a notice away for good.
+struct CloseButton: View {
+    let what: String
+    var body: some View {
+        Button { AppSettings.shared.change { $0.quiet.insert(what) } } label: {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary).frame(width: 20, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(L("Do not show this again")).accessibilityLabel(L("Do not show this again"))
     }
 }

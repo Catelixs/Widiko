@@ -7,7 +7,10 @@ final class Editor: ObservableObject {
     @Published var widgetID: UUID? { didSet { if widgetID != oldValue { elementID = nil }; if widgetID != nil { isClock = false } } }
     /// Velieko's clock is chosen, instead of a widget.
     @Published var isClock = false
-    @Published var elementID: UUID?
+    /// The chosen part. Choosing one lets go of the others.
+    @Published var elementID: UUID? { didSet { if !others.isEmpty { others = [] } } }
+    /// Chosen together with it, see `Several.swift`.
+    @Published var others: Set<UUID> = []
     @Published var tab = Tab.widgets
     /// Which settings are open, for a part and for the whole widget.
     @Published var elementPage = ElementPage.content
@@ -15,9 +18,13 @@ final class Editor: ObservableObject {
     /// The list of parts to add is open.
     @Published var isAdding = false
     /// One widget fills the page, instead of the whole desktop.
-    @Published var isEditing = false { didSet { if isEditing { isPlanning = false } else { elementID = nil } } }
+    @Published var isEditing = false { didSet { if isEditing { finishFront(); (isPlanning, isChoosing) = (false, false) } else { elementID = nil } } }
     /// Widiko puts a whole desktop together, see `Arranger.swift`.
     @Published var isPlanning = false
+    /// The page with the desktops that were kept.
+    @Published var isChoosing = false
+    /// Painting what stands in front of the widgets, see `FrontEditor.swift`.
+    @Published var front: FrontPainting?
     /// What the list of widgets is limited to.
     @Published var query = ""
     /// The groups with more options that are open.
@@ -31,7 +38,7 @@ final class Editor: ObservableObject {
     var store: Store { .shared }
 
     var widget: Widget? { store.widget(widgetID) }
-    var element: Element? { widget?.elements.first { $0.id == elementID } }
+    var element: Element? { widget?.elements.first { $0.id == elementID } ?? chosen.first }
 
     func add(_ preset: Widget) {
         var widget = preset.copied()
@@ -52,7 +59,9 @@ final class Editor: ObservableObject {
 
     /// Back to the desktop, to see what was added.
     func show() {
+        finishFront()
         isPlanning = false
+        isChoosing = false
         isEditing = false
         tab = .widgets
     }
@@ -60,8 +69,14 @@ final class Editor: ObservableObject {
     /// The page where Widiko makes a complete desktop.
     func plan() {
         show()
+        if Planner.shared.goal == .own { Planner.shared.goal = nil }
         chooseNothing()
         isPlanning = true
+    }
+
+    func chooseDesktop() {
+        show()
+        isChoosing = true
     }
 
     func chooseClock() {
@@ -81,6 +96,7 @@ final class Editor: ObservableObject {
     var canRedo: Bool { isClock ? Neighbour.shared.canRedo : store.canRedo }
 
     func undo() {
+        if let front { return front.undo() }
         if isClock { return Neighbour.shared.undo() }
         store.undo()
         // The colours of an earlier wallpaper do not come back.
@@ -88,6 +104,7 @@ final class Editor: ObservableObject {
     }
 
     func redo() {
+        if let front { return front.redo() }
         if isClock { return Neighbour.shared.redo() }
         store.redo()
         followWallpaper()
@@ -144,6 +161,17 @@ final class Editor: ObservableObject {
         }
     }
 
+    func splitMusic(_ element: Element) {
+        guard let widgetID else { return }
+        let parts = element.inParts()
+        store.changeWidget(widgetID) { widget in
+            guard let index = widget.elements.firstIndex(where: { $0.id == element.id }) else { return }
+            widget.elements.replaceSubrange(index...index, with: parts)
+            for index in widget.elements.indices where widget.elements[index].isSong { widget.keepInside(&widget.elements[index]) }
+        }
+        elementID = parts.first?.id
+    }
+
     func changeElement(_ id: UUID, group: String? = nil, within seconds: TimeInterval = 1, _ body: (inout Element) -> Void) {
         guard let widgetID else { return }
         store.changeWidget(widgetID, group: group, within: seconds) { widget in
@@ -155,8 +183,8 @@ final class Editor: ObservableObject {
 
     /// Font, colours and shadow of the copied element; what it shows stays.
     func pasteLook() {
-        guard let look = copiedLook, let elementID else { return }
-        changeElement(elementID) {
+        guard let look = copiedLook else { return }
+        changeParts(chosenIDs) {
             ($0.color, $0.color2, $0.gradient, $0.angle, $0.opacity) = (look.color, look.color2, look.gradient, look.angle, look.opacity)
             ($0.shadow, $0.shadowSize, $0.shadowStrength, $0.border, $0.borderWidth) = (look.shadow, look.shadowSize, look.shadowStrength, look.border, look.borderWidth)
             guard look.kind.usesFont, $0.kind.usesFont else { return }
@@ -179,20 +207,18 @@ final class Editor: ObservableObject {
         }
     }
 
-    /// The same change for every text in the widget.
-    func changeTexts(_ group: String, _ body: (inout Element) -> Void) {
-        guard let widgetID else { return }
-        store.changeWidget(widgetID, group: group) { widget in
-            for index in widget.elements.indices where widget.elements[index].kind.usesFont { body(&widget.elements[index]) }
-        }
-    }
+    /// The chosen texts, or every text in the widget.
+    private var texts: [Element] { (chosen.isEmpty ? widget?.elements ?? [] : chosen).filter(\.kind.usesFont) }
+
+    /// The same change for all of them.
+    func changeTexts(_ group: String, _ body: (inout Element) -> Void) { changeParts(Set(texts.map(\.id)), group: group, body) }
 
     /// Smaller or larger for all texts together. Stops when one of them has no room left, so their proportions stay.
     func canScaleTexts(_ factor: Double) -> Bool {
         guard let widget else { return false }
         let reference = widget.reference
         // Of a calendar and a row of days the letters grow along with the part.
-        let texts = widget.elements.filter { $0.kind.usesFont && $0.withoutLetters == nil && $0.kind != .calendar && !($0.kind == .weather && $0.weather == .forecast) }
+        let texts = texts.filter { $0.withoutLetters == nil && $0.kind != .calendar && !($0.kind == .weather && $0.weather == .forecast) }
         return !texts.isEmpty && texts.allSatisfy {
             Limits(element: $0, widget: widget, standard: widget.original(of: $0, in: reference)).fontSize.contains($0.fontSize * factor)
         }
@@ -209,21 +235,26 @@ final class Editor: ObservableObject {
         changeElement(element.id) { $0 = original }
     }
 
+    /// Everything that is chosen.
     func duplicateElement() {
-        guard let widgetID, var copy = element else { return }
-        let old = copy.id
-        copy.id = UUID()
-        copy.x += 10
-        copy.y += 10
-        Live.shared.copy(old, to: copy.id)
-        store.changeWidget(widgetID) { $0.keepInside(&copy); $0.elements.append(copy) }
-        elementID = copy.id
+        guard let widgetID, !chosen.isEmpty else { return }
+        var copies = chosen
+        for index in copies.indices {
+            let old = copies[index].id
+            copies[index].id = UUID()
+            Live.shared.copy(old, to: copies[index].id)
+        }
+        let starts = Dictionary(uniqueKeysWithValues: copies.map { ($0.id, $0.frame.origin) })
+        store.changeWidget(widgetID) { $0.elements += copies; $0.move(starts, x: 10, y: 10) }
+        elementID = nil
+        pick(Set(copies.map(\.id)))
     }
 
     func removeElement() {
-        guard let widgetID, let elementID else { return }
-        store.changeWidget(widgetID) { $0.elements.removeAll { $0.id == elementID } }
-        self.elementID = nil
+        let ids = chosenIDs
+        guard let widgetID, !ids.isEmpty else { return }
+        store.changeWidget(widgetID) { $0.elements.removeAll { ids.contains($0.id) } }
+        elementID = nil
     }
 
     func moveElement(_ id: UUID, by step: Int) {
@@ -237,20 +268,25 @@ final class Editor: ObservableObject {
     /// Keys in the window, when no text is being typed. True when it did something.
     func handle(_ event: NSEvent) -> Bool {
         guard tab == .widgets else { return false }
+        if let front { return handleFront(event, front) }
         guard isEditing else {
-            guard [51, 117].contains(event.keyCode), let widgetID else { return false }
+            guard [51, 117].contains(event.keyCode), !isPlanning, !isChoosing, let widgetID else { return false }
             remove(widgetID)
             return true
         }
-        guard let id = elementID else {
+        let command = event.modifierFlags.contains(.command)
+        if command, event.charactersIgnoringModifiers == "a" {
+            pickAll()
+            return true
+        }
+        guard !chosen.isEmpty else {
             guard event.keyCode == 53 else { return false }
             isEditing = false
             return true
         }
         let far = event.modifierFlags.contains(.shift) ? 10.0 : 1.0
-        let command = event.modifierFlags.contains(.command)
         func nudge(_ x: Double, _ y: Double) -> Bool {
-            changeElement(id, group: "nudge\(id)") { $0.x += x; $0.y += y }
+            move(starts, x: x, y: y, group: "nudge\(chosenIDs.hashValue)")
             return true
         }
         switch event.keyCode {
@@ -309,14 +345,19 @@ struct CanvasView: View {
     @ObservedObject var editor: Editor
     @Environment(\.style) private var style
     /// Where the dragged element started, and a name for this drag, so it is undone in one go.
-    @Local private var drag: (frame: CGRect, name: String)?
+    @Local private var drag: (frame: CGRect, name: String, starts: [UUID: CGPoint])?
     @Local private var guides: (x: Double?, y: Double?) = (nil, nil)
+    /// A box that is being dragged around parts, and the parts it touches.
+    @Local private var box: (frame: CGRect, parts: Set<UUID>)?
 
     var body: some View {
         GeometryReader { space in
             let k = max(0.1, min((space.size.width - 80) / widget.width, (space.size.height - 80) / widget.height, 3))
+            let left = (space.size.width - widget.width * k) / 2, top = (space.size.height - widget.height * k) / 2
             ZStack {
-                WallpaperPicture(screen: widget.screen, theme: theme).contentShape(Rectangle()).onTapGesture { editor.elementID = nil }
+                WallpaperPicture(screen: widget.screen, theme: theme).contentShape(Rectangle())
+                    .onTapGesture { if !Editor.addsToChoice { editor.elementID = nil } }
+                    .gesture(select(k, left, top))
                 ZStack(alignment: .topLeading) {
                     WidgetView(widget: widget, theme: theme, k: k, stage: .canvas).allowsHitTesting(false)
                     Rectangle().stroke(Color.white.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 4])).allowsHitTesting(false)
@@ -327,25 +368,30 @@ struct CanvasView: View {
                 .frame(width: widget.width * k, height: widget.height * k)
                 .coordinateSpace(name: "widget")
                 // Always there, only not always visible: adding or removing a view would end a drag.
-                let place = editor.element?.frame ?? .zero, left = (space.size.width - widget.width * k) / 2, top = (space.size.height - widget.height * k) / 2, shows = editor.element != nil && drag == nil
+                let area = box?.frame ?? .zero
+                Rectangle().fill(style.accentColor.opacity(0.15)).overlay(Rectangle().stroke(style.accentColor, lineWidth: 1))
+                    .frame(width: area.width * k, height: area.height * k).position(x: left + area.midX * k, y: top + area.midY * k)
+                    .opacity(box == nil ? 0 : 1).allowsHitTesting(false)
+                let chosen = editor.chosen, place = Editor.around(chosen), shows = !chosen.isEmpty && drag == nil && box == nil
                 Tools(frame: CGRect(x: left + place.minX * k, y: top + place.minY * k, width: place.width * k, height: place.height * k), space: space.size,
                           buttons: [.init(icon: "plus.square.on.square", title: L("Duplicate")) { editor.duplicateElement() }, .init(icon: "trash", title: L("Remove")) { editor.removeElement() }])
                     .opacity(shows ? 1 : 0).allowsHitTesting(shows)
             }
+            .coordinateSpace(name: "canvas")
         }
     }
 
     private func handle(_ element: Element, _ k: Double) -> some View {
-        let selected = element.id == editor.elementID
+        let selected = box?.parts.contains(element.id) ?? editor.isChosen(element.id), isAlone = selected && box == nil && (editor.others.isEmpty || editor.chosen.count == 1)
         return Rectangle()
             .fill(Color.white.opacity(0.001))
             .overlay { if selected { Rectangle().stroke(style.accentColor, lineWidth: 1.5) } }
             .contentShape(Rectangle())
-            .onTapGesture { editor.elementID = element.id }
+            .onTapGesture { editor.click(element.id) }
             .gesture(move(element, k))
             // After the others: they only react inside the element, and half of the corner is outside.
             .overlay(alignment: .bottomTrailing) {
-                if selected {
+                if isAlone {
                     Circle().fill(Color.white).overlay(Circle().stroke(style.accentColor, lineWidth: 1.5))
                         .frame(width: 12, height: 12).padding(6).contentShape(Rectangle()).offset(x: 12, y: 12)
                         .gesture(resize(element, k))
@@ -354,14 +400,32 @@ struct CanvasView: View {
             .frame(width: element.width * k, height: element.height * k)
             .rotationEffect(.degrees(element.rotation))
             .position(x: (element.x + element.width / 2) * k, y: (element.y + element.height / 2) * k)
-            .accessibilityLabel(element.kind.title)
+            .accessibilityLabel(element.kind.title).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func begin(_ element: Element) -> (frame: CGRect, name: String) {
+    /// From an empty place: a box around the parts to choose. With Shift they come on top of the others.
+    private func select(_ k: Double, _ left: Double, _ top: Double) -> some Gesture {
+        func area(_ value: DragGesture.Value) -> CGRect {
+            let a = value.startLocation, b = value.location
+            return CGRect(x: (min(a.x, b.x) - left) / k, y: (min(a.y, b.y) - top) / k, width: abs(a.x - b.x) / k, height: abs(a.y - b.y) / k)
+        }
+        return DragGesture(minimumDistance: 3, coordinateSpace: .named("canvas"))
+            .onChanged { value in
+                let area = area(value)
+                box = (area, widget.parts(in: area).union(Editor.addsToChoice ? editor.chosenIDs : []))
+            }
+            .onEnded { value in
+                editor.pick(widget.parts(in: area(value)).union(Editor.addsToChoice ? editor.chosenIDs : []))
+                box = nil
+            }
+    }
+
+    private func begin(_ element: Element) -> (frame: CGRect, name: String, starts: [UUID: CGPoint]) {
         if let drag { return drag }
-        let new = (element.frame, "drag\(UUID())")
+        // One of the chosen parts takes the others along.
+        if !editor.isChosen(element.id) { editor.click(element.id) }
+        let new = (Editor.around(editor.chosen), "drag\(UUID())", editor.starts)
         drag = new
-        editor.elementID = element.id
         return new
     }
 
@@ -370,14 +434,14 @@ struct CanvasView: View {
             .onChanged { value in
                 let start = begin(element)
                 let wish = start.frame.offsetBy(dx: value.translation.width / k, dy: value.translation.height / k)
-                let others = widget.elements.filter { $0.id != element.id }.map(\.frame)
+                let others = widget.elements.filter { start.starts[$0.id] == nil }.map(\.frame)
                 let x = Self.snap([wish.minX, wish.midX, wish.maxX], [0, widget.width / 2, widget.width] + others.flatMap { [$0.minX, $0.midX, $0.maxX] }, 5 / k)
                 let y = Self.snap([wish.minY, wish.midY, wish.maxY], [0, widget.height / 2, widget.height] + others.flatMap { [$0.minY, $0.midY, $0.maxY] }, 5 / k)
                 guides = (x?.line, y?.line)
                 // Half points are precise enough and keep the numbers tidy.
                 let newX = x.map { wish.minX + $0.shift } ?? (wish.minX * 2).rounded() / 2
                 let newY = y.map { wish.minY + $0.shift } ?? (wish.minY * 2).rounded() / 2
-                editor.changeElement(element.id, group: start.name, within: .infinity) { $0.x = newX; $0.y = newY }
+                editor.move(start.starts, x: newX - start.frame.minX, y: newY - start.frame.minY, group: start.name, within: .infinity)
             }
             .onEnded { _ in end() }
     }

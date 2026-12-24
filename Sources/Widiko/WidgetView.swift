@@ -13,15 +13,34 @@ struct WidgetView: View {
     var stage = Stage.desktop
     /// Set when the widget stands behind the landscape.
     var sky: SkyMask?
+    /// Other windows are in front of it: seconds nobody sees do not have to tick.
+    var isCovered = false
 
-    var body: some View {
-        let theme = widget.theme ?? theme, outline = Outline(shape: widget.backdrop.shape, radius: widget.backdrop.cornerRadius * k, corners: widget.backdrop.corners)
+    var body: some View { content.environment(\.isCovered, isCovered) }
+
+    @ViewBuilder private var content: some View {
+        if let song = widget.elements.first(where: { $0.kind == .music && ($0.coverFills || $0.coverColours != .off || $0.coverGlow > 0) }) {
+            Watch(Music.shared) { drawn(song, $0.art(song, stage)) }
+        } else {
+            drawn(nil, nil)
+        }
+    }
+
+    private func drawn(_ song: Element?, _ art: Art?) -> some View {
+        let own = art?.theme(song?.coverColours ?? .off) ?? widget.theme ?? theme, fills = art != nil && song?.coverFills == true, theme = fills ? own.onCover : own, outline = Outline(shape: widget.backdrop.shape, radius: widget.backdrop.cornerRadius * k, corners: widget.backdrop.corners)
         // A photo or colours that fill the widget stay below its edge and border.
         let covers = widget.backdrop.shape == .none ? 0 : widget.elements.prefix(while: widget.isCovered).count, low = Set(widget.elements.prefix(covers).map(\.id))
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
+            if let art, let song, song.coverGlow > 0 {
+                let edge = 16 * k / max(widget.scale, 0.1)
+                // Not further than the room around a widget on the desktop, whatever its size.
+                Image(nsImage: art.image).resizable().interpolation(.low).frame(width: widget.width * k + edge, height: widget.height * k + edge).clipShape(outline)
+                    .blur(radius: 8 * k / max(widget.scale, 0.1)).saturation(1.6).brightness(0.08).opacity(song.coverGlow).frame(width: widget.width * k, height: widget.height * k).allowsHitTesting(false).accessibilityHidden(true)
+            }
             // Not drawn below a part that hides it. An album needs it while one photo fades into the next.
-            BackdropView(backdrop: widget.backdrop, theme: theme, k: k, stage: stage, isHidden: sky != nil, isCovered: widget.cover(theme).map { $0.photos.count < 2 } ?? false, size: CGSize(width: widget.width * k, height: widget.height * k))
+            BackdropView(backdrop: widget.backdrop, theme: own, k: k, stage: stage, isHidden: sky != nil, isCovered: widget.cover(own).map { $0.photos.count < 2 } ?? false, size: CGSize(width: widget.width * k, height: widget.height * k))
             BackdropEdge(backdrop: widget.backdrop, theme: theme, k: k).zIndex(1)
+            if let song, song.coverFills { CoverBehind(art: art, element: song, outline: outline, k: k) }
             ForEach(widget.elements) { element in
                 if let box = element.box {
                     RoundedRectangle(cornerRadius: element.boxRadius * k, style: .continuous).fill(box.color(theme).opacity(element.boxOpacity * element.opacity))
@@ -38,6 +57,7 @@ struct WidgetView: View {
                     .position(x: (element.x + element.width / 2) * k, y: (element.y + element.height / 2) * k)
                     .zIndex(low.contains(element.id) ? 0 : 2)
             }
+            if stage == .desktop || stage == .canvas, widget.elements.contains(where: { $0.kind == .weather }) { OfflineSign(widget: widget, theme: theme, k: k).zIndex(3) }
         }
         .frame(width: widget.width * k, height: widget.height * k)
         // The letters of the window (App style) are not those of the widgets.
@@ -45,8 +65,47 @@ struct WidgetView: View {
         .opacity(widget.opacity)
         .modifier(BehindLandscape(sky: sky))
         .contentShape(Rectangle())
+        .modifier(DesktopMenu(widget: widget, isOn: stage == .desktop))
         // Buttons and notes in the widget go first.
         .gesture(TapGesture().onEnded { widget.click?.perform() }, including: stage == .desktop && widget.click != nil ? .all : .subviews)
+    }
+}
+
+private struct IsCovered: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var isCovered: Bool { get { self[IsCovered.self] } set { self[IsCovered.self] = newValue } } }
+
+/// Draws something again every second, counted from a moment, as long as it can be seen.
+struct EverySecond<Content: View>: View {
+    let from: Date
+    @ViewBuilder let content: (Date) -> Content
+    @Environment(\.isCovered) private var isCovered
+
+    var body: some View { TimelineView(Seconds(from: from, isPaused: isCovered)) { content($0.date) } }
+}
+
+struct Seconds: TimelineSchedule, Equatable {
+    let from: Date
+    let isPaused: Bool
+
+    func entries(from start: Date, mode: Mode) -> AnySequence<Date> {
+        isPaused ? AnySequence([start]) : AnySequence(PeriodicTimelineSchedule(from: from, by: 1).entries(from: start, mode: mode))
+    }
+}
+
+/// The weather in this widget is the last that was known.
+private struct OfflineSign: View {
+    let widget: Widget
+    let theme: Theme
+    let k: Double
+    @ObservedObject private var weather = Weather.shared
+
+    var body: some View {
+        if weather.isOffline {
+            // In the middle of the top: every shape has room there, and no ready-made widget has text so high.
+            Image(systemName: "wifi.slash").font(.system(size: 9 * k, weight: .semibold)).foregroundColor(Color(hex: theme[.muted]))
+                .position(x: widget.width / 2 * k, y: 9 * k)
+                .allowsHitTesting(false).accessibilityLabel(L("You are offline"))
+        }
     }
 }
 
@@ -241,7 +300,7 @@ private struct ElementView: View {
             clock(seconds: false) { MonthView(date: $0, element: element, color: color, color2: color2, soft: color3, k: k) }
         case .stat:
             clock(seconds: false) { now in
-                Watch(SystemStats.shared) { StatView(element: element, color: color, color2: color2, empty: color3 ?? color2, k: k, reading: $0.reading(element.stat, now: now, sample: sample)) }
+                Watch(SystemStats.shared) { StatView(element: element, color: color, color2: color2, empty: color3 ?? color2, k: k, reading: $0.reading(element.stat, now: now, sample: sample), graph: element.drawn == .graph ? $0.graph(element.stat, sample: sample) : []) }
             }
         case .weather:
             clock(seconds: false) { now in Watch(Weather.shared) { weather(sample ? .sample : $0.current, now) } }
@@ -275,7 +334,18 @@ private struct ElementView: View {
             } else {
                 rounded.fill(LinearGradient(colors: [color, color2], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
-        case .button, .note, .timer, .habit, .wheel, .palette:
+        case .plant:
+            clock(seconds: false) { now in
+                Watch(Live.shared) { live in
+                    let habits = live.contents.habits.values
+                    PlantView(element: element, color: color, color2: color2, pot: color3 ?? Color(hex: "#C9764FFF"), growth: sample ? 1 : Plant.growth(habits, now: now), isThirsty: !sample && Plant.isThirsty(habits, now: now))
+                }
+            }
+        case .music where element.song.isText:
+            Watch(Music.shared) { words($0.text(element, stage), lines: max(1, min(4, Int(element.height / (element.fontSize * 1.15)))), least: 0.65) }
+        case .music where element.song != .all:
+            SongPartView(music: .shared, element: element, color: color, color2: color2, empty: color3 ?? color2, shape: rounded, border: border, k: k, stage: stage).allowsHitTesting(stage == .desktop)
+        case .button, .note, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .pet, .game:
             InteractiveView(element: element, color: color, color2: color2, color3: color3, k: k, stage: stage)
         }
     }
@@ -298,13 +368,13 @@ private struct ElementView: View {
     @ViewBuilder private func clock<Content: View>(seconds: Bool, @ViewBuilder _ content: @escaping (Date) -> Content) -> some View {
         if seconds {
             // Starts at a whole second, so it ticks together with the menu bar.
-            TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 1)) { content($0.date) }
+            EverySecond(from: Date(timeIntervalSinceReferenceDate: 0)) { content($0) }
         } else {
             TimelineView(.everyMinute) { content($0.date) }
         }
     }
 
-    private func words(_ text: String, lines: Int? = 1) -> some View {
+    private func words(_ text: String, lines: Int? = 1, least: Double = 0.2) -> some View {
         let text = element.kind == .text ? text : element.before + text + element.after
         return Text(element.uppercase ? text.uppercased() : text)
             .font(Fonts.font(element, k))
@@ -314,7 +384,7 @@ private struct ElementView: View {
             .foregroundStyle(paint)
             .multilineTextAlignment(element.align.text)
             .lineLimit(lines)
-            .minimumScaleFactor(0.2)
+            .minimumScaleFactor(least)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: element.align.alignment)
     }
 
@@ -633,11 +703,13 @@ private struct StatView: View {
     let color: Color, color2: Color, empty: Color
     let k: Double
     let reading: (part: Double?, text: String)
+    var graph: [Double] = []
 
     var body: some View {
         let value = reading.part, text = element.before + reading.text + element.after
         let line = element.lineWidth * k
-        switch element.stat.isTextOnly ? .text : element.statStyle {
+        switch element.drawn {
+        case .graph: GraphView(element: element, color: color, color2: color2, k: k, values: graph, text: text)
         case .text:
             label(text).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: element.align.alignment)
         case .ring:
@@ -677,6 +749,41 @@ private struct StatView: View {
 
     private func label(_ text: String) -> some View {
         Text(text).font(Fonts.font(element, k)).monospacedDigit().foregroundColor(color).lineLimit(1).minimumScaleFactor(0.2)
+    }
+}
+
+/// The last two minutes as a line, with the newest on the right.
+private struct GraphView: View {
+    let element: Element
+    let color: Color, color2: Color
+    let k: Double
+    let values: [Double]
+    let text: String
+
+    var body: some View {
+        let size = element.fontSize * k, top = element.showsValue ? size * 1.45 : 0
+        ZStack(alignment: .topLeading) {
+            Canvas { context, whole in
+                let line = min(element.lineWidth * k, whole.height / 6), area = CGRect(x: line / 2, y: line / 2 + top, width: whole.width - line, height: max(1, whole.height - line - top)), step = area.width / Double(SystemStats.moments - 1)
+                guard values.count > 1 else {
+                    // Nothing measured yet: a quiet line instead of an empty place.
+                    let path = Path { $0.move(to: CGPoint(x: area.minX, y: area.maxY)); $0.addLine(to: CGPoint(x: area.maxX, y: area.maxY)) }
+                    return context.stroke(path, with: .color(color2.opacity(0.35)), style: StrokeStyle(lineWidth: line, lineCap: .round))
+                }
+                let points = values.enumerated().map { CGPoint(x: area.maxX - Double(values.count - 1 - $0) * step, y: area.maxY - $1 * area.height) }
+                var path = Path()
+                path.move(to: points[0])
+                // Halfway between two points, so there are no sharp corners and no peaks that were not measured.
+                for (a, b) in zip(points, points.dropFirst()) { let x = (a.x + b.x) / 2; path.addCurve(to: b, control1: CGPoint(x: x, y: a.y), control2: CGPoint(x: x, y: b.y)) }
+                var below = path
+                below.addLine(to: CGPoint(x: points[points.count - 1].x, y: whole.height))
+                below.addLine(to: CGPoint(x: points[0].x, y: whole.height))
+                below.closeSubpath()
+                context.fill(below, with: .linearGradient(Gradient(colors: [color2.opacity(element.trackOpacity * 1.6), color2.opacity(element.trackOpacity * 0.2)]), startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: whole.height)))
+                context.stroke(path, with: .color(color2), style: StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round))
+            }
+            if element.showsValue { Text(text).font(Fonts.font(element, k)).monospacedDigit().foregroundColor(color).lineLimit(1).minimumScaleFactor(0.4).frame(maxWidth: .infinity, alignment: .leading) }
+        }
     }
 }
 

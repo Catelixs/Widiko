@@ -9,9 +9,13 @@ extension Element {
     /// Why settings for letters do nothing here. Nil when there are letters.
     var withoutLetters: String? {
         switch kind {
-        case .stat where !stat.isTextOnly && statStyle == .bar: return L("A bar has no text.")
-        case .stat where !stat.isTextOnly && statStyle == .ring && !showsValue: return L("The number is switched off.")
+        case .stat where drawn == .bar: return L("A bar has no text.")
+        case .stat where [.ring, .graph].contains(drawn) && !showsValue: return L("The number is switched off.")
         case .weather where weather == .symbol, .moon where moon == .picture: return L("A picture has no text.")
+        case .game where !showsTitle: return L("The score is switched off.")
+        case .files where !showsTitle: return L("The names are switched off.")
+        case .music where isSong && !song.isText && song != .progress: return L("A picture has no text.")
+        case .music where song == .progress && !showsValue: return L("The times are switched off.")
         case .button where text.isEmpty: return L("This button has no text yet.")
         case .analogClock where face != .numbers: return L("Only for a dial with numbers.")
         default: return kind.usesFont || kind == .analogClock ? nil : L("A picture has no text.")
@@ -33,17 +37,18 @@ extension Element {
     /// The colours that are really used to draw it.
     var tints: [Tint] {
         var all: [Tint] = []
-        let isRing = kind == .stat && !stat.isTextOnly && statStyle != .text
-        if kind != .image || photos.isEmpty, ![.stat, .button].contains(kind) || withoutLetters == nil { all.append(color) }
+        let isRing = kind == .stat && drawn != .text
+        if !isCover, song != .buttons || buttonSet != .play, song != .progress || showsValue, kind != .image || photos.isEmpty, ![.stat, .button].contains(kind) || withoutLetters == nil { all.append(color) }
         switch kind {
-        case .analogClock, .calendar, .gradient, .timer, .habit, .wheel, .palette: all.append(color2)
+        case .music where isSongText || song == .waves: if gradient { all.append(color2) }
+        case .analogClock, .calendar, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game: all.append(color2)
         case .stat where isRing, .moon where moon == .picture, .agenda where reminders, .button where !showsOwnIcon, .weather where weather == .forecast && !natural: all.append(color2)
         default: if gradient { all.append(color2) }
         }
         if let color3 { all.append(color3) }
         if let box { all.append(box) }
         if shadow { all.append(shadowColor) }
-        if borderWidth > 0, [.image, .shape].contains(kind) { all.append(border) }
+        if borderWidth > 0, [.image, .shape].contains(kind) || isCover { all.append(border) }
         return all
     }
 }
@@ -59,21 +64,26 @@ extension Limits {
         case \Element.weight where Fonts.hasOneWeight(e.font): return L("This font has only one thickness.")
         case \Element.align where isForecast: return L("The days always use the whole width.")
         case \Element.uppercase where e.kind == .calendar && !e.showsTitle: return L("The name of the month is switched off.")
-        case \Element.uppercase where ![.calendar, .button, .habit].contains(e.kind) && !isForecast && !hasSmallLetters: return L("There are no small letters here.")
+        case \Element.uppercase where ![.calendar, .button, .habit].contains(e.kind) && !isForecast && !e.isSongText && !hasSmallLetters: return L("There are no small letters here.")
         case \Element.lineSpacing where isOneLine: return L("Works when the text has more than one line.")
-        case \Element.spacing where words.count < 2: return L("There is only one letter here.")
+        case \Element.spacing where !e.isSongText && words.count < 2: return L("There is only one letter here.")
 
         case \Element.color where [.stat, .button].contains(e.kind): return e.withoutLetters
-        case \Element.color2 where e.kind == .stat && (e.stat.isTextOnly || e.statStyle == .text): return L("Only for a ring or a bar.")
+        case \Element.color where e.song == .buttons && e.buttonSet == .play: return L("Only the play button is shown.")
+        case \Element.color where e.song == .progress && !e.showsValue: return L("The times are switched off.")
+        case \Element.color2 where e.kind == .stat && e.drawn == .text: return L("Only for a ring, a bar or a graph.")
         case \Element.color2 where e.kind == .moon && e.moon == .name: return L("Only for the picture of the moon.")
         case \Element.color2 where isForecast && e.natural: return L("The natural colours are switched on.")
         case \Element.color2 where e.kind == .button && e.showsOwnIcon && FileManager.default.fileExists(atPath: e.click.path): return L("The icon of an app keeps its own colours.")
         case \Element.color3:
             if e.kind == .stat || e.kind == .timer, e.trackOpacity < 0.01 { return L("The empty part is at 0%.") }
-            if e.kind == .stat, e.stat.isTextOnly || e.statStyle == .text { return L("Only for a ring or a bar.") }
+            if e.kind == .stat, ![.ring, .bar].contains(e.drawn) { return L("Only for a ring or a bar.") }
             if e.kind == .habit, !e.showsDays { return L("The last seven days are switched off.") }
             if e.kind == .analogClock, e.face == .empty { return L("There is nothing on this dial.") }
             if e.kind == .calendar, !e.showsWeekdays, !e.showsWeekNumbers { return L("The weekdays are switched off.") }
+            if e.kind == .game, !e.showsTitle { return L("The score is switched off.") }
+            if e.song == .progress || e.song == .volume { return e.trackOpacity < 0.01 ? L("The empty part is at 0%.") : nil }
+            if e.kind == .music, !e.showsTitle { return L("The artist is switched off.") }
             if e.kind == .agenda, !e.showsWhen { return L("The day and time are switched off.") }
             return nil
         case \Element.angle where e.color == e.color2: return L("Both colours are the same.")
@@ -86,11 +96,15 @@ extension Limits {
             return L("Pick a colour on your desktop first.")
         case \Element.ellipse where isLine, \Element.cornerRadius where isLine, \Element.borderWidth where isLine: return L("Too thin for this: it is a line.")
         case \Element.rotation where e.kind == .shape && e.ellipse && !e.gradient && abs(e.width - e.height) < 0.5: return L("A circle looks the same from every side.")
+        case \Element.cornerRadius where e.kind == .music && e.song == .all && !e.showsIcon: return element.coverFills ? L("Follows the shape of the widget: see Background.") : L("The cover is switched off.")
         case \Element.cornerRadius where e.ellipse: return L("Round is switched on.")
+
+        case \Element.roundEnds where (e.song == .progress || e.song == .volume) && e.lineWidth < 6: return L("Make the line thicker first.")
+        case \Element.ellipse where e.isCover && e.coverLook == .record, \Element.cornerRadius where e.isCover && e.coverLook == .record, \Element.borderWidth where e.isCover && e.coverLook == .record: return L("A record is always round.")
 
         case \Element.hours where e.part == .minutes: return L("Only the minutes are shown.")
         case \Element.seconds where e.kind == .time && e.part != .all: return L("Only when the hours and minutes are shown together.")
-        case \Element.statStyle where e.stat.isTextOnly: return L("This can only be shown as text.")
+        case \Element.statStyle where e.stat == .uptime: return L("This can only be shown as text.")
         case \Element.showsWhen where e.reminders: return L("Only for appointments.")
         case \Element.labelBeside where e.text.isEmpty: return L("This button has no text yet.")
         case \Element.labelBeside where !canPutTextBeside: return L("Make this part wider first.")

@@ -11,7 +11,7 @@ extension Element {
         switch kind {
         case .analogClock, .wheel, .timer: return true
         case .moon: return moon == .picture
-        case .stat: return statStyle == .ring && !stat.isTextOnly
+        case .stat: return drawn == .ring
         case .shape, .image, .gradient: return ellipse
         default: return false
         }
@@ -184,18 +184,20 @@ struct Limits {
     /// Hairlines disappear in small letters.
     var weight: ClosedRange<Double> { Double(min(standard.weight, element.fontSize < 16 ? 3 : element.fontSize < 32 ? 2 : 0))...Double(Fonts.weights.count - 1) }
     var lineWidth: ClosedRange<Double> {
-        range(1, max(2, side * (element.kind == .timer ? 0.12 : element.showsValue ? 0.17 : 0.4)), \.lineWidth)
+        range(1, max(2, side * (element.kind == .timer ? 0.12 : element.isSong ? 0.5 : element.showsValue ? 0.17 : 0.4)), \.lineWidth)
     }
     var segments: ClosedRange<Double> { 0...Double(max(standard.segments, min(60, Int(element.width / 5)))) }
     var days: ClosedRange<Double> { 1...Double(max(standard.dayCount, min(7, Int(element.width / 28)))) }
     var rowSpace: ClosedRange<Double> { range(0.85, 1.8, \.rowSpace) }
     var hands: ClosedRange<Double> { range(0.5, 1.8, \.handWidth) }
     var icon: ClosedRange<Double> { range(0.4, 1.1, \.iconSize) }
+    var fileIcon: ClosedRange<Double> { range(0.6, max(0.7, min(2.2, (element.height - element.fontSize * 1.7) / (element.fontSize * 3))), \.iconSize) }
     var swatch: ClosedRange<Double> { range(0.6, max(0.7, min(2, (element.height - element.fontSize * 2.6) / (element.fontSize * 2))), \.swatchSize) }
 
     /// A ring needs a square, a row of days needs width: what does not fit is grey.
-    var tooLargeStyles: [StatStyle] { side >= 34 || element.statStyle == .ring ? [] : [.ring] }
+    var tooLargeStyles: [StatStyle] { side >= 34 || element.drawn == .ring ? [] : [.ring] }
     var tooLargeWeather: [WeatherPart] { element.weather == .forecast || element.width >= 110 && element.height >= 48 ? [] : [.forecast] }
+    var tooLargeSongs: [SongPart] { element.song == .all || element.width >= 110 && element.height >= 60 ? [] : [.all] }
     var canPutTextBeside: Bool { element.labelBeside || element.width >= element.height * 1.7 }
 
     /// The largest letters that fit in the box.
@@ -212,7 +214,14 @@ struct Limits {
         case .timer:
             inner = side - e.lineWidth * 4
             high = min(inner / 2.6, inner / (1.25 + (e.showsTitle ? 0.55 : 0) + (e.showsIcon ? 0.5 : 0)))
-        case .stat where e.statStyle == .ring && !e.stat.isTextOnly: high = Self.fitting(words, e, CGSize(width: (side - e.lineWidth * 3) * 0.92, height: side), lines: 1)
+        case .music where e.isSongText: high = e.height / 1.2
+        case .music where e.isSong: high = min(e.height * 0.55, e.width / 7)
+        case .music: high = e.width > e.height * 1.35 ? min(e.height / 6.2, e.width / 13) : min(e.height / (e.showsIcon ? 9 : 5.5), e.width / 8)
+        case .files: high = min(e.height / 5.2, e.width / 6)
+        case .game: high = min(e.height / 7, e.width / 7.5)
+        case .clipboard: high = min(e.height / 3.9 / e.rowSpace, e.width / 11)
+        case .stat where e.drawn == .graph: high = min(e.height * 0.4, e.width / 5)
+        case .stat where e.drawn == .ring: high = Self.fitting(words, e, CGSize(width: (side - e.lineWidth * 3) * 0.92, height: side), lines: 1)
         default: high = Self.fitting(words, e, CGSize(width: e.width, height: e.height), lines: [.text, .phrase].contains(e.kind) && e.phrase != .greeting ? 0 : 1)
         }
         high = max(high, 7)
@@ -230,6 +239,7 @@ struct Limits {
         case .stat: text = SystemStats.shared.reading(e.stat).part == nil ? SystemStats.shared.reading(e.stat).text : "88%"
         case .moon: text = Moon(now).name
         case .phrase: text = Phrases.text(e, now)
+        case .music: text = Music.shared.text(e, .desktop)
         default: text = e.text
         }
         let all = (e.kind == .text ? text : e.before + text + e.after).map { $0.isNumber ? "8" : $0 }

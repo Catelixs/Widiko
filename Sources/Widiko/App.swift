@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var window: NSWindow?
     private var windowReturns = false
     private var keys: Any?
+    private var isReady = false, waiting: [URL] = []
     private var subscriptions = Set<AnyCancellable>()
     // Knows the language, so it comes before everything that has a name.
     private let settings = AppSettings.shared
@@ -14,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Two copies would overwrite each other's widgets.
-        if let id = Bundle.main.bundleIdentifier, ProcessInfo.processInfo.environment["WIDIKO_HOME"] == nil,
+        if let id = Bundle.main.bundleIdentifier, Hook.value("WIDIKO_HOME") == nil,
            let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current }) {
             other.activate(options: [])
             NSApp.terminate(nil)
@@ -23,15 +24,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         makeMainMenu()
         showStatusItem(settings.values.showsMenuIcon)
         // Someone new begins with an empty desktop and the tour. The tests need something to work with.
-        let isTest = ["--snapshot", "--mouse-test", "--settings-test", "--screens-test", "--plan-test"].contains(where: CommandLine.arguments.contains)
+        #if DEBUG
+        let isTest = ["--snapshot", "--mouse-test", "--settings-test", "--screens-test", "--plan-test", "--stress-test", "--rest-test", "--music-test", "--front-test"].contains(where: CommandLine.arguments.contains)
+        #else
+        let isTest = false
+        #endif
         if store.isFirstStart {
             if isTest { Presets.addStarter() } else { store.saveNow() }
             store.forgetHistory()
         }
+        if Hook.value("WIDIKO_HOME") == nil { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) { Updater.tidy(); Updater.tidy(AppInfo.support) } }
         if store.message == nil {
-            Live.shared.prune(keeping: store.document)
+            if !Desktops.shared.isDamaged { Live.shared.prune(keeping: store.document.widgets + Desktops.shared.widgets) }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { Images.prune() }
         }
+        // Never quietly: someone would think it was all gone.
+        let damaged = [(Live.shared.isDamaged, L("your notes, habits and other contents")), (Desktops.shared.isDamaged, L("your kept desktops")), (settings.isDamaged, L("the settings of Widiko"))].filter(\.0).map(\.1)
+        if !damaged.isEmpty, store.message == nil { store.message = L("Could not be read: %@. A copy of the file was kept.", damaged.joined(separator: ", ")) }
         if settings.values.knowsBasics { Editor.shared.widgetID = store.document.widgets.first?.id }
         Desktop.shared.onEdit = { [weak self] id in
             Editor.shared.widgetID = id
@@ -46,20 +55,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         Desktop.shared.start()
         Neighbour.shared.start()
+        Desktops.shared.start()
         // Nuviko can see Widiko and give it the same style as the other apps.
-        NuvikoLink.start(isOn: ProcessInfo.processInfo.environment["WIDIKO_HOME"] == nil, theme: { AppSettings.shared.values.uiTheme.rawValue }) { name in
+        NuvikoLink.start(isOn: Hook.value("WIDIKO_HOME") == nil, theme: { AppSettings.shared.values.uiTheme.rawValue }) { name in
             guard let theme = UITheme(rawValue: name) else { return false }
             AppSettings.shared.change { $0.uiTheme = theme; $0.uiLook.followTheme() }
             return true
         }
         // Once, at the third start: the other apps of the family, and Nuviko that installs them.
-        NuvikoFamily.start(isOn: ProcessInfo.processInfo.environment["WIDIKO_HOME"] == nil, dutch: { let language = AppSettings.shared.values.language; return language == "nl" || (language == "system" && NuvikoFamily.isDutchMac) })
+        NuvikoFamily.start(isOn: Hook.value("WIDIKO_HOME") == nil, dutch: { let language = AppSettings.shared.values.language; return language == "nl" || (language == "system" && NuvikoFamily.isDutchMac) })
         settings.$values.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] new in
             self?.window?.appearance = new.uiAppearance.appearance
-            self?.makeMainMenu()
             self?.showStatusItem(new.showsMenuIcon)
-            Desktop.shared.redraw()
             Weather.shared.refresh()
+        }.store(in: &subscriptions)
+        // The look of the window changes nothing in the menus or on the desktop.
+        settings.$values.map(\.language).removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.makeMainMenu()
+            Desktop.shared.redraw()
         }.store(in: &subscriptions)
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, let window = self.window, event.window === window, !(window.firstResponder is NSText) else { return event }
@@ -71,12 +84,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if store.isFirstStart || store.message != nil || CommandLine.arguments.contains("--window") || !settings.values.knowsBasics || isOpenedWithoutIcon { openWindow() }
         if !settings.values.knowsBasics, !isTest { Tour.shared.start() }
 
+        isReady = true
+        if !waiting.isEmpty { application(NSApp, open: waiting) }
+
         #if DEBUG
+        // `--fill "Clock with date,System"`: writes these widgets in WIDIKO_HOME and stops, to measure the release build with.
+        if let index = CommandLine.arguments.firstIndex(of: "--fill"), CommandLine.arguments.count > index + 1, Hook.value("WIDIKO_HOME") != nil { fill(CommandLine.arguments[index + 1].components(separatedBy: ",")) }
         if CommandLine.arguments.contains("--update-now") { Updater.check { if case let .newer(release) = $0 { Updates.shared.install(release) } else { print("no update") } } }
         if let index = CommandLine.arguments.firstIndex(of: "--plan-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PlanTest.run(Array(CommandLine.arguments[(index + 1)...])) } }
         if CommandLine.arguments.contains("--screens-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { ScreensTest.run() } }
+        if let index = CommandLine.arguments.firstIndex(of: "--music-test"), CommandLine.arguments.count > index + 1 {
+            // A timer: inside a block of the main queue, that queue would stand still while the test waits.
+            Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in MusicTest.run(URL(fileURLWithPath: CommandLine.arguments[index + 1])) }
+        }
+        if let index = CommandLine.arguments.firstIndex(of: "--front-test"), CommandLine.arguments.count > index + 1 {
+            Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in MainActor.assumeIsolated { FrontTest.run(URL(fileURLWithPath: CommandLine.arguments[index + 1])) } }
+        }
+        if CommandLine.arguments.contains("--rest-test") { Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in MainActor.assumeIsolated { RestTest.run() } } }
+        if CommandLine.arguments.contains("--stress-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { StressTest.run(self) } }
         if CommandLine.arguments.contains("--settings-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { SettingsTest.run() } }
-        #endif
         if let index = CommandLine.arguments.firstIndex(of: "--snapshot"), index + 1 < CommandLine.arguments.count {
             openWindow()
             Snapshots.write(to: URL(fileURLWithPath: CommandLine.arguments[index + 1]), window: window)
@@ -85,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             // Velieko may need a moment to answer.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MouseTest.run(in: window) }
         }
+        #endif
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -92,7 +119,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) { store.saveNow(); Live.shared.saveNow(); Neighbour.shared.finish() }
+    /// A `.widiko` file from the Finder; it can arrive before everything has started.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard isReady else { return waiting += urls }
+        openWindow()
+        // One at a time: every file has its own question.
+        for url in urls where url.isFileURL && url.pathExtension.lowercased() == SharedFile.ending { Sharing.open(url) }
+    }
+
+    #if DEBUG
+    private func fill(_ names: [String]) {
+        let columns = max(1, Int(Double(names.count).squareRoot().rounded(.up)))
+        settings.change { $0.knowsBasics = true }
+        store.change { document in
+            document.widgets = names.enumerated().map { index, name in
+                var widget = Presets.widget(name)
+                (widget.centerX, widget.centerY) = ((Double(index % columns) + 0.5) / Double(columns), (Double(index / columns) + 0.5) / Double(columns))
+                return widget
+            }
+        }
+        NSApp.terminate(nil)
+    }
+    #endif
+
+    func applicationWillTerminate(_ notification: Notification) { Editor.shared.finishFront(); Desktops.shared.saveNow(); store.saveNow(); Live.shared.saveNow(); settings.saveNow(); Neighbour.shared.finish() }
 
     // MARK: Window
 
@@ -121,12 +171,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             new.setFrameAutosaveName("Main")
             window = new
         }
+        LoginState.shared.refresh()
         Wallpaper.shared.isOpen = true
         Desktop.shared.isWindowOpen = true
         Wallpaper.shared.refresh()
         Neighbour.shared.askAgain()
         // In the Dock and with a menu bar as long as the window is open.
-        NSApp.setActivationPolicy(.regular)
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         window?.makeKeyAndOrderFront(nil)
         // Not with the cursor in the first number.
         DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
@@ -134,16 +185,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     func windowWillClose(_ notification: Notification) {
+        // What was painted is not lost by closing the window.
+        Editor.shared.finishFront()
+        Desktops.shared.saveNow()
         store.saveNow()
         // Without the window there is nothing to animate or keep in memory.
         window?.contentView = nil
         window = nil
-        NSApp.setActivationPolicy(.accessory)
         Wallpaper.shared.rest()
         Desktop.shared.isWindowOpen = false
         // When SwiftUI has cleaned up as well.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard self?.window == nil else { return }
+            // Not at once: opened again right away, the Dock would keep an extra icon every time.
+            NSApp.setActivationPolicy(.accessory)
             Images.forget()
             Wallpaper.tidyMemory()
         }
@@ -183,6 +238,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add(menu, L("Open Widiko…"), #selector(openWindow))
         if let release = Updates.shared.available { add(menu, L("Version %@ is available", release.version) + "…", #selector(showUpdate)) }
         add(menu, Desktop.shared.isArranging ? L("Done arranging") : L("Arrange on desktop"), #selector(toggleArranging))
+        if Desktops.shared.all.count > 1 {
+            let list = NSMenu()
+            for desktop in Desktops.shared.all {
+                let item = add(list, desktop.name, #selector(showDesktop))
+                (item.representedObject, item.state) = (desktop.id, desktop.id == Desktops.shared.currentID ? .on : .off)
+            }
+            let item = NSMenuItem(title: L("My desktops"), action: nil, keyEquivalent: "")
+            item.submenu = list
+            menu.addItem(item)
+        }
         add(menu, L("Show widgets"), #selector(toggleWidgets)).state = store.document.showsWidgets ? .on : .off
         menu.addItem(.separator())
         add(menu, L("Open at login"), #selector(toggleLogin)).state = LoginItem.isOn ? .on : .off
@@ -214,6 +279,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         Desktop.shared.setArranging(true)
     }
+
+    @objc private func showDesktop(_ item: NSMenuItem) { if let id = item.representedObject as? UUID { Desktops.shared.show(id) } }
 
     @objc private func toggleWidgets() { store.change { $0.showsWidgets.toggle() } }
 

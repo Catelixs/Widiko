@@ -40,7 +40,7 @@ final class Agenda: ObservableObject {
         timer?.invalidate()
         timer = nil
         // Tests must not ask the user anything.
-        guard !types.isEmpty, ProcessInfo.processInfo.environment["WIDIKO_HOME"] == nil else { return }
+        guard !types.isEmpty, Hook.value("WIDIKO_HOME") == nil else { return }
         if store == nil {
             store = EKEventStore()
             NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .EKEventStoreChanged, object: nil)
