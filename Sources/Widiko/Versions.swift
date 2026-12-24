@@ -50,8 +50,9 @@ struct VersionPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Heading(title: L("Change to")) {
-                Button(L("Keep mine")) { Editor.shared.keep(widget) }.controlSize(.small).help(L("Keeps this whole widget under Add widgets, to use again"))
+                Button(L("Keep this widget")) { Editor.shared.keep(widget) }.controlSize(.small).help(L("Keeps this whole widget under Add widgets, to use again"))
             }
+            Note(L("Another widget of the same kind, on the same place."))
             ScrollView(.horizontal, showsIndicators: false) { LazyHStack(alignment: .top, spacing: 8) {
                 ForEach(widget.versions) { other in
                     let isMine = store.document.mine.contains { $0.id == other.id }

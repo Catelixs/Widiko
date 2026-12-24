@@ -158,7 +158,7 @@ struct SeveralSettings: View {
     }
 
     private var place: some View {
-        SettingsGroup(L("Place")) {
+        SettingsGroup(L("Position")) {
             Text(L("In line with each other"))
             HStack(spacing: 4) {
                 button("align.horizontal.left", L("Left")) { editor.line(x: 0) }

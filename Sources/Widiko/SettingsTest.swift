@@ -26,7 +26,7 @@ enum Probe {
 @MainActor enum SettingsTest {
     /// These do something that a picture cannot show: a sound, a moment, a movement, or glass.
     private static let elsewhere: Set<String> = Set(["Seconds per round", "Sound", "Go on by itself", "Every year", "Next photo after", "Mixed order", "Fade over", "Click for the next photo", "Speed of the GIF",
-                                                     "Copy as", "Colours of its own", "Glass", "Behind the landscape", "Open something", "Click", "Minutes of break", "Name", "Player", "Turns while it plays", "Light around the widget"].map { L($0) })
+                                                     "Copy as", "Colours of its own", "Glass", "Behind mountains or people", "Open something", "Click", "Minutes of break", "Name", "Player", "Turns while it plays", "Light around the widget"].map { L($0) })
 
     static func run() {
         let store = Store.shared, editor = Editor.shared

@@ -346,7 +346,7 @@ struct FrontButton: View {
 
     var body: some View {
         if wallpaper.canPaint(on: widget.screen) {
-            Button { Editor.shared.paintFront(for: widget.id) } label: { Label(L("Choose what stands in front…"), systemImage: "paintbrush.pointed") }
+            Button { Editor.shared.paintFront(for: widget.id) } label: { Label(L("Put wallpaper in front…"), systemImage: "paintbrush.pointed") }
                 .buttonStyle(.link).help(L("Paint yourself which part of your wallpaper covers the widget."))
         } else if let key = NSScreen.with(key: widget.screen)?.key, wallpaper.leaning.contains(key), !settings.values.quiet.contains("leaning") {
             HStack(alignment: .top) {

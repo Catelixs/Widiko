@@ -69,7 +69,8 @@ final class Editor: ObservableObject {
     /// The page where Widiko makes a complete desktop.
     func plan() {
         show()
-        if Planner.shared.goal == .own { Planner.shared.goal = nil }
+        // Something to see at once.
+        if [nil, .own].contains(Planner.shared.goal) { Planner.shared.goal = .glance }
         chooseNothing()
         isPlanning = true
     }

@@ -251,7 +251,7 @@ enum WeatherPart: String, Codable, CaseIterable {
         case .rain: return L("Chance of rain")
         case .wind: return L("Wind")
         case .humidity: return L("Humidity")
-        case .place: return L("Place")
+        case .place: return L("City")
         case .sunrise: return L("Sunrise")
         case .sunset: return L("Sunset")
         case .forecast: return L("Coming days")

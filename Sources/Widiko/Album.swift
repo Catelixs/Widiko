@@ -563,6 +563,11 @@ struct AlbumSettings: View {
     }
 
     var body: some View {
+        // Nothing to set before there is a photo.
+        if !element.photos.isEmpty { settings }
+    }
+
+    @ViewBuilder private var settings: some View {
         let few = Limits(element: element, widget: widget, standard: standard).why(\Element.interval)
         Together(why: few) {
             let own = Element.intervals.contains(element.interval) ? [] : [element.interval]

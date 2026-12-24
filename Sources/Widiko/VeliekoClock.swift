@@ -262,11 +262,11 @@ struct VeliekoClockPanel: View {
             Amount(title: L("Letter thickness"), value: Binding(get: { Double(clock.thickness + 1) }, set: { new in neighbour.change("thickness") { $0.thickness = min(max(Int(new.rounded()) - 1, 0), 8) } }), range: 1...9, reset: back(\.thickness))
         }
         colour(L("Colour"), Binding(get: { clock.colour }, set: { new in neighbour.change("colour") { $0.colour = new } }), reset: back(\.colour))
-        SwitchRow(L("Behind the landscape"), bind(\.isBehind), reset: back(\.isBehind))
+        SwitchRow(L("Behind mountains or people"), bind(\.isBehind), reset: back(\.isBehind))
         if clock.isBehind, let key = Editor.shared.screen?.key, wallpaper.searched.contains(key), wallpaper.clockSkies[key] == nil {
             Text(L("This wallpaper has no clear landscape or person, so the clock stays in front.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        More("velieko") {
+        More("velieko", L("More about the clock")) {
             SwitchRow(L("Gradient"), Binding(get: { clock.fadesTo != nil }, set: { on in neighbour.change { $0.fadesTo = on ? "#FF5CA8" : nil } }))
             if let second = clock.fadesTo { colour(L("Second colour"), Binding(get: { second }, set: { new in neighbour.change("fadesTo") { $0.fadesTo = new } }), reset: nil) }
             Amount(title: L("Opacity"), value: bind(\.opacity), range: 0.1...1, percent: true, reset: back(\.opacity))
@@ -281,9 +281,9 @@ struct VeliekoClockPanel: View {
         Divider()
         SwitchRow(L("Date"), bind(\.showsDate), reset: back(\.showsDate))
         if clock.showsDate {
-            MenuRow(L("Place"), bind(\.datePlace), [("above", L("Above the clock")), ("below", L("Below the clock")), ("own", L("Own place"))], reset: back(\.datePlace))
+            MenuRow(L("Position"), bind(\.datePlace), [("above", L("Above the clock")), ("below", L("Below the clock")), ("own", L("Own place"))], reset: back(\.datePlace))
             if clock.datePlace == "own" { Text(L("Drag the date in the preview.")).font(.system(size: 12)).foregroundColor(.secondary) }
-            More("veliekodate") {
+            More("veliekodate", L("More about the date")) {
                 MenuRow(L("Notation"), bind(\.dateForm), ["full", "short", "numbers", "weekday"].map { form in (form, { var other = clock; other.dateForm = form; return other.date }()) }, reset: back(\.dateForm))
                 Amount(title: L("Size of the date"), value: bind(\.dateSize), range: 0.5...3, percent: true, reset: back(\.dateSize))
                 colour(L("Colour of the date"), Binding(get: { clock.dateColour ?? clock.colour }, set: { new in neighbour.change("dateColour") { $0.dateColour = new } }), reset: back(\.dateColour))

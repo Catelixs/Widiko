@@ -1,111 +1,111 @@
 import SwiftUI
 
-/// The first time: a short walk through the window, that can be skipped at any moment. Nothing is on the desktop yet;
-/// at the end someone chooses what to begin with.
+/// The first time: someone chooses at once how to begin. Only when the first widgets are there, two cards tell how to go on.
 final class Tour: ObservableObject {
     static let shared = Tour()
 
     /// A place in the window the tour points at.
-    enum Spot: Hashable { case preview, side, page }
+    enum Spot: Hashable { case preview }
 
     enum Step: CaseIterable {
-        case welcome, desktop, gallery, change, look, close, begin
+        case welcome, change, close
 
-        var tab: Tab { self == .gallery ? .gallery : self == .look ? .look : .widgets }
-        var spot: Spot? {
-            switch self {
-            case .welcome, .close, .begin: return nil
-            case .desktop: return .preview
-            case .gallery, .look: return .page
-            case .change: return .side
-            }
-        }
+        var spot: Spot? { self == .change ? .preview : nil }
         var icon: String {
             switch self {
             case .welcome: return "square.grid.2x2.fill"
-            case .desktop: return "menubar.dock.rectangle"
-            case .gallery: return "plus.square.dashed"
             case .change: return "slider.horizontal.3"
-            case .look: return "paintpalette.fill"
             case .close: return "menubar.arrow.up.rectangle"
-            case .begin: return "sparkles"
             }
         }
         var title: String {
             switch self {
             case .welcome: return L("Welcome to Widiko")
-            case .desktop: return L("This is your desktop")
-            case .gallery: return L("Choose your widgets")
-            case .change: return L("Change everything")
-            case .look: return L("Your style for this window")
+            case .change: return L("This is your desktop")
             case .close: return L("Close it, and your widgets stay")
-            case .begin: return L("Ready! How do you want to begin?")
             }
         }
         var text: String {
             switch self {
-            case .welcome: return L("Put clocks, photos, the weather and much more on your desktop, exactly the way you like it. Shall I show you around? It takes less than a minute.")
-            case .desktop: return L("Everything you put here is really on your desktop. Drag a widget to its place, and make it larger with the round corner.")
-            case .gallery: return L("Click a widget to put it on your desktop. Under Handy are widgets you can click, such as a note, a timer and buttons for your apps. You can also drop a photo or GIF on your desktop preview.")
-            case .change: return L("Click a widget and its colours and styles appear here. With “Edit widget” you change every detail. Is a setting grey? Then it tells you why.")
-            case .look: return L("Here you choose how Widiko itself looks. Your widgets do not change along.")
+            case .welcome where Store.shared.document.widgets.isEmpty: return L("Put clocks, photos, the weather and much more on your desktop, exactly the way you like it. How do you want to begin?")
+            case .welcome: return L("Put clocks, photos, the weather and much more on your desktop, exactly the way you like it.")
+            case .change: return L("Drag a widget to its place. With the white dot you make it larger, with the blue one you turn it. Click it, and on the right you change its look.")
             case .close where !AppSettings.shared.values.showsMenuIcon: return L("Your widgets stay when you close this window. Want to change something? Open Widiko again from Applications or with Spotlight.")
             case .close: return L("Open Widiko again with the squares at the top right of your screen, in the menu bar. Everything is saved automatically.")
-            case .begin: return L("You can change or remove everything later.")
             }
         }
     }
 
     @Published private(set) var step: Step?
+    /// Someone chose how to begin; the rest comes when there is something on the desktop.
+    @Published private(set) var isWaiting = false
+
+    /// With nothing on the desktop there is a choice first.
+    var asks: Bool { step == .welcome && Store.shared.document.widgets.isEmpty }
 
     func start() {
         let editor = Editor.shared
         editor.finishFront()
         editor.chooseNothing()
         (editor.isEditing, editor.isPlanning, editor.isChoosing, editor.isAdding, editor.query, editor.category) = (false, false, false, false, "", nil)
-        go(to: .welcome)
+        editor.tab = .widgets
+        (step, isWaiting) = (.welcome, false)
     }
 
-    func next() { move(1) }
-    func back() { move(-1) }
-
-    private func move(_ by: Int) {
-        guard let step, let now = Step.allCases.firstIndex(of: step) else { return }
-        let new = now + by
-        if Step.allCases.indices.contains(new) { go(to: Step.allCases[new]) } else if by > 0 { finish() }
+    func next() {
+        switch step {
+        case .welcome: show()
+        case .change: step = .close
+        case .close: finish()
+        case nil: break
+        }
     }
 
-    private func go(to new: Step) {
-        Editor.shared.tab = new.tab
-        step = new
+    func back() { if step == .close { show() } }
+
+    /// How to go on, with a widget chosen so its buttons can be seen.
+    private func show() {
+        let editor = Editor.shared
+        if editor.widget == nil { editor.widgetID = Desktop.present(Store.shared.document.widgets).first { $0.visible }?.id }
+        step = .change
     }
 
-    /// Also for Skip. `tab`: where to go on.
-    func finish(_ tab: Tab = .widgets) {
-        step = nil
-        Editor.shared.tab = tab
+    /// Also for Skip.
+    func finish() {
+        (step, isWaiting) = (nil, false)
         AppSettings.shared.change { $0.knowsBasics = true }
     }
 
-    func beginWithPlan() {
+    private func begin() {
         finish()
+        isWaiting = true
+    }
+
+    func beginWithPlan() {
+        begin()
         Editor.shared.plan()
     }
 
-    func beginWithExamples() {
-        Presets.addStarter()
-        finish()
-        Editor.shared.widgetID = Store.shared.document.widgets.first?.id
+    func beginWithGallery() {
+        begin()
+        Editor.shared.tab = .gallery
+    }
+
+    /// The page with the desktop is there, with widgets on it.
+    func goOn() {
+        guard isWaiting else { return }
+        isWaiting = false
+        show()
     }
 
     /// Keys in the window. True when it did something with it.
     func handle(_ event: NSEvent) -> Bool {
-        guard let step, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        guard step != nil, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         switch event.keyCode {
         case 53: finish()
-        case 124: if step != .begin { next() }
+        case 124: if !asks, step != .close { next() }
         case 123: back()
-        case 36, 76: if step == .begin { if Store.shared.document.widgets.isEmpty { beginWithPlan() } else { finish() } } else { next() }
+        case 36, 76: if asks { beginWithPlan() } else { next() }
         default: break
         }
         // Nothing below the tour may react, such as the key that removes a widget.
@@ -189,14 +189,14 @@ struct TourView: View {
             HStack(alignment: .top) {
                 Image(systemName: step.icon).font(.system(size: 24, weight: .medium)).foregroundColor(style.accentColor).frame(height: 30)
                 Spacer()
-                if step != .begin { Button(L("Skip")) { tour.finish() }.buttonStyle(.plain).foregroundColor(.secondary).padding(.vertical, 6).padding(.leading, 12).contentShape(Rectangle()) }
+                if step != .close { Button(L("Skip")) { tour.finish() }.buttonStyle(.plain).foregroundColor(.secondary).padding(.vertical, 6).padding(.leading, 12).contentShape(Rectangle()) }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(step.title).font(.system(size: 19, weight: .bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                 Text(step.text).font(.system(size: 13)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if step == .close, !AppInfo.isRunningFromDownload { LoginSwitch() }
-            if step == .begin { choices } else { buttons(step) }
+            if step == .welcome, store.document.widgets.isEmpty { choices } else { buttons(step) }
         }
         .padding(20)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(nsColor: .windowBackgroundColor)))
@@ -212,19 +212,15 @@ struct TourView: View {
             }
             .accessibilityHidden(true)
             Spacer()
-            if step != .welcome { Button(L("Back")) { tour.back() } }
-            Button(step == .welcome ? L("Show me around") : L("Next")) { tour.next() }.buttonStyle(.borderedProminent)
+            if step == .close { Button(L("Back")) { tour.back() } }
+            Button(step == .welcome ? L("Show me around") : step == .close ? L("Done") : L("Next")) { tour.next() }.buttonStyle(.borderedProminent)
         }
         .controlSize(.large)
     }
 
     @ViewBuilder private var choices: some View {
-        if store.document.widgets.isEmpty {
-            choice("wand.and.stars", L("Let Widiko set up my desktop"), L("You say what for, your wallpaper decides the rest"), isMain: true) { tour.beginWithPlan() }
-            choice("plus.square.dashed", L("Choose my own widgets"), L("Start with an empty desktop"), isMain: false) { tour.finish(.gallery) }
-        } else {
-            Button { tour.finish() } label: { Text(L("Begin")).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
-        }
+        choice("wand.and.stars", L("Let Widiko set up my desktop"), L("You say what for, your wallpaper decides the rest"), isMain: true) { tour.beginWithPlan() }
+        choice("plus.square.dashed", L("Choose my own widgets"), L("Start with an empty desktop"), isMain: false) { tour.beginWithGallery() }
     }
 
     private func choice(_ icon: String, _ title: String, _ text: String, isMain: Bool, _ action: @escaping () -> Void) -> some View {

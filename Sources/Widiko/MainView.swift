@@ -39,10 +39,11 @@ struct MainView: View {
                 case .settings: SettingsPage(settings: settings, store: store)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity).tourSpot(.page)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             footer.padding(.horizontal, 20).frame(height: 56)
         }
         .accessibilityHidden(tour.step != nil)
+        .onChange(of: tour.isWaiting && showsDesktop && !store.document.widgets.isEmpty) { if $0 { tour.goOn() } }
         .overlayPreferenceValue(TourSpots.self) { TourView(spots: $0) }
         .frame(minWidth: 920, minHeight: 640)
         .background(ThemeBackground(style: style))
@@ -68,10 +69,13 @@ struct MainView: View {
         }
     }
 
+    /// The preview of the desktop, and nothing else on that page.
+    private var showsDesktop: Bool { editor.tab == .widgets && !editor.isEditing && !editor.isPlanning && !editor.isChoosing && editor.front == nil }
+
     /// Once there is something to come back, and until someone answered.
     private var asksForLogin: Bool {
         !login.isOn && !settings.values.declinedLogin && settings.values.knowsBasics && !store.document.widgets.isEmpty && !AppInfo.isRunningFromDownload
-            && editor.tab == .widgets && !editor.isEditing && !editor.isPlanning && !editor.isChoosing && editor.front == nil && updates.available == nil
+            && showsDesktop && updates.available == nil
     }
 
     private var footer: some View {
@@ -106,7 +110,7 @@ struct MainView: View {
                     Button(L("Done")) { editor.isEditing = false }.buttonStyle(.borderedProminent)
                 } else if !editor.isPlanning, !editor.isChoosing {
                     Button { editor.chooseDesktop() } label: { Label(L("My desktops"), systemImage: "rectangle.stack") }.help(L("Keep more than one desktop, and change between them"))
-                    Button(L("Arrange on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
+                    Button(L("Drag on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
                         .help(L("Or hold Option (⌥) above a widget on the desktop: drag it, or use the right mouse button"))
                 }
             }
@@ -141,7 +145,6 @@ private struct DesktopPage: View {
                         .frame(maxWidth: .infinity).frame(height: height)
                         .background(style.shape().fill(Color(nsColor: style.box)))
                         .overlay(style.shape().strokeBorder(Color(nsColor: style.border), lineWidth: 1))
-                        .tourSpot(.side)
                 }
                 if hasScreens { ScreenBar(store: store, editor: editor).frame(height: 24) }
                 strip
@@ -216,6 +219,7 @@ private struct DesktopPage: View {
                 HStack {
                     Text(widget.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                     Spacer()
+                    Text(widget.visible ? L("Visible") : L("Hidden")).font(.system(size: 12)).foregroundColor(.secondary).accessibilityHidden(true)
                     Toggle(L("Show on desktop"), isOn: Binding(get: { widget.visible }, set: { on in store.changeWidget(widget.id) { $0.visible = on } }))
                         .toggleStyle(.switch).labelsHidden().help(L("Show on desktop"))
                 }
@@ -231,22 +235,21 @@ private struct DesktopPage: View {
                        range: widget.scaleRange, percent: true)
                 RotationAmount(widget: widget)
                 if wallpaper.canHide(on: widget.screen) {
-                    SwitchRow(L("Behind the landscape"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
+                    SwitchRow(L("Behind mountains or people"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
                         .help(L("The mountains, trees or person on your wallpaper cover a part of the widget."))
                 }
-                FrontButton(widget: widget)
-                VStack(alignment: .leading, spacing: 8) {
-                    Heading(L("Style"))
-                    MagicButtons(title: L("Style"), match: { editor.match(widget.id) }, surprise: { editor.surprise(widget.id) })
-                    StylePicker(widget: widget, store: store, columns: 4)
-                }
+                // Only when there is something in front to choose; otherwise it is in the editor, under More.
+                if wallpaper.canHide(on: widget.screen) || !wallpaper.canPaint(on: widget.screen) { FrontButton(widget: widget) }
+                LookPicker(widget: widget, store: store)
                 VersionPicker(widget: widget, store: store)
-                TemplatePicker(widget: widget, store: store)
                 Button { editor.chooseNothing() } label: { Label(L("Colours of all widgets"), systemImage: "paintpalette") }.buttonStyle(.link)
             } else {
-                if !store.document.widgets.isEmpty { Text(L("Click a widget to change it")).foregroundColor(.secondary) }
-                WidgetColours(store: store)
-                if !store.document.widgets.isEmpty {
+                if store.document.widgets.isEmpty {
+                    Heading(L("No widgets yet"))
+                    Note(L("Choose on the left how you want to begin. After that you change their colours, look and size here."))
+                } else {
+                    Text(L("Click a widget to change it")).foregroundColor(.secondary)
+                    WidgetColours(store: store)
                     VStack(alignment: .leading, spacing: 10) {
                         MagicButtons(title: L("All widgets"), match: { editor.matchAll() }, surprise: { editor.surpriseAll() })
                         SwitchRow(L("Follow my wallpaper"), Binding(get: { store.document.followsWallpaper }, set: { on in
@@ -317,7 +320,7 @@ private struct GalleryPage: View {
     }
 
     private var filter: some View {
-        HStack(spacing: 6) {
+        Lines(gap: 6) {
             HStack(spacing: 5) {
                 Image(systemName: "magnifyingglass").foregroundColor(.secondary)
                 TextField(L("Search widgets"), text: $editor.query).textFieldStyle(.plain).focused($isSearching).onExitCommand { editor.query = "" }
@@ -330,14 +333,10 @@ private struct GalleryPage: View {
             .background(Capsule().fill(Color(nsColor: style.box)))
             .overlay(Capsule().strokeBorder(isSearching ? style.accentColor : Color(nsColor: style.border), lineWidth: isSearching ? 2 : 1))
             .background(Button("") { isSearching = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    chip(nil, L("All"), "square.grid.2x2")
-                    ForEach(Category.allCases, id: \.self) { chip($0, $0.title, $0.icon) }
-                }
-            }
+            chip(nil, L("All"), "square.grid.2x2")
+            ForEach(Category.allCases, id: \.self) { chip($0, $0.title, $0.icon) }
         }
-        .frame(height: 30)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func chip(_ category: Category?, _ title: String, _ icon: String) -> some View {
@@ -772,9 +771,9 @@ private struct LookPage: View {
             if look.background == .colour { HStack(spacing: 4) { colours(bind(\.colour)) } }
         }
         Panel {
-            Amount(title: L("Corners"), value: bind(\.corners), range: UILook.cornerRange)
-            Amount(title: L("Panels"), value: bind(\.panels), range: 0...1, percent: true)
-            Amount(title: L("Pictures"), value: bind(\.pictures), range: UILook.pictureRange)
+            Amount(title: L("Round corners"), value: bind(\.corners), range: UILook.cornerRange)
+            Amount(title: L("Strength of the boxes"), value: bind(\.panels), range: 0...1, percent: true)
+            Amount(title: L("Size of the pictures"), value: bind(\.pictures), range: UILook.pictureRange)
         }
         Panel {
             MenuRow(L("Letters"), bind(\.letters), UILook.Letters.allCases.map { ($0, $0.title) })
@@ -899,7 +898,7 @@ private struct VeliekoStatus: View {
             Label(neighbour.isRunning ? L("Connected") : L("Velieko is not running"), systemImage: neighbour.isRunning ? "checkmark.circle.fill" : "circle").foregroundColor(.secondary)
         }
         if neighbour.isRunning, !neighbour.canEdit { VeliekoTooOld() } else {
-            Text(L("Its clock is between your widgets, new widgets keep clear of it, and Find match looks at the wallpaper Velieko shows.")).font(.system(size: 12)).foregroundColor(.secondary)
+            Text(L("Its clock is between your widgets, new widgets keep clear of it, and Match wallpaper looks at the wallpaper Velieko shows.")).font(.system(size: 12)).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

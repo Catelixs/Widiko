@@ -169,11 +169,13 @@ struct StylePicker: View {
 /// Settings most people never need: out of the way, but one click away.
 struct More<Content: View>: View {
     let key: String
+    /// What is in it, so nobody has to open it to know.
+    let title: String
     @ObservedObject private var editor = Editor.shared
     private let content: () -> Content
 
-    init(_ key: String, @ViewBuilder content: @escaping () -> Content) {
-        self.key = key
+    init(_ key: String, _ title: String, @ViewBuilder content: @escaping () -> Content) {
+        (self.key, self.title) = (key, title)
         self.content = content
     }
 
@@ -182,12 +184,12 @@ struct More<Content: View>: View {
         Button { if isOpen { editor.opened.remove(key) } else { editor.opened.insert(key) } } label: {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(isOpen ? 90 : 0))
-                Text(isOpen ? L("Fewer options") : L("More options")).font(.system(size: 12))
+                Text(title).font(.system(size: 12))
                 Spacer()
             }
             .foregroundColor(.secondary).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).accessibilityValue(isOpen ? L("Open") : L("Closed"))
         if isOpen { content() }
     }
 }

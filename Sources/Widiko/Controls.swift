@@ -269,3 +269,26 @@ struct Scene: View {
             .overlay(Color(white: theme.isDark ? 0.12 : 0.8).opacity(0.55))
     }
 }
+
+/// Next to each other, and on the next line when the line is full.
+struct Lines: Layout {
+    var gap = 6.0
+
+    private func places(_ width: Double, _ subviews: Subviews) -> (places: [CGPoint], size: CGSize) {
+        var x = 0.0, y = 0.0, high = 0.0, wide = 0.0, places: [CGPoint] = []
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { (x, y, high) = (0, y + high + gap, 0) }
+            places.append(CGPoint(x: x, y: y))
+            x += size.width + gap
+            (high, wide) = (max(high, size.height), max(wide, x - gap))
+        }
+        return (places, CGSize(width: wide, height: y + high))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, place) in zip(subviews, places(bounds.width, subviews).places) { view.place(at: CGPoint(x: bounds.minX + place.x, y: bounds.minY + place.y), proposal: .unspecified) }
+    }
+}

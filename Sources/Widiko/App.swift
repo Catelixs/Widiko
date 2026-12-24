@@ -252,7 +252,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.removeAllItems()
         add(menu, L("Open Widiko…"), #selector(openWindow))
         if let release = Updates.shared.available { add(menu, L("Version %@ is available", release.version) + "…", #selector(showUpdate)) }
-        add(menu, Desktop.shared.isArranging ? L("Done arranging") : L("Arrange on desktop"), #selector(toggleArranging))
+        add(menu, Desktop.shared.isArranging ? L("Done arranging") : L("Drag on desktop"), #selector(toggleArranging))
         if Desktops.shared.all.count > 1 {
             let list = NSMenu()
             for desktop in Desktops.shared.all {

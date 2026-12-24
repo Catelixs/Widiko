@@ -6,7 +6,7 @@ enum ElementPage: CaseIterable {
         switch self {
         case .content: return L("Content")
         case .look: return L("Look")
-        case .place: return L("Place")
+        case .place: return L("Position")
         }
     }
 }
@@ -129,9 +129,7 @@ private struct WidgetSettings: View {
     }
 
     @ViewBuilder private var style: some View {
-        MagicButtons(title: L("Style"), match: { Editor.shared.match(widget.id) }, surprise: { Editor.shared.surprise(widget.id) })
-        StylePicker(widget: widget, store: store, columns: 4)
-        TemplatePicker(widget: widget, store: store)
+        LookPicker(widget: widget, store: store)
         Panel { Amount(title: L("Size on desktop"), value: bind(\.scale), range: widget.scaleRange, percent: true, reset: back(\.scale), atMaximum: L("Larger does not fit on this screen."))
             RotationAmount(widget: widget) }
         SettingsGroup(L("Colours")) {
@@ -158,7 +156,7 @@ private struct WidgetSettings: View {
             Amount(title: L("Opacity of everything"), value: bind(\.opacity), range: 0.2...1, percent: true, reset: back(\.opacity))
             Amount(title: L("Width"), value: bind(\.width), range: widget.widthRange, reset: back(\.width), atMaximum: Self.whole, atMinimum: Self.small)
             Amount(title: L("Height"), value: bind(\.height), range: widget.heightRange, reset: back(\.height), atMaximum: Self.whole, atMinimum: Self.small)
-            SwitchRow(L("Behind the landscape"), bind(\.isBehind), reset: back(\.isBehind)).blocked(why(\.isBehind))
+            SwitchRow(L("Behind mountains or people"), bind(\.isBehind), reset: back(\.isBehind)).blocked(why(\.isBehind))
             if widget.isBehind {
                 Text(Wallpaper.shared.canHide(on: widget.screen) ? L("The mountains, trees or person on your wallpaper cover a part of the widget.") : L("This wallpaper has no clear landscape or person that stays in its place, so the widget stays in front."))
                     .font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -211,7 +209,7 @@ private struct WidgetSettings: View {
                         Amount(title: L("Blur the photo"), value: bind(\.backdrop.imageBlur), range: 0...20, reset: back(\.backdrop.imageBlur))
                     }
                 }
-                More("backdrop") {
+                More("backdrop", L("Corners, shadow and edge")) {
                     Row(L("Which corners"), reset: back(\.backdrop.corners)) {
                         HStack(spacing: 4) {
                             ForEach([(0, "arrow.up.left", L("Top left")), (1, "arrow.up.right", L("Top right")), (3, "arrow.down.left", L("Bottom left")), (2, "arrow.down.right", L("Bottom right"))], id: \.0) { index, icon, title in
@@ -304,7 +302,7 @@ private struct ElementSettings: View {
             Panel {
                 content
                 if hasWords {
-                    More("words") {
+                    More("words", L("Text before and after it")) {
                         Row(L("Text before it")) { TextField(L("Text before it"), text: bind(\.before)).textFieldStyle(.roundedBorder).frame(maxWidth: 140) }
                         Row(L("Text after it")) { TextField(L("Text after it"), text: bind(\.after)).textFieldStyle(.roundedBorder).frame(maxWidth: 140) }
                     }
@@ -321,7 +319,7 @@ private struct ElementSettings: View {
             if !element.isCover, element.kind != .image || element.photos.isEmpty { TintPicker(title: L("Colour"), tint: bind(\.color), theme: theme, reset: back(\.color)).blocked(why(\.color)) }
             if element.kind.usesFont, widget.isHardToRead(element, theme) { Text(L("Hard to read on this background.")).font(.caption).foregroundColor(.orange) }
             if element.usesSecondColour { TintPicker(title: L("Second colour"), tint: bind(\.color2), theme: theme, reset: back(\.color2)).blocked(why(\.color2)) }
-            More("colour") {
+            More("colour", L("More about the colour")) {
                 if let third {
                     SwitchRow(third, Binding(get: { element.color3 != nil }, set: { on in editor.changeElement(element.id) { $0.color3 = on ? Tint(.muted) : nil } })).blocked(why(\.color3))
                     if element.color3 != nil, why(\.color3) == nil {
@@ -461,7 +459,7 @@ private struct ElementSettings: View {
             SwitchRow(L("Name of the month"), bind(\.showsTitle), reset: back(\.showsTitle))
             SwitchRow(L("Softer weekend"), bind(\.fadesWeekend), reset: back(\.fadesWeekend))
             MenuRow(L("Today"), bind(\.todayMark), TodayMark.allCases.map { ($0, $0.title) }, reset: back(\.todayMark))
-            More("calendar") {
+            More("calendar", L("Weekdays and week numbers")) {
                 SwitchRow(L("Letters of the weekdays"), bind(\.showsWeekdays), reset: back(\.showsWeekdays))
                 SwitchRow(L("Week numbers"), bind(\.showsWeekNumbers), reset: back(\.showsWeekNumbers))
                 MenuRow(L("Week starts on"), bind(\.weekStart), WeekStart.allCases.map { ($0, $0.title) }, reset: back(\.weekStart))
@@ -477,7 +475,7 @@ private struct ElementSettings: View {
                 Amount(title: L("Colour below the line"), value: bind(\.trackOpacity), range: 0...0.6, percent: true, reset: back(\.trackOpacity))
             } else if element.drawn != .text {
                 if element.statStyle == .ring { Amount(title: L("Thickness"), value: bind(\.lineWidth), range: limits.lineWidth, reset: back(\.lineWidth), atMaximum: L("Thicker? Make this part larger first.")) }
-                More("stat") {
+                More("stat", L("More about the meter")) {
                     if element.statStyle == .ring {
                         SwitchRow(L("Open at the bottom"), bind(\.openRing), reset: back(\.openRing))
                         SwitchRow(L("Show the number"), bind(\.showsValue), reset: back(\.showsValue))
@@ -525,7 +523,7 @@ private struct ElementSettings: View {
             PhotoList(element: element, widget: widget, editor: editor)
             AlbumSettings(element: element, widget: widget, standard: standard)
             SwitchRow(L("Show the whole image"), bind(\.fitsImage), reset: back(\.fitsImage)).blocked(why(\.fitsImage))
-            More("image") {
+            More("image", L("Adjust the photo")) {
                 Together(why: why(\.saturation)) {
                 Amount(title: L("Colour strength"), value: bind(\.saturation), range: 0...2, percent: true, reset: back(\.saturation))
                 Amount(title: L("Brightness"), value: bind(\.brightness), range: -0.4...0.4, percent: true, reset: back(\.brightness))
@@ -547,7 +545,7 @@ private struct ElementSettings: View {
         case .timer:
             Amount(title: L("Minutes of focus"), value: bind(\.minutes), range: 1...180, reset: back(\.minutes))
             Amount(title: L("Minutes of break"), value: bind(\.breakMinutes), range: 1...60, reset: back(\.breakMinutes))
-            More("timer") {
+            More("timer", L("Sound and words")) {
                 Row(L("Sound"), reset: back(\.sound)) {
                     Picker(L("Sound"), selection: Binding(get: { element.sound }, set: { new in
                         editor.changeElement(element.id) { $0.sound = new }
@@ -720,7 +718,7 @@ private struct ElementSettings: View {
     private var symbols: some View {
         VStack(alignment: .leading, spacing: 10) {
             symbolGrid
-            More("symbol") {
+            More("symbol", L("Another symbol")) {
                 TextField(L("Name of another symbol"), text: Binding(get: { element.symbol }, set: { new in
                     // Only names that exist, otherwise there is nothing to see.
                     if NSImage(systemSymbolName: new, accessibilityDescription: nil) != nil { editor.changeElement(element.id) { $0.symbol = new } }
@@ -767,7 +765,7 @@ private struct ElementSettings: View {
                     }
                     .blocked(only(\.align))
                 }
-                More("font") {
+                More("font", L("More about the letters")) {
                     SwitchRow(L("Italic"), bind(\.italic), reset: back(\.italic))
                     if ![.stat, .agenda, .note, .timer, .wheel, .palette, .music, .files, .clipboard, .game, .analogClock].contains(element.kind) || element.isSongText { SwitchRow(L("Capitals"), bind(\.uppercase), reset: back(\.uppercase)).blocked(only(\.uppercase)) }
                     if [.time, .date, .text, .countdown, .phrase].contains(element.kind) || element.isSongText { Amount(title: L("Letter spacing"), value: bind(\.spacing), range: limits.spacing, reset: back(\.spacing)).blocked(only(\.spacing)) }
@@ -820,7 +818,7 @@ struct PlacePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Row(L("Place")) { Text(settings.values.place?.name ?? L("Of your time zone")).foregroundColor(.secondary) }
+            Row(L("City")) { Text(settings.values.place?.name ?? L("Of your time zone")).foregroundColor(.secondary) }
             HStack {
                 TextField(L("Search a city"), text: $query).textFieldStyle(.roundedBorder).onSubmit(search)
                 Button(L("Search"), action: search).disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)

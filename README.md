@@ -24,7 +24,7 @@ macOS 13 or newer · Apple Silicon and Intel · free
 - Widgets can stand behind the mountains or the person on your wallpaper; choose yourself what stands in front with a brush, a click on an object or a magic wand
 - Search them, or browse by category
 - Seven styles with one click, and finer details when you want them
-- Templates for every widget, and templates of your own; *Find match* takes the colours from your wallpaper, *Surprise me* tries something new
+- Templates for every widget, and templates of your own; *Match wallpaper* takes the colours from your wallpaper, *Surprise me* tries something new
 - Works together with [Velieko](https://github.com/catelixs/Velieko): change its clock like a widget, and let your widgets change colour with the wallpaper
 - Change everything, within limits that keep it looking good, and put any setting back with one click: colours, fonts, sizes, shapes, glass, gradients, layers
 - Themes that recolour all widgets at once

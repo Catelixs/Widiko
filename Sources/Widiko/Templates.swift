@@ -102,6 +102,29 @@ extension Editor {
 }
 
 /// All templates, shown on the widget itself.
+/// Everything that changes the look of a widget with one click, on one place.
+struct LookPicker: View {
+    let widget: Widget
+    @ObservedObject var store: Store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Heading(L("Look"))
+            Note(L("One click changes colours and background."))
+            StylePicker(widget: widget, store: store, columns: 4)
+            MagicButtons(title: L("Look"), match: { Editor.shared.match(widget.id) }, surprise: { Editor.shared.surprise(widget.id) })
+            More("looks", L("More looks, and your own")) { TemplatePicker(widget: widget, store: store) }
+        }
+    }
+}
+
+/// A line that explains what is below it.
+struct Note: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+}
+
 struct TemplatePicker: View {
     let widget: Widget
     @ObservedObject var store: Store
@@ -110,7 +133,7 @@ struct TemplatePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Heading(title: L("Templates")) {
-                Button(L("Save mine")) { Editor.shared.saveLook(of: widget) }.controlSize(.small).help(L("Keep this look as a template of your own"))
+                Button(L("Keep this look")) { Editor.shared.saveLook(of: widget) }.controlSize(.small).help(L("Keep this look as a template of your own"))
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 10) {
                 ForEach(store.document.looks) { look in

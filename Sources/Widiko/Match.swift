@@ -227,7 +227,7 @@ struct MagicButtons: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(action: match) { Label(L("Find match"), systemImage: "sparkle.magnifyingglass").fixedSize().frame(maxWidth: .infinity) }
+            Button(action: match) { Label(L("Match wallpaper"), systemImage: "sparkle.magnifyingglass").fixedSize().frame(maxWidth: .infinity) }
                 .help(L("Colours that suit your wallpaper. Click again for another idea."))
             Button(action: surprise) { Label(L("Surprise me"), systemImage: "wand.and.stars").fixedSize().frame(maxWidth: .infinity) }
                 .help(L("A new look by chance"))

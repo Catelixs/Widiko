@@ -485,6 +485,7 @@ struct PlanPage: View {
                 if planner.goal != nil { options }
             }
             HStack(spacing: 10) { ForEach(Goal.allCases + (editor.screen.map { !Planner.here($0).isEmpty } == true ? [.own] : []), id: \.self) { button($0) } }
+            if !planner.page.isEmpty, !planner.isLooking { Text(L("Click the desktop you like. You can change everything afterwards.")).foregroundColor(.secondary) }
             result.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 20).padding(.top, 6)
@@ -526,12 +527,7 @@ struct PlanPage: View {
     }
 
     @ViewBuilder private var result: some View {
-        if planner.goal == nil {
-            VStack(spacing: 8) {
-                Image(systemName: "wand.and.stars").font(.system(size: 30, weight: .light)).foregroundColor(style.accentColor)
-                Text(L("Widiko looks at your wallpaper and puts together a few desktops. You choose one, and can change everything afterwards.")).foregroundColor(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
-            }
-        } else if planner.isLooking {
+        if planner.isLooking {
             VStack(spacing: 10) { ProgressView().controlSize(.small); Text(L("Looking at your wallpaper…")).foregroundColor(.secondary) }
         } else if planner.ideas.isEmpty {
             Text(planner.goal == .own ? L("There is no better place for all of these together. Make them smaller, or remove one.") : L("There is no room for this. Choose fewer widgets, or do not keep the ones you have.")).foregroundColor(.secondary)
