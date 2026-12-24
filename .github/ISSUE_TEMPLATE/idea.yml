@@ -1,0 +1,31 @@
+name: "💡 Idea"
+description: "A new widget, or something Widiko could do better. Nederlands mag ook."
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of idea is it?
+      options:
+        - A new widget
+        - More to change on a widget that is already there
+        - A theme, style or template
+        - The Widiko window or the editor
+        - Something else
+    validations:
+      required: false
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+      description: A sketch or a picture of what you have in mind is welcome too.
+      placeholder: "It would be nice if Widiko…"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help you?
+      description: What would it make easier? This helps us more than anything.
+    validations:
+      required: false

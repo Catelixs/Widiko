@@ -1,0 +1,100 @@
+name: "🐞 Something doesn't work"
+description: "Widiko does something wrong, crashes, or a widget looks or acts strange. Nederlands mag ook."
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for letting us know! A few short questions help us find it quickly.
+        *Je mag ook in het Nederlands schrijven.*
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: "I moved my clock to the other side, and after a restart it was back in the old place…"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Widiko version
+      description: In Widiko under Settings → About.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Apple menu → About This Mac.
+      placeholder: "macOS 26.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: mac
+    attributes:
+      label: Mac
+      options:
+        - Apple Silicon (M1 or newer)
+        - Intel
+        - I don't know
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: What is it about?
+      options:
+        - Clocks
+        - Date and agenda
+        - Weather and sky
+        - System
+        - Handy (buttons, notes, timer, habits…)
+        - Music
+        - Fun
+        - Text
+        - Photos and colour
+        - The Widiko window or the editor
+        - Installing or updating
+        - Something else
+    validations:
+      required: false
+  - type: input
+    id: widget
+    attributes:
+      label: Which widget?
+      description: The name of the widget, if it is about one. For music, also say whether you use Apple Music or Spotify.
+    validations:
+      required: false
+  - type: dropdown
+    id: screens
+    attributes:
+      label: Which screen does it happen on?
+      options:
+        - I have one screen
+        - The main screen
+        - Another screen
+        - All my screens
+    validations:
+      required: false
+  - type: dropdown
+    id: wallpaper
+    attributes:
+      label: What is your wallpaper?
+      options:
+        - A picture or a wallpaper from macOS
+        - A video or landscape from Velieko
+        - Something from another app
+        - I don't know
+    validations:
+      required: false
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshot or anything else
+      description: |
+        Drag a screenshot here if you have one.
+        This page is public: please leave out private things such as your name, your agenda, notes or passwords.
+    validations:
+      required: false
