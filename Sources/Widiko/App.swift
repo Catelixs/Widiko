@@ -104,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         #if DEBUG
         // `--fill "Clock with date,System"`: writes these widgets in WIDIKO_HOME and stops, to measure the release build with.
         if let index = CommandLine.arguments.firstIndex(of: "--fill"), CommandLine.arguments.count > index + 1, Hook.value("WIDIKO_HOME") != nil { fill(CommandLine.arguments[index + 1].components(separatedBy: ",")) }
+        if PermissionTest.isOn, Hook.value("WIDIKO_HOME") != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { PermissionTest.run() } }
         if CommandLine.arguments.contains("--update-now") { Updater.check { if case let .newer(release) = $0 { Updates.shared.install(release) } else { print("no update") } } }
         if let index = CommandLine.arguments.firstIndex(of: "--plan-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PlanTest.run(Array(CommandLine.arguments[(index + 1)...])) } }
         if CommandLine.arguments.contains("--screens-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { ScreensTest.run() } }

@@ -40,7 +40,12 @@ final class Agenda: ObservableObject {
         timer?.invalidate()
         timer = nil
         // Tests must not ask the user anything.
-        guard !types.isEmpty, Hook.value("WIDIKO_HOME") == nil else { return }
+        #if DEBUG
+        let mayAsk = PermissionTest.isOn
+        #else
+        let mayAsk = false
+        #endif
+        guard !types.isEmpty, Hook.value("WIDIKO_HOME") == nil || mayAsk else { return }
         if store == nil {
             store = EKEventStore()
             NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .EKEventStoreChanged, object: nil)
