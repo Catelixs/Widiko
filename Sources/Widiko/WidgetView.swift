@@ -45,13 +45,13 @@ struct WidgetView: View {
                 if let box = element.box {
                     RoundedRectangle(cornerRadius: element.boxRadius * k, style: .continuous).fill(box.color(theme).opacity(element.boxOpacity * element.opacity))
                         .frame(width: max(0, element.width + element.boxPadding * 2) * k, height: max(0, element.height + element.boxPadding * 2) * k)
-                        .rotationEffect(.degrees(element.rotation))
+                        .rotationEffect(.degrees(Widget.drawn(element.rotation)))
                         .position(x: (element.x + element.width / 2) * k, y: (element.y + element.height / 2) * k)
                         .zIndex(low.contains(element.id) ? 0 : 2)
                 }
                 ElementView(element: element, theme: theme, k: k, stage: stage, outline: widget.backdrop.shape != .none && widget.isCovered(by: element) ? outline : nil)
                     .frame(width: element.width * k, height: element.height * k)
-                    .rotationEffect(.degrees(element.rotation))
+                    .rotationEffect(.degrees(Widget.drawn(element.rotation)))
                     .shadow(color: element.shadowColor.color(theme).opacity(element.shadow ? element.shadowStrength : 0), radius: element.shadow ? element.shadowSize * k : 0, y: element.shadow ? element.shadowSize * 0.375 * k : 0)
                     .opacity(element.opacity)
                     .position(x: (element.x + element.width / 2) * k, y: (element.y + element.height / 2) * k)
@@ -907,5 +907,13 @@ enum Formats {
         if element.dateFormat == "custom" { return element.pattern.isEmpty ? "" : formatter(element.pattern, zone: zone(element)).string(from: date) }
         if element.dateFormat == "w" { return L("Week %@", formatter("w", zone: zone(element)).string(from: date)) }
         return formatter(element.dateFormat, template: true, zone: zone(element)).string(from: date)
+    }
+}
+
+extension Widget {
+    /// The direction to draw a part in. macOS cannot measure its own views (a note, moving colours) when they are turned
+    /// exactly 45 or 135 degrees and stops the app, so then it is a thousandth beside it, which nobody can see.
+    static func drawn(_ degrees: Double) -> Double {
+        abs(abs(degrees.remainder(dividingBy: 90)) - 45) < 0.0005 ? degrees + 0.001 : degrees
     }
 }

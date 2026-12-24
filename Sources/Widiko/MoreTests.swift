@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import SwiftUI
 import ImageIO
 
 /// Tests of what came with keeping desktops: switching, sharing, music, copied texts, files, graphs, and the plant, pet and game.
@@ -514,9 +515,29 @@ extension SelfTest {
         check("and always in view", [CGRect(x: 0, y: 0, width: 20, height: 20), CGRect(x: 780, y: 480, width: 20, height: 20), whole].allSatisfy { whole.contains(place($0, over)) })
     }
 
+    /// macOS stops the app when it measures its own views at exactly 45 or 135 degrees; then this test ends here.
+    static func slanting() {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 500), styleMask: .borderless, backing: .buffered, defer: true)
+        for name in ["Moving colours", "Files at hand", "Note"] {
+            for stage in [Stage.canvas, .desktop] {
+                func look(_ degrees: Double) -> some View {
+                    var new = Presets.widget(name)
+                    for index in new.elements.indices { new.elements[index].rotation = degrees }
+                    return WidgetView(widget: new, theme: Theme(), k: 0.7, stage: stage)
+                }
+                let host = NSHostingView(rootView: look(0))
+                window.contentView = host
+                for degrees in [45.0, -45, 135, -135, 3.3, 45, 90, 180] { host.rootView = look(degrees); window.layoutIfNeeded(); CATransaction.flush() }
+            }
+        }
+        window.contentView = nil
+        check("a part that is exactly slanting does not stop the app", Widget.drawn(45) != 45 && Widget.drawn(-135) != -135 && Widget.drawn(90) == 90)
+    }
+
     /// The widgets someone has, on every kind of screen.
     static func rearranging() {
         toolBar()
+        slanting()
         several()
         let sets = [["Clock with date"], ["Month calendar", "Battery", "Note", "Weather now"], ["Music", "Photo", "Habits", "Moon", "System", "Cat"]]
         var problems: [String] = []
