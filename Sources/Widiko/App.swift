@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         showStatusItem(settings.values.showsMenuIcon)
         // Someone new begins with an empty desktop and the tour. The tests need something to work with.
         #if DEBUG
-        let isTest = ["--snapshot", "--mouse-test", "--settings-test", "--screens-test", "--plan-test", "--stress-test", "--rest-test", "--music-test", "--front-test"].contains(where: CommandLine.arguments.contains)
+        let isTest = Hook.isTest
         #else
         let isTest = false
         #endif

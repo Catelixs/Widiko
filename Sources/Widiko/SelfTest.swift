@@ -403,6 +403,7 @@ enum SelfTest {
         check("every part can be added, once", Set(AddPart.all) == Set(ElementKind.allCases) && AddPart.all.count == ElementKind.allCases.count)
 
         let first = UUID(), second = UUID()
+        check("a test never writes in the real folder", !AppInfo.support.path.hasSuffix("Application Support/Widiko"))
         Live.shared.write("milk", first)
         Live.shared.toggle("2026-01-02", first)
         Live.shared.copy(first, to: second)
