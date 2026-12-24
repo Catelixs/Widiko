@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             Editor.shared.widgetID = id
             Editor.shared.tab = .widgets
             Editor.shared.isEditing = true
+            guard Desktop.shared.isArranging else { self?.openWindow(); return }
             self?.windowReturns = true
             Desktop.shared.setArranging(false)
         }

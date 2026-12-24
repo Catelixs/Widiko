@@ -453,6 +453,8 @@ enum Translations {
         "All": "Alles",
         "Appointments": "Afspraken",
         "Arrange on desktop": "Indelen op bureaublad",
+        "Next time you can also hold Option (⌥) above a widget": "Een volgende keer kan het ook met Option (⌥) ingedrukt boven een widget",
+        "Or hold Option (⌥) above a widget on the desktop: drag it, or use the right mouse button": "Of houd Option (⌥) ingedrukt boven een widget op het bureaublad: sleep hem, of gebruik de rechtermuisknop",
         "Aurora": "Poollicht",
         "Back": "Terug",
         "Background": "Achtergrond",

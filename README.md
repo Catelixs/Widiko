@@ -29,6 +29,7 @@ macOS 13 or newer · Apple Silicon and Intel · free
 - Change everything, within limits that keep it looking good, and put any setting back with one click: colours, fonts, sizes, shapes, glass, gradients, layers
 - Themes that recolour all widgets at once
 - Drag and drop, both in the editor and on the desktop
+- Hold Option (⌥) above a widget on the desktop to move it, or to change it with the right mouse button
 - Nine themes for the window itself, the same as in [Velieko](https://github.com/catelixs/Velieko)
 - English and Dutch
 

@@ -681,6 +681,19 @@ enum Snapshots {
 
 /// `Widiko --mouse-test`: clicks and drags in the window, with events that only this app gets.
 enum MouseTest {
+    /// Always the same plain wallpaper: with a landscape there is one more setting, and then the buttons lie lower.
+    static func useOwnWallpaper() {
+        guard let home = Hook.value("WIDIKO_HOME"), Hook.value("WIDIKO_WALLPAPER") == nil,
+              let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 960, pixelsHigh: 600, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+        NSGradient(starting: .systemTeal, ending: .systemIndigo)?.draw(in: NSRect(x: 0, y: 0, width: 960, height: 600), angle: 90)
+        NSGraphicsContext.restoreGraphicsState()
+        let file = URL(fileURLWithPath: home).appendingPathComponent("test-wallpaper.png")
+        try? image.representation(using: .png, properties: [:])?.write(to: file)
+        setenv("WIDIKO_WALLPAPER", file.path, 1)
+    }
+
     static func run(in window: NSWindow) {
         guard ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil else { return print("Set WIDIKO_HOME first") }
         let store = Store.shared, editor = Editor.shared
@@ -850,6 +863,36 @@ enum MouseTest {
             ({ onDesktop(0, 86, 96); onDesktop(1, 85, 85) }, {
                 for (index, name) in ["game", "pet"].enumerated() { Snapshots.capture(Desktop.shared.panel(store.document.widgets[index].id)?.contentView, AppInfo.support.appendingPathComponent(name + ".png")) }
             }),
+            // Hold Option above a widget on the desktop. The key and the place of the mouse are told by the test.
+            ({ store.change { $0.widgets = ["Clock with date", "Cat"].map { Presets.widget($0).copied() }; $0.widgets[0].centerX = 0.3; $0.widgets[1].centerX = 0.7 } }, {
+                let reach = Reach.shared, all = store.document.widgets, places = all.map(Desktop.frame).map { CGPoint(x: $0.midX, y: $0.midY) }
+                func panel(_ index: Int) -> WidgetPanel? { Desktop.shared.panel(all[index].id) }
+                // Also when the window of someone lies in front of them.
+                all.indices.forEach { panel($0)?.isPaused = false }
+                reach.look(at: places[0], key: false) { true }
+                check("without the key the desktop stays as it is", reach.held == nil && panel(0)?.ignoresMouseEvents == true)
+                reach.look(at: places[0], key: true) { false }
+                check("not through a window that lies in front", reach.held == nil && panel(0)?.ignoresMouseEvents == true)
+                reach.look(at: places[1], key: true) { true }
+                check("a widget that can be clicked is taken as well", reach.held == all[1].id && panel(1)?.isHeld == true)
+                reach.look(at: places[0], key: true) { true }
+                check("with Option the widget hears the mouse", reach.held == all[0].id && panel(0)?.ignoresMouseEvents == false && panel(1)?.isHeld == false && (panel(0)?.level.rawValue ?? 0) > Int(CGWindowLevelForKey(.desktopIconWindow)))
+                let titles = panel(0)?.gripMenu?.items.map(\.title) ?? []
+                check("its menu has everything", [L("Edit…"), L("Duplicate"), L("Change to"), L("Keep as my own widget"), L("Hide"), L("Remove")].allSatisfy(titles.contains))
+                Desktop.shared.setArranging(true)
+                check("arranging takes over", reach.held == nil && panel(0)?.level == .floating && panel(0)?.ignoresMouseEvents == false)
+                Desktop.shared.setArranging(false)
+                check("and gives it back", panel(0)?.ignoresMouseEvents == true)
+                reach.look(at: places[0], key: true) { true }
+                before = store.document
+                if let menu = panel(0)?.gripMenu, let index = menu.items.firstIndex(where: { $0.title == L("Hide") }) { menu.performActionForItem(at: index) }
+                check("hide it from that menu", store.document.widgets[0].visible == false && panel(0) == nil)
+                store.undo()
+                reach.look(at: .zero, key: false) { true }
+                check("back again, and let go", panel(0)?.ignoresMouseEvents == true && reach.held == nil)
+            }),
+            ({ editor.isEditing = false; Desktop.shared.onEdit?(store.document.widgets[0].id) }, { check("edit from the desktop opens the editor", editor.isEditing && editor.widgetID == store.document.widgets[0].id && window.isVisible); editor.isEditing = false }),
+            ({ store.change { $0.widgets = ["Three in a row", "Cat"].map { Presets.widget($0).copied() } } }, {}),
             ({ editor.tab = .widgets; editor.chooseNothing() }, {}),
             ({ click(861, 700) }, { check("the page with desktops opens", editor.isChoosing) }),
             ({ click(1008, 70) }, { check("keep this desktop", Desktops.shared.all.count == 1 && Desktops.shared.currentID != nil) }),

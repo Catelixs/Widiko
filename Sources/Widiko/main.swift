@@ -15,6 +15,7 @@ if CommandLine.arguments.contains("--self-test") {
     if let ownFolder { try? FileManager.default.removeItem(at: ownFolder) }
     exit(isGood ? 0 : 1)
 }
+if CommandLine.arguments.contains("--mouse-test") { MouseTest.useOwnWallpaper() }
 #endif
 
 let app = NSApplication.shared

@@ -107,6 +107,7 @@ struct MainView: View {
                 } else if !editor.isPlanning, !editor.isChoosing {
                     Button { editor.chooseDesktop() } label: { Label(L("My desktops"), systemImage: "rectangle.stack") }.help(L("Keep more than one desktop, and change between them"))
                     Button(L("Arrange on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
+                        .help(L("Or hold Option (⌥) above a widget on the desktop: drag it, or use the right mouse button"))
                 }
             }
         }

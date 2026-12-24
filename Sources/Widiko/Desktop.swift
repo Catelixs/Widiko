@@ -99,6 +99,7 @@ final class Desktop: ObservableObject {
         Music.shared.setActive(all.contains { $0.kind == .music }, covers: all.contains(where: \.wantsCover), details: all.contains(where: \.wantsDetails))
         Clipboard.shared.setActive(all.contains { $0.kind == .clipboard }, sleeps: screenSleeps)
         Weather.shared.setActive(parts.contains { $0.kind == .weather })
+        Reach.shared.setActive(!screenSleeps && !isArranging && document.showsWidgets && panels.values.contains { !$0.isPaused })
         Agenda.shared.setActive(Set(parts.filter { $0.kind == .agenda }.map { $0.reminders ? .reminder : .event }))
     }
 
@@ -183,6 +184,12 @@ final class Desktop: ObservableObject {
 
     func panel(_ id: UUID) -> WidgetPanel? { panels[id] }
 
+    /// The widget that is seen at this place; those that can be clicked lie above the others.
+    func widget(at point: CGPoint) -> UUID? {
+        let here = Self.present(Store.shared.document.widgets).filter { panels[$0.id]?.isPaused == false && Self.frame(of: $0).contains(point) }
+        return (here.last(where: \.isInteractive) ?? here.last)?.id
+    }
+
     var diagnostics: [[String: Any]] {
         panels.values.map { ["name": $0.widget?.name ?? "", "frame": NSStringFromRect($0.frame), "level": $0.level.rawValue, "visible": $0.isVisible] }
     }
@@ -193,13 +200,28 @@ private struct ArrangeBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Text(L("Drag to move, drag the corner to resize, double-click to edit")).font(.callout).foregroundColor(.white)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("Drag to move, drag the corner to resize, double-click to edit")).font(.callout).foregroundColor(.white)
+                Text(L("Next time you can also hold Option (⌥) above a widget")).font(.caption).foregroundColor(.white.opacity(0.75))
+            }
             Button(L("Done"), action: done).buttonStyle(.borderedProminent)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(Capsule().fill(Color.black.opacity(0.8)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.8)))
         .fixedSize()
     }
+}
+
+/// Tells `Reach` that the mouse is above a widget that can be clicked.
+private final class PanelView: NSView {
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { Reach.shared.moved() }
+    override func mouseMoved(with event: NSEvent) { Reach.shared.moved() }
 }
 
 /// Reacts to the first click, also while another app is in front.
@@ -213,6 +235,11 @@ final class WidgetPanel: NSPanel {
     var isCovered: Bool { !occlusionState.contains(.visible) }
     /// Only after macOS told so: a new window counts as covered until it is on the screen.
     var isPaused = false { didSet { if isPaused != oldValue { redraw() } } }
+    /// Option is held above it, see `Reach.swift`.
+    var isHeld = false { didSet { if isHeld != oldValue, let widget { show(widget, theme, arranging: Desktop.shared.isArranging) } } }
+    var isBusy: Bool { grip.isBusy }
+    /// The menu of the right mouse button.
+    var gripMenu: NSMenu? { grip.makeMenu() }
     private var theme = Theme()
     private var sky: SkyMask?
     private let hosting: NSHostingView<WidgetView>
@@ -232,7 +259,7 @@ final class WidgetPanel: NSPanel {
         becomesKeyOnlyIfNeeded = true
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         hosting.sizingOptions = []
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        let content = PanelView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         content.addSubview(hosting)
         content.addSubview(grip)
         grip.autoresizingMask = [.width, .height]
@@ -282,9 +309,9 @@ final class WidgetPanel: NSPanel {
         if !grip.isBusy { put(place) }
         // The desktop icons lie in one large window that takes every click below it, so a widget
         // that can be clicked has to be above them.
-        level = arranging ? .floating : NSWindow.Level(Int(CGWindowLevelForKey(new.isInteractive ? .desktopIconWindow : .desktopWindow)) + 1)
-        ignoresMouseEvents = !arranging && !new.isInteractive
-        grip.isHidden = !arranging
+        level = arranging ? .floating : NSWindow.Level(Int(CGWindowLevelForKey(new.isInteractive || isHeld ? .desktopIconWindow : .desktopWindow)) + 1)
+        ignoresMouseEvents = !arranging && !isHeld && !new.isInteractive
+        grip.isHidden = !arranging && !isHeld
         if !isVisible {
             orderFrontRegardless()
             // Behind another window from the start: then macOS has nothing to tell.
@@ -313,7 +340,7 @@ final class WidgetPanel: NSPanel {
     }
 }
 
-/// Lies over a widget while arranging: shows its edge and handles the mouse.
+/// Lies over a widget while arranging, or while Option is held above it: shows its edge and handles the mouse.
 private final class GripView: NSView {
     private unowned let desktop: Desktop
     weak var panel: WidgetPanel?
@@ -390,15 +417,35 @@ private final class GripView: NSView {
         }
         // At the edge of the screen its place may not have changed, while the window did move.
         if let panel, let widget = Store.shared.widget(id) { panel.put(Desktop.frame(of: widget)) }
+        // While its corner was dragged it had no foreground of the wallpaper.
+        panel?.redraw()
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
+    override func menu(for event: NSEvent) -> NSMenu? { makeMenu() }
+
+    func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        for (title, action) in [(L("Edit…"), #selector(edit)), (L("Duplicate"), #selector(duplicate)), (L("Remove"), #selector(remove))] {
+        func add(_ title: String, _ action: Selector) {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             menu.addItem(item)
         }
+        add(L("Edit…"), #selector(edit))
+        add(L("Duplicate"), #selector(duplicate))
+        let versions = panel?.widget?.versions ?? []
+        if !versions.isEmpty {
+            let list = NSMenu()
+            for version in versions {
+                let item = NSMenuItem(title: version.name, action: #selector(exchange), keyEquivalent: "")
+                (item.target, item.representedObject) = (self, version)
+                list.addItem(item)
+            }
+            let item = NSMenuItem(title: L("Change to"), action: nil, keyEquivalent: "")
+            item.submenu = list
+            menu.addItem(item)
+        }
+        add(L("Keep as my own widget"), #selector(keep))
+        add(L("Hide"), #selector(hide))
         let here = panel?.widget.flatMap { NSScreen.with(key: $0.screen)?.key }, others = NSScreen.choices.filter { $0.key != here }
         if !others.isEmpty {
             let screens = NSMenu()
@@ -409,13 +456,18 @@ private final class GripView: NSView {
             }
             let item = NSMenuItem(title: L("Move to screen"), action: nil, keyEquivalent: "")
             item.submenu = screens
-            menu.insertItem(item, at: 2)
+            menu.addItem(item)
         }
+        menu.addItem(.separator())
+        add(L("Remove"), #selector(remove))
         return menu
     }
 
     @objc private func edit() { if let id = panel?.widget?.id { desktop.onEdit?(id) } }
     @objc private func moveToScreen(_ item: NSMenuItem) { if let id = panel?.widget?.id, let key = item.representedObject as? String { Editor.shared.move(id, to: key) } }
+    @objc private func exchange(_ item: NSMenuItem) { if let id = panel?.widget?.id, let other = item.representedObject as? Widget { Editor.shared.exchange(id, for: other) } }
+    @objc private func keep() { if let widget = panel?.widget { Editor.shared.keep(widget) } }
+    @objc private func hide() { if let id = panel?.widget?.id { Store.shared.changeWidget(id) { $0.visible = false } } }
     @objc private func duplicate() { if let id = panel?.widget?.id { Editor.shared.duplicate(id) } }
     @objc private func remove() { if let id = panel?.widget?.id { Editor.shared.remove(id) } }
 }
