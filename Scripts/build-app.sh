@@ -88,11 +88,10 @@ cat > "$APP/Contents/Resources/nl.lproj/InfoPlist.strings" << 'STRINGS'
 STRINGS
 
 xattr -cr "$APP"
-# With an Apple Developer account: SIGN_IDENTITY="Developer ID Application: …"
-if [ -n "${SIGN_IDENTITY:-}" ]; then
-  # The stricter rules that come with it: say what Widiko may ask permission for.
-  RIGHTS="$(mktemp)"
-  cat > "$RIGHTS" << 'RIGHTS_PLIST'
+# The stricter rules of macOS (hardened runtime): no other program can load its own code in Widiko and use its permissions.
+# They ask to say what Widiko may ask permission for.
+RIGHTS="$WORK/rights.plist"
+cat > "$RIGHTS" << 'RIGHTS_PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -100,13 +99,14 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
   <key>com.apple.security.personal-information.calendars</key><true/>
 </dict></plist>
 RIGHTS_PLIST
+# With an Apple Developer account: SIGN_IDENTITY="Developer ID Application: …"
+if [ -n "${SIGN_IDENTITY:-}" ]; then
   codesign --force --options runtime --timestamp --entitlements "$RIGHTS" --sign "$SIGN_IDENTITY" "$APP"
-  rm "$RIGHTS"
 else
   # The one certificate of the Catelixs family in this Mac's keychain, so macOS remembers permissions across updates.
   OWN="$(security find-identity -p codesigning 2>/dev/null | awk '/"Catelixs Self-Signed"/ { print $2; exit }' || true)"
   if [ -z "$OWN" ]; then echo "Note: no \"Catelixs Self-Signed\" certificate, so ad hoc signed." >&2; fi
-  codesign --force --sign "${OWN:--}" "$APP"
+  codesign --force --options runtime --entitlements "$RIGHTS" --sign "${OWN:--}" "$APP"
 fi
 codesign --verify --strict "$APP"
 if grep -rqaF "$HOME" "$APP"; then

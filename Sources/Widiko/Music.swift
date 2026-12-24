@@ -52,7 +52,7 @@ final class Music: ObservableObject {
     private var asking: [MusicPlayer: DispatchWorkItem] = [:]
     private var network: AnyCancellable?
     /// Players that did what a button asked, so macOS has no question any more.
-    private var allowed: Set<MusicPlayer> = []
+    private(set) var allowed: Set<MusicPlayer> = []
     private var observers: [Any] = [], quits: Any?
     private var waiting = 0
     private let queue = DispatchQueue(label: "music", qos: .userInitiated)
@@ -410,7 +410,7 @@ final class Music: ObservableObject {
     #endif
 
     /// A program of macOS does it, so a player that does not answer never holds up the widgets.
-    private static func run(_ lines: [String], _ seconds: Double) -> (answer: String, problem: String?) {
+    static func run(_ lines: [String], _ seconds: Double) -> (answer: String, problem: String?) {
         #if DEBUG
         if let answers { return answers(lines) }
         #endif
