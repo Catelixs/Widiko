@@ -12,6 +12,6 @@ enum Hook {
     }
 
     #if DEBUG
-    static let isTest = ["--self-test", "--snapshot", "--mouse-test", "--settings-test", "--screens-test", "--plan-test", "--stress-test", "--rest-test", "--music-test", "--front-test"].contains(where: CommandLine.arguments.contains)
+    static let isTest = ["--self-test", "--break-test", "--snapshot", "--mouse-test", "--settings-test", "--screens-test", "--plan-test", "--stress-test", "--rest-test", "--music-test", "--front-test"].contains(where: CommandLine.arguments.contains)
     #endif
 }

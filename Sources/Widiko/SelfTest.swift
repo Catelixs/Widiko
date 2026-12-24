@@ -681,6 +681,19 @@ enum Snapshots {
 
 /// `Widiko --mouse-test`: clicks and drags in the window, with events that only this app gets.
 enum MouseTest {
+    /// Always the same plain wallpaper: with a landscape there is one more setting, and then the buttons lie lower.
+    static func useOwnWallpaper() {
+        guard let home = Hook.value("WIDIKO_HOME"), Hook.value("WIDIKO_WALLPAPER") == nil,
+              let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 960, pixelsHigh: 600, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)
+        NSGradient(starting: .systemTeal, ending: .systemIndigo)?.draw(in: NSRect(x: 0, y: 0, width: 960, height: 600), angle: 90)
+        NSGraphicsContext.restoreGraphicsState()
+        let file = URL(fileURLWithPath: home).appendingPathComponent("test-wallpaper.png")
+        try? image.representation(using: .png, properties: [:])?.write(to: file)
+        setenv("WIDIKO_WALLPAPER", file.path, 1)
+    }
+
     static func run(in window: NSWindow) {
         guard ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil else { return print("Set WIDIKO_HOME first") }
         let store = Store.shared, editor = Editor.shared

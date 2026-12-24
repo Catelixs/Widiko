@@ -120,8 +120,8 @@ final class Live: ObservableObject {
     static func length(_ session: Session, _ element: Element) -> Double { (session.isBreak ? element.breakMinutes : element.minutes) * 60 }
 
     static func left(_ session: Session, _ element: Element, now: Date) -> Double {
-        if let ends = session.ends { return max(0, ends.timeIntervalSince(now)) }
-        return session.left ?? length(session, element)
+        // No timer is longer than ten hours: more than that comes from a damaged file, or from a clock that was wrong.
+        min(max(0, session.ends?.timeIntervalSince(now) ?? session.left ?? length(session, element)), 36_000)
     }
 
     func startOrPause(_ element: Element, now: Date = Date()) {

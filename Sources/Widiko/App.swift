@@ -13,10 +13,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let settings = AppSettings.shared
     private let store = Store.shared
 
+    /// Two that start at the same moment see each other: only the later one stops, or none would be left.
+    static func isEarlier(_ one: pid_t, than other: pid_t) -> Bool {
+        func start(_ id: pid_t) -> (UInt64, UInt64)? {
+            var facts = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            return proc_pidinfo(id, PROC_PIDTBSDINFO, 0, &facts, size) == size ? (facts.pbi_start_tvsec, facts.pbi_start_tvusec) : nil
+        }
+        // It stopped meanwhile.
+        guard let a = start(one) else { return false }
+        guard let b = start(other), a != b else { return one < other }
+        return a < b
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Two copies would overwrite each other's widgets.
         if let id = Bundle.main.bundleIdentifier, Hook.value("WIDIKO_HOME") == nil,
-           let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current }) {
+           let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current && Self.isEarlier($0.processIdentifier, than: getpid()) }) {
             other.activate(options: [])
             NSApp.terminate(nil)
             return
