@@ -30,6 +30,7 @@ macOS 13 or newer · Apple Silicon and Intel · free
 - Themes that recolour all widgets at once
 - Drag and drop, both in the editor and on the desktop
 - Hold Option (⌥) above a widget on the desktop to move it, or to change it with the right mouse button
+- Turn any widget: drag the round button at its corner, or type the degrees
 - Nine themes for the window itself, the same as in [Velieko](https://github.com/catelixs/Velieko)
 - English and Dutch
 

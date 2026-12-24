@@ -15,6 +15,11 @@ struct WidgetView: View {
     var sky: SkyMask?
     /// Other windows are in front of it: seconds nobody sees do not have to tick.
     var isCovered = false
+    /// On a desktop or a picture of one, where it can be turned. In a list and while editing it is upright.
+    var isPlaced = false
+    private var degrees: Double { isPlaced && widget.rotation != 0 ? Widget.drawn(widget.rotation, parts: widget.elements.map(\.rotation)) : 0 }
+    /// Shadows always fall down on the screen, also when the widget is turned.
+    private func fall(_ length: Double) -> CGSize { CGSize(width: length * sin(degrees * .pi / 180), height: length * cos(degrees * .pi / 180)) }
 
     var body: some View { content.environment(\.isCovered, isCovered) }
 
@@ -38,21 +43,22 @@ struct WidgetView: View {
                     .blur(radius: 8 * k / max(widget.scale, 0.1)).saturation(1.6).brightness(0.08).opacity(song.coverGlow).frame(width: widget.width * k, height: widget.height * k).allowsHitTesting(false).accessibilityHidden(true)
             }
             // Not drawn below a part that hides it. An album needs it while one photo fades into the next.
-            BackdropView(backdrop: widget.backdrop, theme: own, k: k, stage: stage, isHidden: sky != nil, isCovered: widget.cover(own).map { $0.photos.count < 2 } ?? false, size: CGSize(width: widget.width * k, height: widget.height * k))
+            BackdropView(backdrop: widget.backdrop, theme: own, k: k, stage: stage, isHidden: sky != nil || degrees != 0, isCovered: widget.cover(own).map { $0.photos.count < 2 } ?? false, size: CGSize(width: widget.width * k, height: widget.height * k), fall: fall(widget.backdrop.shadowSize * 0.43 * k))
             BackdropEdge(backdrop: widget.backdrop, theme: theme, k: k).zIndex(1)
             if let song, song.coverFills { CoverBehind(art: art, element: song, outline: outline, k: k) }
             ForEach(widget.elements) { element in
+                let fall = fall(element.shadow ? element.shadowSize * 0.375 * k : 0)
                 if let box = element.box {
                     RoundedRectangle(cornerRadius: element.boxRadius * k, style: .continuous).fill(box.color(theme).opacity(element.boxOpacity * element.opacity))
                         .frame(width: max(0, element.width + element.boxPadding * 2) * k, height: max(0, element.height + element.boxPadding * 2) * k)
-                        .rotationEffect(.degrees(element.rotation))
+                        .rotationEffect(.degrees(degrees == 0 ? Widget.drawn(element.rotation) : element.rotation))
                         .position(x: (element.x + element.width / 2) * k, y: (element.y + element.height / 2) * k)
                         .zIndex(low.contains(element.id) ? 0 : 2)
                 }
                 ElementView(element: element, theme: theme, k: k, stage: stage, outline: widget.backdrop.shape != .none && widget.isCovered(by: element) ? outline : nil)
                     .frame(width: element.width * k, height: element.height * k)
-                    .rotationEffect(.degrees(element.rotation))
-                    .shadow(color: element.shadowColor.color(theme).opacity(element.shadow ? element.shadowStrength : 0), radius: element.shadow ? element.shadowSize * k : 0, y: element.shadow ? element.shadowSize * 0.375 * k : 0)
+                    .rotationEffect(.degrees(degrees == 0 ? Widget.drawn(element.rotation) : element.rotation))
+                    .shadow(color: element.shadowColor.color(theme).opacity(element.shadow ? element.shadowStrength : 0), radius: element.shadow ? element.shadowSize * k : 0, x: fall.width, y: fall.height)
                     .opacity(element.opacity)
                     .position(x: (element.x + element.width / 2) * k, y: (element.y + element.height / 2) * k)
                     .zIndex(low.contains(element.id) ? 0 : 2)
@@ -63,11 +69,12 @@ struct WidgetView: View {
         // The letters of the window (App style) are not those of the widgets.
         .fontDesign(nil)
         .opacity(widget.opacity)
-        .modifier(BehindLandscape(sky: sky))
+        .modifier(BehindLandscape(sky: degrees == 0 ? sky : nil))
         .contentShape(Rectangle())
         .modifier(DesktopMenu(widget: widget, isOn: stage == .desktop))
         // Buttons and notes in the widget go first.
         .gesture(TapGesture().onEnded { widget.click?.perform() }, including: stage == .desktop && widget.click != nil ? .all : .subviews)
+        .modifier(Turned(widget: widget, theme: own, k: k, stage: stage, degrees: degrees, sky: sky))
     }
 }
 
@@ -155,10 +162,12 @@ private struct BackdropView: View {
     let theme: Theme
     let k: Double
     let stage: Stage
-    /// Partly behind the landscape. Glass is made by macOS itself and would still show there.
+    /// Turned, then the glass lies behind it, or partly behind the landscape. Glass is made by macOS itself and would still show there.
     let isHidden: Bool
     let isCovered: Bool
     let size: CGSize
+    /// Where its shadow falls.
+    let fall: CGSize
 
     var body: some View {
         if backdrop.shape != .none {
@@ -167,7 +176,7 @@ private struct BackdropView: View {
             ZStack {
                 if backdrop.shadow {
                     // Only outside the shape, otherwise it darkens a see-through widget.
-                    shape.fill(.black).shadow(color: backdrop.shadowColor.color(theme).opacity(backdrop.shadowStrength), radius: backdrop.shadowSize * k, y: backdrop.shadowSize * 0.43 * k)
+                    shape.fill(.black).shadow(color: backdrop.shadowColor.color(theme).opacity(backdrop.shadowStrength), radius: backdrop.shadowSize * k, x: fall.width, y: fall.height)
                         .overlay(shape.blendMode(.destinationOut))
                         .compositingGroup()
                 }
@@ -218,13 +227,17 @@ extension LinearGradient {
 }
 
 /// Blurs what is behind the widget.
-private struct Glass: NSViewRepresentable {
+struct Glass: NSViewRepresentable {
     let outline: Outline
     let dark: Bool
     let behindWindow: Bool
+    /// Turned inside a larger rectangle.
+    var inner: CGSize?
+    var degrees = 0.0
 
     final class GlassView: NSVisualEffectView {
         var outline = Outline(shape: .rounded, radius: 0) { didSet { if outline != oldValue { updateMask() } } }
+        var turn: (inner: CGSize?, degrees: Double) = (nil, 0) { didSet { if turn != oldValue { updateMask() } } }
         private var maskedSize = CGSize.zero
 
         override func layout() {
@@ -235,11 +248,13 @@ private struct Glass: NSViewRepresentable {
         private func updateMask() {
             maskedSize = bounds.size
             guard bounds.width > 0, bounds.height > 0 else { return }
-            let outline = outline
+            let outline = outline, turn = turn
             maskImage = NSImage(size: bounds.size, flipped: false) { rect in
                 NSColor.black.setFill()
                 // Pictures count from the bottom, shapes from the top.
-                outline.path(in: rect).applying(CGAffineTransform(scaleX: 1, y: -1).concatenating(CGAffineTransform(translationX: 0, y: rect.height))).fillInContext()
+                let whole = turn.inner.map { CGRect(x: rect.midX - $0.width / 2, y: rect.midY - $0.height / 2, width: $0.width, height: $0.height) } ?? rect
+                let around = CGAffineTransform(translationX: -rect.midX, y: -rect.midY).concatenating(CGAffineTransform(rotationAngle: turn.degrees * .pi / 180)).concatenating(CGAffineTransform(translationX: rect.midX, y: rect.midY))
+                outline.path(in: whole).applying(turn.degrees == 0 ? .identity : around).applying(CGAffineTransform(scaleX: 1, y: -1).concatenating(CGAffineTransform(translationX: 0, y: rect.height))).fillInContext()
                 return true
             }
         }
@@ -256,6 +271,7 @@ private struct Glass: NSViewRepresentable {
         view.blendingMode = behindWindow ? .behindWindow : .withinWindow
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         view.outline = outline
+        view.turn = (inner, degrees)
     }
 }
 

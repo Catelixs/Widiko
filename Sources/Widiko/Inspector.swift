@@ -132,7 +132,8 @@ private struct WidgetSettings: View {
         MagicButtons(title: L("Style"), match: { Editor.shared.match(widget.id) }, surprise: { Editor.shared.surprise(widget.id) })
         StylePicker(widget: widget, store: store, columns: 4)
         TemplatePicker(widget: widget, store: store)
-        Panel { Amount(title: L("Size on desktop"), value: bind(\.scale), range: widget.scaleRange, percent: true, reset: back(\.scale), atMaximum: L("Larger does not fit on this screen.")) }
+        Panel { Amount(title: L("Size on desktop"), value: bind(\.scale), range: widget.scaleRange, percent: true, reset: back(\.scale), atMaximum: L("Larger does not fit on this screen."))
+            RotationAmount(widget: widget) }
         SettingsGroup(L("Colours")) {
             SwitchRow(L("Colours of its own"), Binding(get: { widget.theme != nil }, set: { on in store.changeWidget(widget.id) { $0.theme = on ? store.document.theme : nil } }))
             let used = widget.roles(theme)

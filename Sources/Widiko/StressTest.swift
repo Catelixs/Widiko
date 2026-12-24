@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import SwiftUI
 
 /// Someone impatient: everything very often, very fast and far too much. Only with WIDIKO_HOME.
 enum StressTest {
@@ -38,7 +39,7 @@ enum StressTest {
     static func run(_ app: AppDelegate) {
         guard ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil else { print("Set WIDIKO_HOME first"); exit(1) }
         let store = Store.shared, desktops = Desktops.shared, editor = Editor.shared, live = Live.shared, settings = AppSettings.shared, files = FileManager.default
-        var before = 0.0
+        var before = 0.0, backing: NSWindow?
         var steps: [(wait: Double, body: () -> Void)] = []
         func step(_ wait: Double, _ body: @escaping () -> Void) { steps.append((wait, body)) }
         step(1) {
@@ -59,6 +60,53 @@ enum StressTest {
             check("arranging on and off", !Desktop.shared.isArranging, ms(time))
             time = slowest(200) { _ in if let id = store.document.widgets.last?.id { editor.remove(id); editor.remove(id) } }
             check("everything removed, every button twice", store.document.widgets.isEmpty, ms(time))
+        }
+        // Turned widgets: every kind, on the desktop at once.
+        step(4) {
+            let names = ["Clock with date", "Note", "Month calendar", "Clock on moving colours", "Large player", "Moon", "Cat", "Photo", "System", "Habits", "Clock with hands", "Battery"]
+            store.change { document in
+                document.widgets = names.enumerated().map { index, name in
+                    var new = Presets.widget(name)
+                    new.scale = 0.7
+                    (new.centerX, new.centerY) = (0.14 + Double(index % 4) * 0.24, 0.2 + Double(index / 4) * 0.3)
+                    new.rotation = [20, -12, 45, 90, 7, -30, 180, 15, -90, 5, 33, -8][index]
+                    return new
+                }
+            }
+            // For a picture: something of our own behind it, so nothing else on the screen is in it.
+            if Hook.value("WIDIKO_PICTURES") != nil, let screen = NSScreen.main {
+                let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.level = .floating
+                window.contentView = NSHostingView(rootView: HStack(spacing: 0) { ForEach(0..<24, id: \.self) { Color(hue: Double($0) / 24, saturation: 0.7, brightness: $0 % 2 == 0 ? 0.9 : 0.5) } }.ignoresSafeArea())
+                window.orderFrontRegardless()
+                backing = window
+                Desktop.shared.setArranging(true)
+                Desktop.present(store.document.widgets).forEach { Desktop.shared.panel($0.id)?.orderFrontRegardless() }
+            }
+        }
+        step(1) {
+            if let folder = Hook.value("WIDIKO_PICTURES"), let backing {
+                let shot = Process()
+                shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                shot.arguments = ["-x", folder + "/turned.png"]
+                try? shot.run()
+                shot.waitUntilExit()
+                Desktop.shared.setArranging(false)
+                backing.close()
+            }
+            let ids = store.document.widgets.map(\.id)
+            var time = slowest(360) { step in store.changeWidget(ids[0], group: "stress turn") { $0.rotation = Widget.direction(Double(step)) } }
+            check("a widget turned all the way round, a degree at a time", store.document.widgets[0].rotation == -1 && time < 40, ms(time))
+            time = slowest(120) { step in store.change(group: "stress all") { document in for index in document.widgets.indices { document.widgets[index].rotation = Widget.direction(Double(step * 7 + index * 31)) } } }
+            check("twelve widgets turning at once", time < 150, ms(time))
+            check("every window goes round its own widget", store.document.widgets.allSatisfy { { window, room in abs(window.midX - room.midX) <= 1 && abs(window.midY - room.midY) <= 1 && abs(window.width - room.width) <= 2 && abs(window.height - room.height) <= 2 }(Desktop.shared.panel($0.id)?.frame ?? .zero, Desktop.frame(of: $0).insetBy(dx: -Desktop.margin, dy: -Desktop.margin)) })
+            time = slowest(101) { _ in store.changeWidget(ids[1]) { $0.rotation = QuarterTurn.right.from($0.rotation) } }
+            let last = store.document
+            for _ in 0..<101 { store.undo() }
+            for _ in 0..<101 { store.redo() }
+            check("a quarter pressed 101 times, undone and done again", store.document == last, ms(time))
+            store.change { $0.widgets = [] }
         }
         step(1) {
             let sets = [["Clock with date", "Note", "Battery"], ["Month calendar", "Music", "Moon"], ["System", "Photo", "Cat", "Plant that grows with you"]]

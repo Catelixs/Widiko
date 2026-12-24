@@ -145,6 +145,8 @@ struct Amount: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var percent = false
+    /// A direction: 270 may be typed as well, the setting itself makes -90 of it.
+    var degrees = false
     var reset: (() -> Void)?
     /// Shown when the slider cannot go further.
     var atMaximum = ""
@@ -163,11 +165,11 @@ struct Amount: View {
                 Spacer()
                 TextField("", value: Binding(
                     get: { (value * factor * 10).rounded() / 10 },
-                    set: { value = min(max($0 / factor, range.lowerBound), range.upperBound) }
+                    set: { value = degrees ? $0 : min(max($0 / factor, range.lowerBound), range.upperBound) }
                 ), format: .number)
                 .textFieldStyle(.plain).multilineTextAlignment(.trailing).frame(width: 60)
                 .foregroundColor(.secondary).monospacedDigit().accessibilityLabel(title)
-                if percent { Text("%").foregroundColor(.secondary) }
+                if percent || degrees { Text(degrees ? "°" : "%").foregroundColor(.secondary) }
             }
             Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) },
                                   set: { value = percent ? ($0 * 100).rounded() / 100 : min(small ? ($0 * 10).rounded() / 10 : $0.rounded(), range.upperBound) }), in: range)

@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import SwiftUI
 import ImageIO
 
 /// Tests of what came with keeping desktops: switching, sharing, music, copied texts, files, graphs, and the plant, pet and game.
@@ -514,21 +515,90 @@ extension SelfTest {
         check("and always in view", [CGRect(x: 0, y: 0, width: 20, height: 20), CGRect(x: 780, y: 480, width: 20, height: 20), whole].allSatisfy { whole.contains(place($0, over)) })
     }
 
+    /// A whole widget that is turned.
+    static func turning() {
+        check("any direction may be typed", [(270.0, -90.0), (-270, 90), (360, 0), (180, 180), (-180, 180), (725, 5), (12.5, 12.5), (.nan, 0), (.infinity, 0)].allSatisfy { Widget.direction($0.0) == $0.1 })
+        check("the mouse finds straight and slanting by itself", Widget.turned(0, by: 2, keys: []) == 0 && Widget.turned(40, by: 3, keys: []) == 45 && Widget.turned(0, by: 20.4, keys: []) == 20 && Widget.turned(170, by: 20, keys: []) == -170)
+        check("Command is free, Shift goes in steps", Widget.turned(0, by: 2, keys: .command) == 2 && Widget.turned(0, by: 20, keys: .shift) == 15)
+        var widget = Presets.widget("Clock with date")
+        widget.scale = 0.7
+        let straight = widget, old = Desktop.frame(of: widget)
+        widget.rotation = 90
+        let quarter = Desktop.frame(of: widget)
+        check("a quarter swaps width and height", abs(quarter.width - old.height) < 0.01 && abs(quarter.height - old.width) < 0.01)
+        var isFixed = true, isAround = true, isCorner = true
+        for degrees in stride(from: -180.0, through: 180, by: 7.5) {
+            widget.rotation = degrees
+            let frame = Desktop.frame(of: widget), a = degrees * .pi / 180
+            if hypot(frame.midX - old.midX, frame.midY - old.midY) > 1.5 { isFixed = false }
+            // The middle of the place it gets back is the same again.
+            var back = widget
+            Desktop.place(&back, at: frame)
+            if hypot(Desktop.frame(of: back).midX - frame.midX, Desktop.frame(of: back).midY - frame.midY) > 1 { isAround = false }
+            func topLeft(_ frame: CGRect, _ scale: Double) -> CGPoint {
+                let x = -widget.width * scale / 2, y = -widget.height * scale / 2
+                return CGPoint(x: frame.midX + x * cos(a) - y * sin(a), y: frame.midY - x * sin(a) - y * cos(a))
+            }
+            for (dx, dy) in [(40.0, 25.0), (-30, 10), (0, -20), (500, 500)] {
+                let (new, scale) = Desktop.resized(widget, frame, widget.scale, dx: dx, dy: dy), p = topLeft(frame, widget.scale), q = topLeft(new, scale)
+                if hypot(p.x - q.x, p.y - q.y) > 0.01 { isCorner = false }
+            }
+        }
+        check("turning keeps the middle", isFixed && isAround)
+        check("resizing keeps the other corner, in every direction", isCorner)
+        widget.rotation = 45
+        let turned = Desktop.frame(of: widget)
+        check("the empty corner next to it is not the widget", Desktop.covers(widget, CGPoint(x: turned.midX, y: turned.midY)) && !Desktop.covers(widget, CGPoint(x: turned.minX + 3, y: turned.maxY - 3)) && Desktop.covers(straight, CGPoint(x: old.minX + 1, y: old.maxY - 1)))
+        // Clockwise: what was on the right goes down.
+        let along = widget.size.width / 2 - 5
+        widget.rotation = 30
+        let middle = CGPoint(x: Desktop.frame(of: widget).midX, y: Desktop.frame(of: widget).midY)
+        check("it turns with the clock", Desktop.covers(widget, CGPoint(x: middle.x + along * cos(.pi / 6), y: middle.y - along * sin(.pi / 6))) && !Desktop.covers(widget, CGPoint(x: middle.x + along * cos(.pi / 6), y: middle.y + along * sin(.pi / 6))))
+        let data = try? JSONEncoder().encode(widget), again = data.flatMap { try? JSONDecoder().decode(Widget.self, from: $0) }
+        check("a turn is kept", again?.rotation == 30 && widget.exchanged(for: Presets.widget("Clock with hands")).rotation == 30)
+        // macOS stops the app when it measures its own views at exactly these angles; then this test ends here.
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 500), styleMask: .borderless, backing: .buffered, defer: true)
+        for name in ["Moving colours", "Files at hand", "Note"] {
+            for stage in [Stage.canvas, .desktop] {
+                func look(_ whole: Double, _ part: Double) -> some View {
+                    var new = Presets.widget(name)
+                    new.rotation = whole
+                    for index in new.elements.indices { new.elements[index].rotation = part }
+                    return WidgetView(widget: new, theme: Theme(), k: 0.7, stage: stage, isPlaced: true)
+                }
+                let host = NSHostingView(rootView: look(0, 0))
+                window.contentView = host
+                for (whole, part) in [(45.0, 0.0), (-45, 0), (135, 0), (-135, 0), (0, 45), (0, -135), (30, 15), (-30, 75), (20, 25.0)] {
+                    for (a, b) in [(whole, part), (3.3, 0), (whole, part)] { host.rootView = look(a, b); window.layoutIfNeeded(); CATransaction.flush() }
+                }
+            }
+        }
+        window.contentView = nil
+        check("exactly slanting, whole or in parts, does not stop the app", Widget.drawn(45) != 45 && Widget.drawn(90) == 90 && Widget.drawn(30, parts: [15]) != 30 && Widget.drawn(30, parts: [16]) == 30)
+        var json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        json["rotation"] = nil
+        check("widgets from before are straight", (try? JSONSerialization.data(withJSONObject: json)).flatMap { try? JSONDecoder().decode(Widget.self, from: $0) }?.rotation == 0)
+        var desktop = SavedDesktop(name: "x")
+        desktop.widgets = [widget]
+        check("and in a shared file", (try? SharedFile.read(SharedFile(desktop, screens: [("a", CGSize(width: 1440, height: 900))]).data()))?.widgets.first?.rotation == 30)
+    }
+
     /// The widgets someone has, on every kind of screen.
     static func rearranging() {
         toolBar()
+        turning()
         several()
         let sets = [["Clock with date"], ["Month calendar", "Battery", "Note", "Weather now"], ["Music", "Photo", "Habits", "Moon", "System", "Cat"]]
         var problems: [String] = []
         for (w, h) in [(1280.0, 800.0), (1512, 982), (1920, 1080), (3440, 1440), (1080, 1920)] {
-            for names in sets {
-                let own = names.map { Presets.widget($0) }, visible = CGRect(x: 60, y: 0, width: w - 60, height: h - 30)
+            for (names, degrees) in sets.flatMap({ [($0, 0.0), ($0, 30.0)] }) {
+                let own = names.map { name in var new = Presets.widget(name); new.rotation = degrees; return new }, visible = CGRect(x: 60, y: 0, width: w - 60, height: h - 30)
                 let ideas = Arranger(key: "k", frame: CGRect(x: 0, y: 0, width: w, height: h), visible: visible, clock: [], taken: [], scene: nil, focus: nil, own: own).ideas(.own, 1)
                 if ideas.isEmpty { problems.append("nothing for \(names.count) on \(Int(w))") }
                 for idea in ideas {
-                    let areas = idea.widgets.map { CGRect(x: $0.centerX * w - $0.width * $0.scale / 2, y: $0.centerY * h - $0.height * $0.scale / 2, width: $0.width * $0.scale, height: $0.height * $0.scale) }
+                    let areas = idea.widgets.map { CGRect(x: $0.centerX * w - $0.box.width / 2, y: $0.centerY * h - $0.box.height / 2, width: $0.box.width, height: $0.box.height) }
                     if Set(idea.widgets.map(\.id)) != Set(own.map(\.id)) { problems.append("widgets lost") }
-                    if !idea.widgets.allSatisfy({ new in own.contains { $0.id == new.id && $0.elements == new.elements && $0.backdrop == new.backdrop && $0.theme == new.theme } }) { problems.append("design changed") }
+                    if !idea.widgets.allSatisfy({ new in own.contains { $0.id == new.id && $0.elements == new.elements && $0.backdrop == new.backdrop && $0.theme == new.theme && $0.rotation == new.rotation } }) { problems.append("design changed") }
                     if !areas.allSatisfy(visible.insetBy(dx: -1, dy: -1).contains) { problems.append("outside \(Int(w)) \(idea.title)") }
                     if areas.indices.contains(where: { a in areas.indices.contains { a < $0 && areas[a].insetBy(dx: 1, dy: 1).intersects(areas[$0]) } }) { problems.append("on each other \(Int(w)) \(idea.title)") }
                 }

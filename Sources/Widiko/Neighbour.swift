@@ -139,7 +139,12 @@ final class Neighbour: ObservableObject {
     func isOverClock(_ widget: Widget) -> Bool {
         guard widget.visible, let widget = Desktop.present(widget), let screen = NSScreen.with(key: widget.screen) else { return false }
         let frame = Desktop.frame(of: widget)
-        return clockAreas(on: screen).contains { let shared = $0.intersection(frame); return !shared.isNull && shared.width > 6 && shared.height > 6 }
+        return clockAreas(on: screen).contains {
+            let shared = $0.intersection(frame)
+            guard !shared.isNull, shared.width > 6, shared.height > 6 else { return false }
+            // Next to a turned widget there are empty corners.
+            return widget.rotation == 0 || (0...100).contains { Desktop.covers(widget, CGPoint(x: shared.minX + shared.width * Double($0 % 10) / 9, y: shared.minY + shared.height * Double($0 / 10) / 10)) }
+        }
     }
 
     /// Two clocks on one screen.

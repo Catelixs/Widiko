@@ -167,7 +167,7 @@ enum Probe {
 
     private static func drawn(_ widget: Widget) -> Data {
         // With room for shadows, on a background with colours: opacity has to show.
-        let renderer = ImageRenderer(content: WidgetView(widget: widget, theme: Store.shared.document.theme, k: widget.scale, stage: .sample).padding(20).background(Scene(theme: Theme.all[5])))
+        let renderer = ImageRenderer(content: WidgetView(widget: widget, theme: Store.shared.document.theme, k: widget.scale, stage: .sample, isPlaced: true).padding(20).background(Scene(theme: Theme.all[5])))
         guard let image = renderer.cgImage, let data = image.dataProvider?.data else { return Data() }
         return data as Data
     }

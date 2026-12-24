@@ -15,7 +15,7 @@ extension Widget {
     /// Another widget in the same place, with the same player.
     func exchanged(for other: Widget) -> Widget {
         var new = other.copied()
-        (new.id, new.centerX, new.centerY, new.screen, new.scale, new.visible, new.isBehind) = (id, centerX, centerY, screen, scale, visible, isBehind)
+        (new.id, new.centerX, new.centerY, new.screen, new.scale, new.visible, new.isBehind, new.rotation) = (id, centerX, centerY, screen, scale, visible, isBehind, rotation)
         if let player = elements.first(where: { $0.kind == .music })?.player { for index in new.elements.indices where new.elements[index].kind == .music { new.elements[index].player = player } }
         return new
     }
@@ -91,6 +91,7 @@ struct DesktopMenu: ViewModifier {
                     (Editor.shared.widgetID, Editor.shared.tab, Editor.shared.isEditing) = (widget.id, .widgets, true)
                     (NSApp.delegate as? AppDelegate)?.openWindow()
                 }
+                TurnMenu(widget: widget)
                 VersionMenu(widget: widget)
                 Button(L("Keep as my own widget")) { Editor.shared.keep(widget) }
             }

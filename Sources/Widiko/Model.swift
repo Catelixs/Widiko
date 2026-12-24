@@ -673,6 +673,8 @@ struct Widget: Codable, Hashable, Identifiable {
     /// place when the resolution changes or a screen is away for a while.
     var screen = ""
     var centerX = 0.5, centerY = 0.5
+    /// In degrees, clockwise, see `Turning.swift`.
+    var rotation = 0.0
 
     static let scales = 0.3...4.0
     var isInteractive: Bool { click != nil || elements.contains { $0.kind.isInteractive || $0.kind == .image && $0.turnsOnClick && $0.photos.count > 1 } }
@@ -691,6 +693,7 @@ struct Widget: Codable, Hashable, Identifiable {
         theme = c.value(.theme, theme); preset = c.value(.preset, preset)
         opacity = c.value(.opacity, opacity); click = c.value(.click, click); isBehind = c.value(.isBehind, isBehind); inset = min(max(0.5, c.value(.inset, inset)), 1)
         screen = c.value(.screen, screen); centerX = c.value(.centerX, centerX); centerY = c.value(.centerY, centerY)
+        rotation = Self.direction(c.value(.rotation, rotation))
         self = withPlainNumbers()
     }
 

@@ -597,7 +597,7 @@ extension Editor {
     func drop(_ urls: [URL], at point: CGPoint) {
         let store = store
         Images.add(urls) { names in
-            if let target = Desktop.present(store.document.widgets).last(where: { Desktop.frame(of: $0).contains(point) && $0.elements.contains { $0.kind == .image } }) {
+            if let target = Desktop.present(store.document.widgets).last(where: { Desktop.covers($0, point) && $0.elements.contains { $0.kind == .image } }) {
                 self.widgetID = target.id
                 return self.give(names, to: target.id)
             }

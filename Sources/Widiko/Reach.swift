@@ -47,7 +47,7 @@ final class Reach {
         if let held, Desktop.shared.panel(held)?.isHeld != true { self.held = nil }
         if let held, let panel = Desktop.shared.panel(held) {
             if panel.isBusy { return }
-            if key, Desktop.frame(of: panel.widget ?? Widget(name: "")).insetBy(dx: -10, dy: -10).contains(point) { return }
+            if key, let widget = panel.widget, Desktop.covers(widget, point, room: Desktop.margin) { return }
         }
         let new = key ? Desktop.shared.widget(at: point) : nil
         hold(new != nil && isDesktop() ? new : nil)

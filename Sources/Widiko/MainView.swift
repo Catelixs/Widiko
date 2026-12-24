@@ -229,6 +229,7 @@ private struct DesktopPage: View {
                     .buttonStyle(.borderedProminent).controlSize(.large)
                 Amount(title: L("Size on desktop"), value: Binding(get: { widget.scale }, set: { new in store.changeWidget(widget.id, group: "scale\(widget.id)") { $0.scale = new } }),
                        range: widget.scaleRange, percent: true)
+                RotationAmount(widget: widget)
                 if wallpaper.canHide(on: widget.screen) {
                     SwitchRow(L("Behind the landscape"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
                         .help(L("The mountains, trees or person on your wallpaper cover a part of the widget."))
@@ -387,6 +388,7 @@ private struct WidgetMenu: View {
         Button(L("Edit…")) { editor.widgetID = widget.id; editor.isEditing = true }
         Button(widget.visible ? L("Hide") : L("Show")) { store.changeWidget(widget.id) { $0.visible.toggle() } }
         Button(L("Duplicate")) { editor.duplicate(widget.id) }
+        TurnMenu(widget: widget)
         VersionMenu(widget: widget)
         Button(L("Keep as my own widget")) { editor.keep(widget) }
         Button(L("Share…")) { DispatchQueue.main.async { Sharing.share(widget, theme: store.document.theme) } }
@@ -450,6 +452,8 @@ private struct DesktopPreview: View {
     @Environment(\.style) private var style
     @Local private var drag: (frame: CGRect, scale: Double, name: String)?
     @Local private var guides: (x: Double?, y: Double?) = (nil, nil)
+    @Local private var isTurning = false
+    @Local private var turnStart = 0.0
 
     var body: some View {
         GeometryReader { space in
@@ -463,7 +467,7 @@ private struct DesktopPreview: View {
                 let here = Desktop.present(store.document.widgets).filter { NSScreen.with(key: $0.screen)?.key == screen?.key }
                 ForEach(here) { widget in
                     let frame = Desktop.frame(of: widget)
-                    WidgetView(widget: widget, theme: store.document.theme, k: widget.scale * k, stage: .canvas, sky: wallpaper.sky(for: widget, k)).allowsHitTesting(false)
+                    WidgetView(widget: widget, theme: store.document.theme, k: widget.scale * k, stage: .canvas, sky: wallpaper.sky(for: widget, k), isPlaced: true).allowsHitTesting(false)
                         .overlay { handle(widget, k, area) }
                         .offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
                 }
@@ -471,7 +475,8 @@ private struct DesktopPreview: View {
                 let chosen = editor.widget.flatMap { $0.visible ? Desktop.present($0) : nil }.flatMap { NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
                 let frame = chosen.map(Desktop.frame) ?? .zero, shows = chosen != nil && drag == nil
                 let spot = { (frame: CGRect) in CGRect(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k, width: frame.width * k, height: frame.height * k) }
-                Tools(frame: spot(frame), space: space.size, others: here.filter { $0.id != chosen?.id }.map { spot(Desktop.frame(of: $0)) }, buttons: [
+                // Off the buttons to turn and resize: those stick out below, or at any side of a turned widget.
+                Tools(frame: chosen?.rotation ?? 0 == 0 ? spot(frame).union(spot(frame).offsetBy(dx: 0, dy: 8)) : spot(frame).insetBy(dx: 0, dy: -16), space: space.size, others: here.filter { $0.id != chosen?.id }.map { spot(Desktop.frame(of: $0)) }, buttons: [
                         .init(icon: "slider.horizontal.3", title: L("Edit widget")) { editor.isEditing = true },
                         .init(icon: "plus.square.on.square", title: L("Duplicate")) { if let id = chosen?.id { editor.duplicate(id) } },
                         .init(icon: "trash", title: L("Remove")) { if let id = chosen?.id { editor.remove(id) } }
@@ -492,7 +497,7 @@ private struct DesktopPreview: View {
 
     private func handle(_ widget: Widget, _ k: Double, _ area: CGRect) -> some View {
         let selected = widget.id == editor.widgetID
-        return Rectangle().fill(Color.white.opacity(0.001))
+        return Rectangle().fill(Color.white.opacity(0.001)).frame(width: widget.size.width * k, height: widget.size.height * k)
             .overlay { if selected { RoundedRectangle(cornerRadius: 4).stroke(style.accentColor, lineWidth: 1.5).padding(-3) } }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("desktop"))
@@ -508,7 +513,27 @@ private struct DesktopPreview: View {
                             .onChanged { resize(widget, $0.translation, k) }.onEnded { _ in end() })
                 }
             }
+            .overlay(alignment: .bottomLeading) {
+                if selected {
+                    TurnButton().offset(x: -15, y: 15).help(L("Drag to rotate, double-click for straight"))
+                        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("desktop"))
+                            .onChanged { turn(widget, $0, k, area) }.onEnded { _ in end() })
+                        .simultaneousGesture(TapGesture(count: 2).onEnded { store.changeWidget(widget.id) { $0.rotation = 0 } })
+                        .accessibilityLabel(L("Rotate"))
+                }
+            }
+            .rotationEffect(.degrees(Widget.drawn(widget.rotation)))
+            .overlay { if selected, isTurning { Degrees(value: widget.rotation) } }
             .accessibilityLabel(widget.name)
+    }
+
+    private func turn(_ widget: Widget, _ drag: DragGesture.Value, _ k: Double, _ area: CGRect) {
+        let first = !isTurning
+        let start = begin(widget)
+        if first { (isTurning, turnStart) = (true, widget.rotation) }
+        let middle = CGPoint(x: (start.frame.midX - area.minX) * k, y: (area.maxY - start.frame.midY) * k)
+        let by = Desktop.angle(drag.location, around: middle) - Desktop.angle(drag.startLocation, around: middle)
+        store.changeWidget(widget.id, group: start.name, within: .infinity) { $0.rotation = Widget.turned(turnStart, by: by, keys: NSEvent.modifierFlags) }
     }
 
     private func begin(_ widget: Widget) -> (frame: CGRect, scale: Double, name: String) {
@@ -538,6 +563,7 @@ private struct DesktopPreview: View {
 
     private func end() {
         drag = nil
+        isTurning = false
         guides = (nil, nil)
     }
 }

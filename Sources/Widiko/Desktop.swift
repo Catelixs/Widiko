@@ -135,10 +135,10 @@ final class Desktop: ObservableObject {
 
     // MARK: Places
 
-    /// The rectangle of the widget itself on the desktop, without its margin.
+    /// The rectangle of the widget itself on the desktop, without its margin. Around all of it when it is turned.
     static func frame(of widget: Widget) -> CGRect {
         let area = NSScreen.with(key: widget.screen)?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let width = widget.width * widget.scale, height = widget.height * widget.scale
+        let (width, height) = (widget.box.width, widget.box.height)
         return CGRect(x: (area.minX + area.width * widget.centerX - width / 2).rounded(),
                       y: (area.minY + area.height * widget.centerY - height / 2).rounded(), width: width, height: height)
     }
@@ -153,12 +153,17 @@ final class Desktop: ObservableObject {
         widget.centerY = min(max((center.y - screen.frame.minY) / screen.frame.height, 0.01), 0.99)
     }
 
-    /// The new place and size when the bottom right corner is dragged; the top left corner stays.
+    /// The new place and size when the bottom right corner is dragged; the top left corner stays. `dy` counts down.
     static func resized(_ widget: Widget, _ start: CGRect, _ scale: Double, dx: Double, dy: Double) -> (CGRect, Double) {
-        let wish = scale * max((start.width + dx) / start.width, (start.height + dy) / start.height)
+        // Along the sides of the widget itself, which may be turned.
+        let a = widget.rotation * .pi / 180, c = widget.rotation == 0 ? 1 : cos(a), s = widget.rotation == 0 ? 0 : sin(a)
+        let along = dx * c + dy * s, down = dy * c - dx * s, wide = widget.width * scale, high = widget.height * scale
+        let wish = scale * max((wide + along) / wide, (high + down) / high)
         let new = min(max(wish, widget.scaleRange.lowerBound), widget.scaleRange.upperBound)
-        let width = widget.width * new, height = widget.height * new
-        return (CGRect(x: start.minX, y: start.maxY - height, width: width, height: height), new)
+        let more = CGSize(width: (widget.width * new - wide) / 2, height: (widget.height * new - high) / 2)
+        let box = Widget.box(CGSize(width: widget.width * new, height: widget.height * new), widget.rotation)
+        let x = start.midX + more.width * c - more.height * s, y = start.midY - more.width * s - more.height * c
+        return (CGRect(x: x - box.width / 2, y: y - box.height / 2, width: box.width, height: box.height), new)
     }
 
     /// Moves a dragged widget a little, so it lines up with the screen or another widget,
@@ -186,7 +191,7 @@ final class Desktop: ObservableObject {
 
     /// The widget that is seen at this place; those that can be clicked lie above the others.
     func widget(at point: CGPoint) -> UUID? {
-        let here = Self.present(Store.shared.document.widgets).filter { panels[$0.id]?.isPaused == false && Self.frame(of: $0).contains(point) }
+        let here = Self.present(Store.shared.document.widgets).filter { panels[$0.id]?.isPaused == false && Self.covers($0, point) }
         return (here.last(where: \.isInteractive) ?? here.last)?.id
     }
 
@@ -201,7 +206,7 @@ private struct ArrangeBar: View {
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(L("Drag to move, drag the corner to resize, double-click to edit")).font(.callout).foregroundColor(.white)
+                Text(L("Drag to move, a corner to resize or rotate, double-click to edit")).font(.callout).foregroundColor(.white)
                 Text(L("Next time you can also hold Option (⌥) above a widget")).font(.caption).foregroundColor(.white.opacity(0.75))
             }
             Button(L("Done"), action: done).buttonStyle(.borderedProminent)
@@ -240,6 +245,9 @@ final class WidgetPanel: NSPanel {
     var isBusy: Bool { grip.isBusy }
     /// The menu of the right mouse button.
     var gripMenu: NSMenu? { grip.makeMenu() }
+    #if DEBUG
+    func pull(_ from: NSPoint, _ to: [NSPoint], _ keys: NSEvent.ModifierFlags = []) { grip.pull(from, to, keys) }
+    #endif
     private var theme = Theme()
     private var sky: SkyMask?
     private let hosting: NSHostingView<WidgetView>
@@ -304,6 +312,8 @@ final class WidgetPanel: NSPanel {
             self.sky = sky
             self.theme = theme
             redraw()
+            // A square that turns keeps its size, but its corners are elsewhere.
+            if arranging || isHeld { invalidateCursorRects(for: grip) }
         }
         let place = Desktop.frame(of: new)
         if !grip.isBusy { put(place) }
@@ -321,13 +331,12 @@ final class WidgetPanel: NSPanel {
 
     func redraw() {
         guard let widget else { return }
-        hosting.rootView = WidgetView(widget: widget, theme: theme, k: widget.scale, sky: sky, isCovered: isPaused)
+        hosting.rootView = WidgetView(widget: widget, theme: theme, k: widget.scale, sky: sky, isCovered: isPaused, isPlaced: true)
     }
 
-    /// Shows the size while dragging the corner, before it is saved.
-    func preview(scale: Double, _ place: CGRect) {
-        guard let widget else { return }
-        hosting.rootView = WidgetView(widget: widget, theme: theme, k: scale)
+    /// Shows the size and the turn while dragging a corner, before it is saved.
+    func preview(_ new: Widget, _ place: CGRect) {
+        hosting.rootView = WidgetView(widget: new, theme: theme, k: new.scale, isPlaced: true)
         put(place)
     }
 
@@ -342,10 +351,11 @@ final class WidgetPanel: NSPanel {
 
 /// Lies over a widget while arranging, or while Option is held above it: shows its edge and handles the mouse.
 private final class GripView: NSView {
+    private enum Hold { case move, resize, turn }
     private unowned let desktop: Desktop
     weak var panel: WidgetPanel?
-    private var start: (mouse: NSPoint, frame: CGRect, scale: Double, resizes: Bool)?
-    private var last: (frame: CGRect, scale: Double)?
+    private var start: (mouse: NSPoint, frame: CGRect, widget: Widget, hold: Hold)?
+    private var last: (frame: CGRect, widget: Widget)?
     var isBusy: Bool { start != nil }
 
     init(desktop: Desktop) {
@@ -355,12 +365,20 @@ private final class GripView: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    private var edge: CGRect { bounds.insetBy(dx: Desktop.margin - 3, dy: Desktop.margin - 3) }
+    private var widget: Widget? { last?.widget ?? panel?.widget }
+    /// Around the middle of this view, upright.
+    private var edge: CGRect { let size = widget?.size ?? .zero; return CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height).insetBy(dx: -3, dy: -3) }
     private var corner: CGRect { CGRect(x: edge.maxX - 8, y: edge.minY - 8, width: 16, height: 16) }
+    private var turner: CGRect { CGRect(x: edge.minX - 13, y: edge.minY - 13, width: 20, height: 20) }
+    /// From there to this view. The mouse counts up, so clockwise is less.
+    private var turned: CGAffineTransform { CGAffineTransform(translationX: bounds.midX, y: bounds.midY).rotated(by: -(widget?.rotation ?? 0) * .pi / 180) }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        context.saveGState()
+        context.concatenate(turned)
         // Nearly invisible, but it makes the whole widget react to the mouse.
         NSColor.black.withAlphaComponent(0.02).setFill()
         edge.fill()
@@ -372,53 +390,103 @@ private final class GripView: NSView {
         NSColor.white.setFill()
         dot.fill()
         dot.stroke()
+        let round = NSBezierPath(ovalIn: turner.insetBy(dx: 1, dy: 1))
+        NSColor.controlAccentColor.setFill()
+        round.fill()
+        NSColor.white.setStroke()
+        round.lineWidth = 1.5
+        round.stroke()
+        Self.arrows?.draw(in: turner.insetBy(dx: 4.5, dy: 4.5))
+        context.restoreGState()
+        if start?.hold == .turn, let widget {
+            let text = NSAttributedString(string: Degrees.text(widget.rotation), attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.white]), size = text.size()
+            let pill = CGRect(x: bounds.midX - size.width / 2 - 9, y: bounds.midY - size.height / 2 - 4, width: size.width + 18, height: size.height + 8)
+            NSColor.black.withAlphaComponent(0.8).setFill()
+            NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+            text.draw(at: CGPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+        }
     }
 
+    private static let arrows = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 9, weight: .bold).applying(.init(paletteColors: [.white])))
+
     override func resetCursorRects() {
-        addCursorRect(edge, cursor: .openHand)
-        addCursorRect(corner, cursor: .crosshair)
+        addCursorRect(bounds.insetBy(dx: Desktop.margin - 3, dy: Desktop.margin - 3), cursor: .openHand)
+        // Cursors only know upright rectangles.
+        addCursorRect(corner.applying(turned), cursor: .crosshair)
+        addCursorRect(turner.applying(turned), cursor: .pointingHand)
+    }
+
+    private func hold(at place: NSPoint) -> Hold {
+        let point = place.applying(turned.inverted())
+        if turner.insetBy(dx: -3, dy: -3).contains(point) { return .turn }
+        return corner.insetBy(dx: -6, dy: -6).contains(point) ? .resize : .move
     }
 
     override func mouseDown(with event: NSEvent) {
         guard let widget = panel?.widget else { return }
+        let hold = hold(at: convert(event.locationInWindow, from: nil))
+        last = nil
         if event.clickCount == 2 {
             start = nil
-            desktop.onEdit?(widget.id)
+            if hold == .turn { Store.shared.changeWidget(widget.id) { $0.rotation = 0 } } else { desktop.onEdit?(widget.id) }
             return
         }
-        let point = convert(event.locationInWindow, from: nil)
-        start = (NSEvent.mouseLocation, Desktop.frame(of: widget), widget.scale, corner.insetBy(dx: -6, dy: -6).contains(point))
-        last = nil
+        start = (NSEvent.mouseLocation, Desktop.frame(of: widget), widget, hold)
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        guard let start, let panel, let widget = panel.widget else { return }
-        let dx = NSEvent.mouseLocation.x - start.mouse.x, dy = NSEvent.mouseLocation.y - start.mouse.y
-        if start.resizes {
-            let (frame, scale) = Desktop.resized(widget, start.frame, start.scale, dx: dx, dy: -dy)
-            panel.preview(scale: scale, frame)
-            last = (frame, scale)
-        } else {
+    override func mouseDragged(with event: NSEvent) { drag(to: NSEvent.mouseLocation, event.modifierFlags) }
+
+    func drag(to mouse: NSPoint, _ keys: NSEvent.ModifierFlags) {
+        guard let start, let panel else { return }
+        let dx = mouse.x - start.mouse.x, dy = mouse.y - start.mouse.y
+        var new = start.widget
+        switch start.hold {
+        case .resize:
+            let (frame, scale) = Desktop.resized(new, start.frame, new.scale, dx: dx, dy: -dy)
+            new.scale = scale
+            last = (frame, new)
+            panel.preview(new, frame)
+        case .turn:
+            let middle = CGPoint(x: start.frame.midX, y: start.frame.midY)
+            // Counting up instead of down makes it the other way around.
+            new.rotation = Widget.turned(new.rotation, by: Desktop.angle(start.mouse, around: middle) - Desktop.angle(mouse, around: middle), keys: keys)
+            let box = new.box, frame = CGRect(x: middle.x - box.width / 2, y: middle.y - box.height / 2, width: box.width, height: box.height)
+            last = (frame, new)
+            panel.preview(new, frame)
+        case .move:
             let moved = start.frame.offsetBy(dx: dx, dy: dy)
             // Hold Command to place it freely.
-            let frame = event.modifierFlags.contains(.command) ? moved : desktop.snap(moved, moving: widget.id).frame
+            let frame = keys.contains(.command) ? moved : desktop.snap(moved, moving: new.id).frame
+            last = (frame, new)
             panel.put(frame)
-            last = (frame, start.scale)
         }
     }
 
-    override func mouseUp(with event: NSEvent) {
+    override func mouseUp(with event: NSEvent) { drop() }
+
+    #if DEBUG
+    /// A drag from one place on the screen to another; the real mouse stays where it is.
+    func pull(_ from: NSPoint, _ to: [NSPoint], _ keys: NSEvent.ModifierFlags) {
+        guard let window, let widget = panel?.widget else { return }
+        start = (from, Desktop.frame(of: widget), widget, hold(at: convert(window.convertPoint(fromScreen: from), from: nil)))
+        to.forEach { drag(to: $0, keys) }
+        drop()
+    }
+    #endif
+
+    private func drop() {
         start = nil
         guard let last, let id = panel?.widget?.id else { return }
         self.last = nil
         Store.shared.changeWidget(id) {
-            $0.scale = last.scale
+            ($0.scale, $0.rotation) = (last.widget.scale, last.widget.rotation)
             Desktop.place(&$0, at: last.frame)
         }
         // At the edge of the screen its place may not have changed, while the window did move.
         if let panel, let widget = Store.shared.widget(id) { panel.put(Desktop.frame(of: widget)) }
         // While its corner was dragged it had no foreground of the wallpaper.
         panel?.redraw()
+        window?.invalidateCursorRects(for: self)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { makeMenu() }
@@ -432,6 +500,15 @@ private final class GripView: NSView {
         }
         add(L("Edit…"), #selector(edit))
         add(L("Duplicate"), #selector(duplicate))
+        let turns = NSMenu()
+        for (index, turn) in QuarterTurn.allCases.enumerated() {
+            let item = NSMenuItem(title: turn.title, action: #selector(quarter), keyEquivalent: "")
+            (item.target, item.tag) = (self, index)
+            turns.addItem(item)
+        }
+        let turning = NSMenuItem(title: L("Rotate"), action: nil, keyEquivalent: "")
+        turning.submenu = turns
+        menu.addItem(turning)
         let versions = panel?.widget?.versions ?? []
         if !versions.isEmpty {
             let list = NSMenu()
@@ -466,6 +543,7 @@ private final class GripView: NSView {
     @objc private func edit() { if let id = panel?.widget?.id { desktop.onEdit?(id) } }
     @objc private func moveToScreen(_ item: NSMenuItem) { if let id = panel?.widget?.id, let key = item.representedObject as? String { Editor.shared.move(id, to: key) } }
     @objc private func exchange(_ item: NSMenuItem) { if let id = panel?.widget?.id, let other = item.representedObject as? Widget { Editor.shared.exchange(id, for: other) } }
+    @objc private func quarter(_ item: NSMenuItem) { if let id = panel?.widget?.id { Store.shared.changeWidget(id) { $0.rotation = QuarterTurn.allCases[item.tag].from($0.rotation) } } }
     @objc private func keep() { if let widget = panel?.widget { Editor.shared.keep(widget) } }
     @objc private func hide() { if let id = panel?.widget?.id { Store.shared.changeWidget(id) { $0.visible = false } } }
     @objc private func duplicate() { if let id = panel?.widget?.id { Editor.shared.duplicate(id) } }

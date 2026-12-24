@@ -409,7 +409,7 @@ struct CanvasView: View {
                 }
             }
             .frame(width: element.width * k, height: element.height * k)
-            .rotationEffect(.degrees(element.rotation))
+            .rotationEffect(.degrees(Widget.drawn(element.rotation)))
             .position(x: (element.x + element.width / 2) * k, y: (element.y + element.height / 2) * k)
             .accessibilityLabel(element.kind.title).accessibilityAddTraits(selected ? .isSelected : [])
     }

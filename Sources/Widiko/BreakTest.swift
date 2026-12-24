@@ -57,7 +57,7 @@ enum BreakTest {
     private static func draw(_ widget: Widget) {
         let size = CGSize(width: widget.width * widget.scale, height: widget.height * widget.scale)
         _ = Desktop.frame(of: widget)
-        let view = NSHostingView(rootView: WidgetView(widget: widget, theme: Theme(), k: widget.scale))
+        let view = NSHostingView(rootView: WidgetView(widget: widget, theme: Theme(), k: widget.scale, isPlaced: true))
         view.frame = CGRect(origin: .zero, size: CGSize(width: min(size.width, 400), height: min(size.height, 400)))
         view.layoutSubtreeIfNeeded()
         if let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) { view.cacheDisplay(in: view.bounds, to: picture) }

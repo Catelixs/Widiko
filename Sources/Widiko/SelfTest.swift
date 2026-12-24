@@ -748,6 +748,17 @@ enum MouseTest {
                 NSApp.postEvent(event, atStart: false)
             }
         }
+        /// In the middle of a turned widget.
+        func onDesktopTurned(_ index: Int) {
+            guard let panel = Desktop.shared.panel(store.document.widgets[index].id) else { return }
+            click(panel.frame.width / 2, panel.frame.height / 2, panel)
+        }
+        /// The round button at the corner of the first widget in the preview, when it is straight.
+        func turner() -> (Double, Double) {
+            guard let area = NSScreen.with(key: store.document.widgets[0].screen)?.frame else { return (0, 0) }
+            let frame = Desktop.frame(of: store.document.widgets[0]), k = 774.0 / area.width
+            return (20 + (frame.minX - area.minX) * k - 3, 58 + (area.maxY - frame.minY) * k + 3)
+        }
         /// A button in the small bar above the first widget in the preview.
         func tool(_ index: Int) {
             guard let area = NSScreen.with(key: store.document.widgets[0].screen)?.frame else { return }
@@ -828,10 +839,10 @@ enum MouseTest {
             ({ let place = inside(-8, -8); click(place.x, place.y) }, { check("a click next to it chooses nothing", editor.chosen.isEmpty && editor.isEditing && store.document == before); store.undo() }),
             ({ click(1076, 699) }, { check("Done goes back", !editor.isEditing) }),
             ({ editor.widgetID = store.document.widgets[0].id; before = store.document }, {}),
-            ({ click(887, 285) }, { check("Find match gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
-            ({ click(887, 285) }, { check("Find match again gives another one", store.document != before && !editor.isEditing); before = store.document }),
-            ({ click(1020, 285) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); before = store.document }),
-            ({ click(865, 516) }, { check("click on another version changes to it", store.document.widgets[0].id == before.widgets[0].id && store.document.widgets[0].preset == before.widgets[0].versions[0].preset && store.document.widgets[0].centerX == before.widgets[0].centerX); store.undo(); store.undo(); store.undo(); store.undo(); editor.isEditing = true; editor.widgetPage = .background; editor.widgetID = store.document.widgets[2].id }),
+            ({ click(887, 333) }, { check("Find match gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
+            ({ click(887, 333) }, { check("Find match again gives another one", store.document != before && !editor.isEditing); before = store.document }),
+            ({ click(1020, 333) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); before = store.document }),
+            ({ click(865, 551) }, { check("click on another version changes to it", store.document.widgets[0].id == before.widgets[0].id && store.document.widgets[0].preset == before.widgets[0].versions[0].preset && store.document.widgets[0].centerX == before.widgets[0].centerX); store.undo(); store.undo(); store.undo(); store.undo(); editor.isEditing = true; editor.widgetPage = .background; editor.widgetID = store.document.widgets[2].id }),
             ({ store.changeWidget(editor.widgetID!) { $0.backdrop.shape = .hexagon; $0.fitShape() } }, {}),
             ({ click(866, 155) }, { check("the arrow next to a setting brings it back", editor.widget.map { $0.backdrop.shape == .rounded && $0.inset == 1 } == true); store.undo(); store.undo(); editor.isEditing = false; editor.widgetPage = .style; editor.widgetID = store.document.widgets[0].id; before = store.document }),
             ({ tool(2) }, { check("the bin on the preview removes the widget", store.document.widgets.count == before.widgets.count - 1 && !store.document.widgets.contains { $0.id == before.widgets[0].id }); store.undo(); editor.widgetID = nil }),
@@ -902,6 +913,57 @@ enum MouseTest {
                 check("back again, and let go", panel(0)?.ignoresMouseEvents == true && reach.held == nil)
             }),
             ({ editor.isEditing = false; Desktop.shared.onEdit?(store.document.widgets[0].id) }, { check("edit from the desktop opens the editor", editor.isEditing && editor.widgetID == store.document.widgets[0].id && window.isVisible); editor.isEditing = false }),
+            // Turn it on the desktop itself, with the round button at its corner.
+            ({ store.change { $0.widgets = ["Clock with date", "Note"].map { Presets.widget($0).copied() }; $0.widgets[0].centerX = 0.3; $0.widgets[1].centerX = 0.7 }; Desktop.shared.setArranging(true) }, {
+                func widget() -> Widget { store.document.widgets[0] }
+                /// A place on the widget, from its middle, right and down, however it is turned.
+                func spot(_ x: Double, _ y: Double, _ degrees: Double? = nil) -> CGPoint {
+                    let frame = Desktop.frame(of: widget()), a = (degrees ?? widget().rotation) * .pi / 180
+                    return CGPoint(x: frame.midX + x * cos(a) - y * sin(a), y: frame.midY - x * sin(a) - y * cos(a))
+                }
+                let panel = Desktop.shared.panel(widget().id), size = widget().size, x = -size.width / 2 - 5, y = size.height / 2 + 5, old = Desktop.frame(of: widget())
+                before = store.document
+                panel?.pull(spot(x, y), stride(from: 5.0, through: 30, by: 5).map { spot(x, y, $0) })
+                check("turn a widget on the desktop", widget().rotation == 30 && abs(Desktop.frame(of: widget()).midX - old.midX) < 1.5 && widget().scale == before.widgets[0].scale)
+                // macOS puts windows on whole points.
+                let room = Desktop.frame(of: widget()).insetBy(dx: -Desktop.margin, dy: -Desktop.margin)
+                check("its window is large enough", panel.map { $0.frame.insetBy(dx: -1, dy: -1).contains(room) && room.insetBy(dx: -1, dy: -1).contains($0.frame) } == true)
+                panel?.pull(spot(x, y), [spot(x, y, 200)])
+                check("over the top", widget().rotation == -160)
+                let scale = widget().scale, still = spot(-size.width / 2, -size.height / 2), corner = spot(size.width / 2, size.height / 2)
+                panel?.pull(corner, [spot(size.width / 2 + 40, size.height / 2 + 40)])
+                let grown = widget().size, kept = spot(-grown.width / 2, -grown.height / 2)
+                check("resize a turned widget", widget().scale > scale && widget().rotation == -160 && hypot(kept.x - still.x, kept.y - still.y) < 2.5)
+                let place = Desktop.frame(of: widget())
+                panel?.pull(spot(0, 0), [CGPoint(x: spot(0, 0).x + 60, y: spot(0, 0).y - 40)], .command)
+                check("move a turned widget", abs(Desktop.frame(of: widget()).midX - place.midX - 60) < 1.5 && abs(Desktop.frame(of: widget()).midY - place.midY + 40) < 1.5)
+                for _ in 0..<4 { store.undo() }
+                check("every step can be undone", store.document == before)
+                if let turns = panel?.gripMenu?.items.first(where: { $0.title == L("Rotate") })?.submenu {
+                    turns.performActionForItem(at: 0)
+                    check("a quarter from the menu", widget().rotation == 90)
+                    turns.performActionForItem(at: 2)
+                    check("and straight again", widget().rotation == 0)
+                } else { check("the menu can turn", false) }
+                Desktop.shared.setArranging(false)
+                store.changeWidget(store.document.widgets[1].id) { $0.rotation = 25 }
+            }),
+            ({ onDesktopTurned(1) }, {
+                let panel = Desktop.shared.panel(store.document.widgets[1].id)
+                check("a click in a turned note takes the keyboard", panel?.firstResponder is NSTextView)
+                type("schuin", panel)
+            }),
+            ({}, { check("write in a turned note", Live.shared.note(part(1).id) == "schuin"); editor.tab = .widgets; editor.isEditing = false; editor.widgetID = store.document.widgets[0].id }),
+            // The same button in the preview.
+            ({ before = store.document; let (x, y) = turner(); drag(x, y, 60, 40) }, {
+                check("turn a widget in the preview", store.document.widgets[0].rotation != 0 && store.document.widgets[0].scale == before.widgets[0].scale && abs(store.document.widgets[0].centerX - before.widgets[0].centerX) < 0.002)
+                Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("gedraaid.png"))
+                store.undo()
+                check("one undo puts it straight", store.document == before)
+            }),
+            ({ let (x, y) = turner(); click(x, y) }, { check("a click on the button turns nothing", store.document == before) }),
+            ({ click(1065, 213) }, { (window.firstResponder as? NSTextView)?.selectAll(nil); type("270\r") }),
+            ({}, { check("type the degrees", store.document.widgets[0].rotation == -90); window.makeFirstResponder(nil) }),
             ({ store.change { $0.widgets = ["Three in a row", "Cat"].map { Presets.widget($0).copied() } } }, {}),
             ({ editor.tab = .widgets; editor.chooseNothing() }, {}),
             ({ click(861, 700) }, { check("the page with desktops opens", editor.isChoosing) }),

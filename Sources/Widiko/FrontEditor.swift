@@ -300,7 +300,7 @@ extension Editor {
             Color.clear
             ForEach(behind) { widget in
                 let frame = Desktop.frame(of: widget)
-                WidgetView(widget: widget, theme: self.store.document.theme, k: widget.scale * k, stage: .picture).offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
+                WidgetView(widget: widget, theme: self.store.document.theme, k: widget.scale * k, stage: .picture, isPlaced: true).offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
             }
         }.frame(width: area.width * k, height: area.height * k).clipped())
         renderer.scale = 2

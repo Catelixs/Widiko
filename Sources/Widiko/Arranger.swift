@@ -173,7 +173,7 @@ struct Arranger {
         if !own.isEmpty {
             // What is about as high goes next to each other, the largest first.
             let all = own.map { old in var new = old; new.screen = key; new.scale = max(Widget.scales.lowerBound, old.scale * scale); return new }
-            func size(_ widget: Widget) -> CGSize { CGSize(width: widget.width * widget.scale, height: widget.height * widget.scale) }
+            func size(_ widget: Widget) -> CGSize { widget.box }
             let widest = max(356 * scale, all.map { size($0).width }.max() ?? 0)
             for widget in all.sorted(by: { ($0.elements.contains { $0.kind == .time } ? 1 : 0, size($0).height, size($0).width) > ($1.elements.contains { $0.kind == .time } ? 1 : 0, size($1).height, size($1).width) }) {
                 if let last = rows.indices.last, abs(size(rows[last][0]).height - size(widget).height) < 2, rows[last].reduce(0, { $0 + size($1).width + Self.gap * scale }) + size(widget).width <= widest + 1 { rows[last].append(widget) } else { rows.append([widget]) }
@@ -196,12 +196,12 @@ struct Arranger {
 
     /// Below each other, from the top; the corner is at the lower left.
     private func stack(_ rows: [[Widget]], _ scale: Double) -> [Piece] {
-        let gap = Self.gap * scale, high = rows.map { row in row.map { $0.height * $0.scale }.max() ?? 0 }, height = high.reduce(-gap) { $0 + $1 + gap }
+        let gap = Self.gap * scale, high = rows.map { row in row.map(\.box.height).max() ?? 0 }, height = high.reduce(-gap) { $0 + $1 + gap }
         var top = height, pieces: [Piece] = []
         for (index, row) in rows.enumerated() {
             var x = 0.0
             for widget in row {
-                let size = CGSize(width: widget.width * widget.scale, height: widget.height * widget.scale)
+                let size = widget.box
                 pieces.append((widget, CGRect(x: x, y: top - size.height, width: size.width, height: size.height)))
                 x += size.width + gap
             }
@@ -215,7 +215,7 @@ struct Arranger {
         let all = rows.flatMap { $0 }, tall = own.isEmpty ? all.filter { $0.height * $0.scale > 100 * scale } : all
         var x = 0.0
         return (tall.isEmpty ? all : tall).map { widget in
-            let size = CGSize(width: widget.width * widget.scale, height: widget.height * widget.scale)
+            let size = widget.box
             defer { x += size.width + Self.gap * scale }
             return (widget, CGRect(origin: CGPoint(x: x, y: 0), size: size))
         }

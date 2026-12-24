@@ -319,7 +319,7 @@ struct DesktopPicture: View {
             if let screen { VeliekoClockView(screen: screen, k: k) }
             ForEach(widgets) { widget in
                 let frame = Desktop.frame(of: widget)
-                WidgetView(widget: widget, theme: theme, k: widget.scale * k, stage: stage).offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
+                WidgetView(widget: widget, theme: theme, k: widget.scale * k, stage: stage, isPlaced: true).offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading).clipped()
