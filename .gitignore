@@ -3,3 +3,9 @@
 .build/
 dist/
 *.app/
+
+# Notes that stay on this Mac
+CLAUDE.md
+docs/PLAN*.md
+docs/RELEASE-*.md
+docs/TESTPANEL-*.md
