@@ -888,6 +888,16 @@ enum MouseTest {
                 if let menu = panel(0)?.gripMenu, let index = menu.items.firstIndex(where: { $0.title == L("Hide") }) { menu.performActionForItem(at: index) }
                 check("hide it from that menu", store.document.widgets[0].visible == false && panel(0) == nil)
                 store.undo()
+                all.indices.forEach { panel($0)?.isPaused = false }
+                // Taken away and brought back while the key is still down.
+                reach.look(at: places[0], key: true) { true }
+                check("held again after undo", reach.held == all[0].id && panel(0)?.isHeld == true && panel(0)?.ignoresMouseEvents == false)
+                store.change { $0.widgets = [] }
+                reach.look(at: places[0], key: true) { true }
+                check("nothing left to hold", reach.held == nil)
+                store.undo()
+                all.indices.forEach { panel($0)?.isPaused = false }
+                for step in 0..<1000 { reach.look(at: places[step % 2], key: step % 3 != 0) { true } }
                 reach.look(at: .zero, key: false) { true }
                 check("back again, and let go", panel(0)?.ignoresMouseEvents == true && reach.held == nil)
             }),

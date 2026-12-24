@@ -2,6 +2,11 @@ import Combine
 import Foundation
 import SwiftUI
 
+extension Double {
+    /// Rounded. A number that is too large for a whole number would stop Widiko, and what comes from outside can be anything.
+    var whole: Int { isFinite ? Int(Swift.min(Swift.max(self, -1e9), 1e9).rounded()) : 0 }
+}
+
 struct Place: Codable, Equatable, Hashable {
     var name: String
     var latitude: Double, longitude: Double
@@ -72,7 +77,7 @@ struct Forecast: Codable, Equatable {
         }
     }
 
-    static func degrees(_ value: Double) -> String { "\(Int(value.rounded()))°" }
+    static func degrees(_ value: Double) -> String { "\(value.whole)°" }
 
     func text(_ part: WeatherPart, now: Date = Date()) -> String {
         // After midnight the first day is yesterday.
@@ -87,7 +92,7 @@ struct Forecast: Codable, Equatable {
         case .condition: return Self.words(code)
         case .highLow: return today.map { "↑\(Self.degrees($0.high)) ↓\(Self.degrees($0.low))" } ?? "–"
         case .rain: return today?.rain.map { "\($0)%" } ?? "–"
-        case .wind: return "\(Int(wind.rounded())) \(isMetric ? L("km/h") : "mph")"
+        case .wind: return "\(wind.whole) \(isMetric ? L("km/h") : "mph")"
         case .humidity: return "\(humidity)%"
         case .place: return place.name
         case .sunrise: return clock(today?.sunrise)
@@ -231,10 +236,10 @@ final class Weather: ObservableObject {
                 // 0 means the sun does not rise or set that day.
                 func time(_ list: [Double?]) -> Date? { at(list).flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil } }
                 return Forecast.Day(date: Date(timeIntervalSince1970: daily.time[i]), code: code, high: high, low: low,
-                                    rain: at(daily.precipitation_probability_max).map { Int($0) }, sunrise: time(daily.sunrise), sunset: time(daily.sunset))
+                                    rain: at(daily.precipitation_probability_max).map { $0.whole }, sunrise: time(daily.sunrise), sunset: time(daily.sunset))
             }
             return Forecast(place: place, fetched: Date(), temperature: current.temperature_2m, feels: current.apparent_temperature, wind: current.wind_speed_10m,
-                            humidity: Int(current.relative_humidity_2m), code: current.weather_code, isDay: current.is_day == 1, isMetric: metric, offset: utc_offset_seconds, days: days)
+                            humidity: current.relative_humidity_2m.whole, code: current.weather_code, isDay: current.is_day == 1, isMetric: metric, offset: utc_offset_seconds, days: days)
         }
     }
 

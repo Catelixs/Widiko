@@ -46,7 +46,8 @@ struct SharedFile: Codable {
             guard let url = Images.url(name), let data = try? Data(contentsOf: url) else { continue }
             size += data.count
             if size > Self.largest * 2 / 3 { throw Problem.tooLarge }
-            images[name] = data
+            // Added before Widiko took out what a moving picture tells about its maker.
+            images[name] = Images.isMoving(name) ? Moving.plain(data, url.pathExtension) ?? data : data
         }
     }
 
@@ -61,13 +62,16 @@ struct SharedFile: Codable {
     // MARK: Reading one
 
     static func read(_ url: URL) throws -> SharedFile {
-        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw Problem.unreadable }
+        // A link says how long the link is, and reading a pipe or a device never ends.
+        let url = url.resolvingSymlinksInPath()
+        guard let facts = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), facts.isRegularFile == true, let size = facts.fileSize else { throw Problem.unreadable }
         guard size <= largest else { throw Problem.tooLarge }
         guard let data = try? Data(contentsOf: url) else { throw Problem.unreadable }
         return try read(data)
     }
 
     static func read(_ data: Data) throws -> SharedFile {
+        guard try isWithinReason(data) else { throw Problem.tooLarge }
         guard var file = try? PropertyListDecoder().decode(SharedFile.self, from: data) else { throw Problem.unreadable }
         guard file.format <= newest else { throw Problem.newer }
         // Numbers that are no numbers cannot be written this way, so what comes back only has real ones.
@@ -78,6 +82,27 @@ struct SharedFile: Codable {
         return file
     }
 
+    /// In these files a list can hold the same item a million times and still be tiny. Looking at it costs nothing, making
+    /// a widget of every item would fill the memory of the Mac. So it is counted first.
+    private static func isWithinReason(_ data: Data) throws -> Bool {
+        guard let all = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else { throw Problem.unreadable }
+        let widgets = all["widgets"] as? [Any] ?? []
+        guard widgets.count <= 1000, (all["images"] as? [String: Any])?.count ?? 0 <= 2000 else { return false }
+        var parts = 0, room = 1_000_000
+        for widget in widgets {
+            parts += ((widget as? [String: Any])?["elements"] as? [Any])?.count ?? 0
+            guard parts <= 20_000 else { return false }
+        }
+        func count(_ item: Any, _ depth: Int) -> Bool {
+            room -= 1
+            guard room > 0, depth < 30 else { return false }
+            if let list = item as? NSArray { return list.count < room && list.allSatisfy { count($0, depth + 1) } }
+            if let table = item as? NSDictionary { return table.count < room && table.allValues.allSatisfy { count($0, depth + 1) } }
+            return true
+        }
+        return count(all, 0)
+    }
+
     /// Everything new: ids, names of photos, and a size that suits this screen. Takes a while with many photos.
     func unpacked(screens: [(key: String, size: CGSize)]) -> SavedDesktop {
         var names: [String: String] = [:]
@@ -86,7 +111,7 @@ struct SharedFile: Codable {
             autoreleasepool {
                 let file = FileManager.default.temporaryDirectory.appendingPathComponent("widiko-\(UUID()).\(name.hasSuffix(".gif") ? "gif" : "image")")
                 defer { try? FileManager.default.removeItem(at: file) }
-                if (try? data.write(to: file)) != nil, let new = Images.add(file) { names[name] = new }
+                if (try? data.write(to: file)) != nil, let new = Images.add(file, most: 40_000_000) { names[name] = new }
             }
         }
         let here = screens.first?.size ?? .zero, factor = width > 0 && height > 0 && here.width > 0 ? min(max(min(here.width / width, here.height / height), 0.4), 1.6) : 1
@@ -116,22 +141,34 @@ extension Widget {
         return new
     }
 
-    /// Nothing so large that drawing it would take forever.
-    func withinReason() -> Widget {
+    /// No number so large that drawing it would take forever, or stop Widiko. For every widget that is read, also from the own file.
+    func withPlainNumbers() -> Widget {
         var new = self
-        new.elements = new.elements.prefix(100).map { element in
-            var part = element
+        for index in new.elements.indices {
+            var part = new.elements[index]
             for path: WritableKeyPath<Element, Double> in [\.x, \.y, \.width, \.height] { part[keyPath: path] = min(max(part[keyPath: path], -4000), 4000) }
             for path: WritableKeyPath<Element, Double> in [\.fontSize, \.lineWidth, \.cornerRadius, \.shadowSize, \.spacing, \.lineSpacing, \.borderWidth, \.boxRadius, \.boxPadding, \.blur, \.rowSpace, \.swatchSize, \.iconSize, \.handWidth, \.rotation, \.angle] {
                 part[keyPath: path] = min(max(part[keyPath: path], -1000), 1000)
             }
             (part.width, part.height) = (max(1, part.width), max(1, part.height))
             (part.blur, part.shadowSize) = (min(part.blur, 200), min(part.shadowSize, 200))
+            new.elements[index] = part
+        }
+        for path: WritableKeyPath<Widget, Double> in [\.backdrop.cornerRadius, \.backdrop.borderWidth, \.backdrop.shadowSize, \.backdrop.imageBlur] { new[keyPath: path] = min(max(new[keyPath: path], 0), 500) }
+        // The slider ends at 40.
+        new.backdrop.shadowSize = min(new.backdrop.shadowSize, 100)
+        (new.centerX, new.centerY) = (min(max(new.centerX, 0.01), 0.99), min(max(new.centerY, 0.01), 0.99))
+        return new
+    }
+
+    /// From someone else: also not too many parts, and no endless texts.
+    func withinReason() -> Widget {
+        var new = self
+        new.elements = new.elements.prefix(100).map { element in
+            var part = element
             (part.text, part.before, part.after, part.pattern) = (String(part.text.prefix(5000)), String(part.before.prefix(200)), String(part.after.prefix(200)), String(part.pattern.prefix(100)))
             return part
         }
-        for path: WritableKeyPath<Widget, Double> in [\.backdrop.cornerRadius, \.backdrop.borderWidth, \.backdrop.shadowSize, \.backdrop.imageBlur] { new[keyPath: path] = min(max(new[keyPath: path], 0), 500) }
-        (new.centerX, new.centerY) = (min(max(new.centerX, 0.01), 0.99), min(max(new.centerY, 0.01), 0.99))
         new.name = String(new.name.prefix(60))
         return new
     }

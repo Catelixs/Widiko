@@ -691,6 +691,7 @@ struct Widget: Codable, Hashable, Identifiable {
         theme = c.value(.theme, theme); preset = c.value(.preset, preset)
         opacity = c.value(.opacity, opacity); click = c.value(.click, click); isBehind = c.value(.isBehind, isBehind); inset = min(max(0.5, c.value(.inset, inset)), 1)
         screen = c.value(.screen, screen); centerX = c.value(.centerX, centerX); centerY = c.value(.centerY, centerY)
+        self = withPlainNumbers()
     }
 
     /// The design of the ready-made widget again. What someone filled in (names, photos, places) stays.

@@ -16,7 +16,7 @@ enum Images {
     static let most = 200
     private static let largestFile = 150 << 20
 
-    static func url(_ name: String) -> URL? { name.isEmpty || name.contains("/") ? nil : folder.appendingPathComponent(name) }
+    static func url(_ name: String) -> URL? { name.isEmpty || name.hasPrefix(".") || name.contains("/") ? nil : folder.appendingPathComponent(name) }
 
     /// Pictures that move are kept as they are, and are recognised by their name.
     static func isMoving(_ name: String) -> Bool { name.contains(".moving.") }
@@ -79,8 +79,8 @@ enum Images {
         return wide > 0 && high > 0 && wide <= most / high
     }
 
-    private static func picture(_ source: CGImageSource, _ pixels: Int) -> CGImage? {
-        guard isWithinReason(source) else { return nil }
+    private static func picture(_ source: CGImageSource, _ pixels: Int, _ most: Int = 300_000_000) -> CGImage? {
+        guard isWithinReason(source, most) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: pixels
         ]
@@ -88,15 +88,17 @@ enum Images {
     }
 
     /// Stores a copy that is no larger than needed, without hidden details such as the location.
-    static func add(_ url: URL) -> String? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = picture(source, 2048) else { return nil }
+    /// A photo in a shared file was made smaller already, so there `most` is lower.
+    static func add(_ url: URL, most: Int = 300_000_000) -> String? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let image = picture(source, 2048, most) else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let type = CGImageSourceGetType(source).flatMap { UTType($0 as String) }
         // A GIF, or another picture that moves. Other files with more pictures are photos with extras.
         if CGImageSourceGetCount(source) > 1, let type, let end = [UTType.gif: "gif", .png: "png", .webP: "webp"][type],
-           let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largestFile, isWithinReason(source, 40_000_000) {
+           let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largestFile, isWithinReason(source, 40_000_000),
+           let plain = (try? Data(contentsOf: url)).flatMap({ Moving.plain($0, end) }) {
             let name = UUID().uuidString + ".moving." + end
-            return (try? FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(name))) == nil ? nil : name
+            return (try? plain.write(to: folder.appendingPathComponent(name))) == nil ? nil : name
         }
         let opaque = [.none, .noneSkipLast, .noneSkipFirst].contains(image.alphaInfo)
         let name = UUID().uuidString + (opaque ? ".jpg" : ".png")
