@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { Images.prune() }
         }
         // Never quietly: someone would think it was all gone.
-        let damaged = [(Live.shared.isDamaged, L("your notes, habits and other contents")), (Desktops.shared.isDamaged, L("your kept desktops")), (SavedSteps.shared.isDamaged, L("your saved steps")), (settings.isDamaged, L("the settings of Widiko"))].filter(\.0).map(\.1)
+        let damaged = [(Live.shared.isDamaged, L("your notes, habits and other contents")), (Desktops.shared.isDamaged, L("your profiles")), (SavedSteps.shared.isDamaged, L("your saved steps")), (settings.isDamaged, L("the settings of Widiko"))].filter(\.0).map(\.1)
         if !damaged.isEmpty, store.message == nil { store.message = L("Could not be read: %@. A copy of the file was kept.", damaged.joined(separator: ", ")) }
         if settings.values.knowsBasics { Editor.shared.widgetID = store.document.widgets.first?.id }
         Desktop.shared.onEdit = { [weak self] id in
@@ -264,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 let item = add(list, desktop.name, #selector(showDesktop))
                 (item.representedObject, item.state) = (desktop.id, desktop.id == Desktops.shared.currentID ? .on : .off)
             }
-            let item = NSMenuItem(title: L("My desktops"), action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: L("Profiles"), action: nil, keyEquivalent: "")
             item.submenu = list
             menu.addItem(item)
         }

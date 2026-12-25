@@ -427,6 +427,11 @@ enum SelfTest {
         // macOS counts about once a second.
         Thread.sleep(forTimeInterval: 1.2)
         stats.measure()
+        if let level = SystemStats.battery() {
+            stats.setActive([.cpu, .battery])
+            for _ in 0..<3 { stats.measure(adds: false) }
+            check("the battery is as fresh as the one of the Mac", abs((stats.values[.battery] ?? 0) - level) < 0.011)
+        }
         print("      measured:", stats.values.map { "\($0.key.rawValue) \(Int($0.value * 100))%" }.sorted().joined(separator: ", "))
         check("meters give sensible values", [StatKind.cpu, .memory, .disk].allSatisfy { (0...1).contains(stats.values[$0] ?? -1) })
 
@@ -892,6 +897,14 @@ enum MouseTest {
             ({ editor.tab = .gallery }, {}),
             ({ click(589, 73) }, { check("click on a category", editor.category == .weather); before = store.document }),
             ({ click(91, 145) }, { check("add a widget from the category", store.document.widgets.count == before.widgets.count + 1 && store.document.widgets.last?.elements.contains { $0.kind == .weather } == true) }),
+            ({
+                // Never the real reminders.
+                Agenda.shared.complete = { _ in }
+                store.change { $0.widgets = [Presets.widget("Reminders").copied()] }
+                Agenda.shared.pretend(["Een", "Twee"].map { Agenda.Item(title: $0, colour: "", id: $0) })
+            }, {}),
+            ({ onDesktop(0, 60, 85) }, { check("a click on the words ticks off a reminder", Agenda.shared.ticked == ["Twee"]) }),
+            ({ onDesktop(0, 28, 85) }, { check("a click on the circle takes it back", Agenda.shared.ticked.isEmpty && Agenda.shared.reminders.count == 2) }),
             ({ store.change { $0.widgets = ["Note", "Focus timer", "Habits", "Wheel of choices", "Month calendar"].map { Presets.widget($0).copied() } } }, {
                 check("widgets to click are above the desktop icons, others below", store.document.widgets.allSatisfy { widget in
                     guard let panel = Desktop.shared.panel(widget.id) else { return false }

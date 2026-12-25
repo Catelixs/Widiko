@@ -278,9 +278,9 @@ enum Sharing {
     /// Nil when it should not be added; otherwise whether it should be shown right away.
     private static func ask(_ file: SharedFile) -> Bool? {
         let alert = NSAlert()
-        let name = file.name.isEmpty ? L("My desktop") : file.name
-        alert.messageText = file.isWidget ? L("Add the widget “%@”?", name) : L("Add the desktop “%@”?", name)
-        alert.informativeText = file.isWidget ? L("It comes next to the widgets you have.") : L("The desktop you have now is kept, you find it under My desktops.")
+        let name = file.name.isEmpty ? L("My profile") : file.name
+        alert.messageText = file.isWidget ? L("Add the widget “%@”?", name) : L("Add the profile “%@”?", name)
+        alert.informativeText = file.isWidget ? L("It comes next to the widgets you have.") : L("The desktop you have now is kept, you find it under Profiles.")
         alert.addButton(withTitle: file.isWidget ? L("Add") : L("Add and show"))
         if !file.isWidget { alert.addButton(withTitle: L("Only add")) }
         alert.addButton(withTitle: L("Cancel"))

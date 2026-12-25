@@ -214,6 +214,8 @@ extension SelfTest {
         check("which lists stays after a restart, and is not shared", (try? JSONDecoder().decode(Widget.self, from: JSONEncoder().encode(widget)))?.elements[1].hiddenCalendars == ["x"] && widget.withSafeButtons().elements[1].hiddenCalendars.isEmpty)
         widget.click = nil
         check("a list can always be ticked off", widget.isInteractive)
+        let web = Presets.widget("Music on the web").elements
+        check("other music services open with a click", ["SoundCloud", "Deezer"].allSatisfy { name in web.contains { $0.text == name } } && web.allSatisfy { $0.click.website?.scheme == "https" })
     }
 
     /// A click opens what belongs to a widget, and anything else someone chooses. Nothing is really opened here.

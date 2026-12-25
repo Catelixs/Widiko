@@ -13,7 +13,7 @@ macOS 13 or newer · Apple Silicon and Intel · free
 - **Let Widiko set it up**: say what you use your Mac for, and it puts together complete desktops on the calmest places of your wallpaper, also when that is a video
 - A preview of your own desktop, where you put the widgets in place
 - More than one screen? Each has its own widgets; copy a layout with one click, and unplugging a screen loses nothing
-- Keep more than one desktop, for work and for the weekend: change with one click, or by itself from and until the time and day you choose
+- Profiles, each a complete desktop with its own widgets, for work and for the weekend: change with one click, or by itself from and until the time and day you choose
 - Share a widget or a whole desktop as a file, and open what others made
 - 77 ready-made widgets: clocks, calendar and agenda, weather, countdowns, system meters and graphs, text and photos
 - Widgets to click: buttons for apps, folders and websites, notes, focus timer, habits, wheel of choices, colour picker

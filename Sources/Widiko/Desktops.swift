@@ -139,7 +139,7 @@ final class Desktops: ObservableObject {
     }
 
     func freeName(_ wish: String) -> String {
-        let names = Set(all.map(\.name)), base = wish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? L("My desktop") : wish
+        let names = Set(all.map(\.name)), base = wish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? L("My profile") : wish
         return names.contains(base) ? (2...).lazy.map { "\(base) \($0)" }.first { !names.contains($0) }! : base
     }
 
@@ -376,13 +376,13 @@ struct DesktopsPage: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Button { editor.isChoosing = false } label: { Label(L("Back"), systemImage: "chevron.left") }
-                Text(L("My desktops")).font(.system(size: 16, weight: .semibold)).lineLimit(1).padding(.leading, 2)
+                Text(L("Profiles")).font(.system(size: 16, weight: .semibold)).lineLimit(1).padding(.leading, 2)
                 Spacer(minLength: 0)
-                Button { Sharing.choose() } label: { Label(L("Open a file…"), systemImage: "square.and.arrow.down") }.help(L("A desktop or widget that someone shared with you"))
+                Button { Sharing.choose() } label: { Label(L("Open a file…"), systemImage: "square.and.arrow.down") }.help(L("A profile or widget that someone shared with you"))
                 if desktops.currentID == nil, !store.document.widgets.isEmpty {
-                    Button { desktops.saveCurrent() } label: { Label(L("Keep this desktop"), systemImage: "plus") }.buttonStyle(.borderedProminent)
+                    Button { desktops.saveCurrent() } label: { Label(L("Keep as a profile"), systemImage: "plus") }.buttonStyle(.borderedProminent)
                 } else {
-                    Button { desktops.add(copy: false) } label: { Label(L("Empty desktop"), systemImage: "plus") }
+                    Button { desktops.add(copy: false) } label: { Label(L("Empty profile"), systemImage: "plus") }
                     if !store.document.widgets.isEmpty { Button { desktops.add(copy: true) } label: { Label(L("Copy of this one"), systemImage: "plus.square.on.square") }.buttonStyle(.borderedProminent) }
                 }
             }
@@ -403,7 +403,7 @@ struct DesktopsPage: View {
     private var empty: some View {
         VStack(spacing: 8) {
             Image(systemName: "rectangle.stack").font(.system(size: 30, weight: .light)).foregroundColor(style.accentColor)
-            Text(L("Keep more than one desktop, for work and for the weekend. Change between them with one click, or let it happen by itself, at the time and on the days you choose.")).foregroundColor(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
+            Text(L("A profile is a complete desktop with its own widgets, one for work and one for the weekend. Change between them with one click, or let it happen by itself, at the time and on the days you choose.")).foregroundColor(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -514,11 +514,11 @@ struct DesktopOptions: View {
                         }
                     }
                     Row(L("Ends at")) { clock(L("Ends at"), ends) { Desktops.shared.setEnd(desktop.id, $0, day: desktop.endDay) } }
-                    Note(L("After that, the desktop from before comes back."))
-                } else { Note(L("Stays until another desktop appears, or until you choose one yourself.")) }
+                    Note(L("After that, the profile from before comes back."))
+                } else { Note(L("Stays until another profile appears, or until you choose one yourself.")) }
                 if let other = Desktops.shared.all.first(where: { $0.id != desktop.id && $0.collides(with: desktop) }) {
                     Reason(L("“%@” appears at the same time. Choose another time or other days.", other.name))
-                } else if desktop.ends == nil, Desktops.shared.all.filter({ $0.starts != nil }).count < 2 { Reason(L("Give another desktop a time as well, or an end time to this one, to change back.")) }
+                } else if desktop.ends == nil, Desktops.shared.all.filter({ $0.starts != nil }).count < 2 { Reason(L("Give another profile a time as well, or an end time to this one, to change back.")) }
             }
             Divider()
             HStack {

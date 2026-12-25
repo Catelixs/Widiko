@@ -689,24 +689,27 @@ private struct AgendaView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func line(_ item: Agenda.Item, _ size: Double) -> some View {
-        HStack(spacing: size * 0.55) {
-            if element.reminders {
-                let isDone = agenda.ticked.contains(item.id) && !item.id.isEmpty
-                Button { agenda.tick(item.id) } label: {
+    @ViewBuilder private func line(_ item: Agenda.Item, _ size: Double) -> some View {
+        if element.reminders {
+            let isDone = agenda.ticked.contains(item.id) && !item.id.isEmpty
+            // The words as well as the circle: that is what people click.
+            Button { agenda.tick(item.id) } label: {
+                HStack(spacing: size * 0.55) {
                     Circle().stroke(color2, lineWidth: max(1, size * 0.11)).background(Circle().fill(color2.opacity(isDone ? 1 : 0)).padding(isDone ? size * 0.17 : 0)).frame(width: size * 0.85, height: size * 0.85)
-                        // Easier to hit than the small circle itself.
-                        .padding(size * 0.35).contentShape(Rectangle()).padding(-size * 0.35)
+                    Text(item.title).font(Fonts.font(element, k)).foregroundColor(color).strikethrough(isDone).lineLimit(1)
                 }
-                .buttonStyle(.plain).allowsHitTesting(live).accessibilityLabel(L("Tick off “%@”", item.title)).accessibilityAddTraits(isDone ? .isSelected : [])
-            } else {
+                .padding(.vertical, size * 0.3).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).allowsHitTesting(live).accessibilityLabel(L("Tick off “%@”", item.title)).accessibilityAddTraits(isDone ? .isSelected : [])
+        } else {
+            HStack(spacing: size * 0.55) {
                 Capsule().fill(Color(hex: item.colour)).frame(width: max(2, size * 0.22)).padding(.vertical, size * 0.25)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(item.title).font(Fonts.font(element, k)).foregroundColor(color)
+                    if element.showsWhen { Text(when(item)).font(Fonts.font(element, k, size: element.fontSize * 0.82)).foregroundColor(soft) }
+                }
+                .lineLimit(1)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(item.title).font(Fonts.font(element, k)).foregroundColor(color).strikethrough(element.reminders && !item.id.isEmpty && agenda.ticked.contains(item.id))
-                if !element.reminders, element.showsWhen { Text(when(item)).font(Fonts.font(element, k, size: element.fontSize * 0.82)).foregroundColor(soft) }
-            }
-            .lineLimit(1)
         }
     }
 

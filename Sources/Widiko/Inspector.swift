@@ -487,7 +487,7 @@ private struct ElementSettings: View {
             MenuRow(L("Shows"), bind(\.reminders), [(false, L("Appointments")), (true, L("Reminders"))], reset: back(\.reminders))
             SwitchRow(L("Day and time"), bind(\.showsWhen), reset: back(\.showsWhen)).blocked(why(\.showsWhen))
             Amount(title: L("Space between the lines"), value: bind(\.rowSpace), range: limits.rowSpace, percent: true, reset: back(\.rowSpace))
-            if element.reminders { Text(L("Click the circle on your desktop to tick one off. Another click right after takes it back.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if element.reminders { Text(L("Click a reminder on your desktop to tick it off. Another click right after takes it back.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
             Watch(Agenda.shared) { agenda in
                 let sources = agenda.sources.filter { $0.isReminders == element.reminders }
                 if sources.count > 1 {

@@ -109,7 +109,7 @@ struct MainView: View {
                 } else if editor.isEditing {
                     Button(L("Done")) { editor.isEditing = false }.buttonStyle(.borderedProminent)
                 } else if !editor.isPlanning, !editor.isChoosing, !editor.isReplacing {
-                    Button { editor.chooseDesktop() } label: { Label(L("My desktops"), systemImage: "rectangle.stack") }.help(L("Keep more than one desktop, and change between them"))
+                    Button { editor.chooseDesktop() } label: { Label(L("Profiles"), systemImage: "rectangle.stack") }.help(L("Profiles for work, the weekend and more, each with its own widgets"))
                     Button(L("Drag on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
                         .help(L("Or hold Option (⌥) above a widget on the desktop: drag it, or use the right mouse button"))
                 }
