@@ -226,6 +226,7 @@ extension Click {
     func perform() {
         var opened = false
         switch action {
+        case .matching: break
         case .app, .file:
             opened = !target.isEmpty && FileManager.default.fileExists(atPath: path) && NSWorkspace.shared.open(URL(fileURLWithPath: path))
         case .website:

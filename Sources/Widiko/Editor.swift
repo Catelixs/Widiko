@@ -4,7 +4,10 @@ import SwiftUI
 final class Editor: ObservableObject {
     static let shared = Editor()
 
-    @Published var widgetID: UUID? { didSet { if widgetID != oldValue { elementID = nil }; if widgetID != nil { isClock = false } } }
+    /// Choosing one lets go of the others.
+    @Published var widgetID: UUID? { didSet { if widgetID != oldValue { elementID = nil }; if widgetID != nil { isClock = false }; if !moreWidgets.isEmpty { moreWidgets = [] } } }
+    /// Chosen together with it, see `Together.swift`.
+    @Published var moreWidgets: Set<UUID> = []
     /// Velieko's clock is chosen, instead of a widget.
     @Published var isClock = false
     /// The chosen part. Choosing one lets go of the others.
@@ -18,11 +21,13 @@ final class Editor: ObservableObject {
     /// The list of parts to add is open.
     @Published var isAdding = false
     /// One widget fills the page, instead of the whole desktop.
-    @Published var isEditing = false { didSet { if isEditing { finishFront(); (isPlanning, isChoosing) = (false, false) } else { elementID = nil } } }
+    @Published var isEditing = false { didSet { if isEditing { finishFront(); (isPlanning, isChoosing, isReplacing) = (false, false, false); if !moreWidgets.isEmpty { moreWidgets = [] } } else { elementID = nil } } }
     /// Widiko puts a whole desktop together, see `Arranger.swift`.
     @Published var isPlanning = false
     /// The page with the desktops that were kept.
     @Published var isChoosing = false
+    /// Widgets of Widiko in the place of those of macOS, see `Replacing.swift`.
+    @Published var isReplacing = false
     /// Painting what stands in front of the widgets, see `FrontEditor.swift`.
     @Published var front: FrontPainting?
     /// What the list of widgets is limited to.
@@ -60,8 +65,7 @@ final class Editor: ObservableObject {
     /// Back to the desktop, to see what was added.
     func show() {
         finishFront()
-        isPlanning = false
-        isChoosing = false
+        (isPlanning, isChoosing, isReplacing) = (false, false, false)
         isEditing = false
         tab = .widgets
     }
@@ -100,6 +104,7 @@ final class Editor: ObservableObject {
         if let front { return front.undo() }
         if isClock { return Neighbour.shared.undo() }
         store.undo()
+        if !moreWidgets.isEmpty { pickWidgets(chosenWidgetIDs) }
         // The colours of an earlier wallpaper do not come back.
         followWallpaper()
     }
@@ -108,6 +113,7 @@ final class Editor: ObservableObject {
         if let front { return front.redo() }
         if isClock { return Neighbour.shared.redo() }
         store.redo()
+        if !moreWidgets.isEmpty { pickWidgets(chosenWidgetIDs) }
         followWallpaper()
     }
 
@@ -147,7 +153,7 @@ final class Editor: ObservableObject {
         guard kind == .image else {
             store.changeWidget(widget.id) {
                 $0.elements.append(element)
-                if kind == .weather, $0.click == nil { $0.click = Weather.link }
+                if $0.click == nil, [.weather, .agenda, .calendar, .stat].contains(kind) { $0.click = $0.firstClick }
             }
             elementID = element.id
             return
@@ -271,8 +277,17 @@ final class Editor: ObservableObject {
         guard tab == .widgets else { return false }
         if let front { return handleFront(event, front) }
         guard isEditing else {
-            guard [51, 117].contains(event.keyCode), !isPlanning, !isChoosing, let widgetID else { return false }
-            remove(widgetID)
+            guard !isPlanning, !isChoosing, !isReplacing else { return false }
+            if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "a" {
+                pickAllWidgets()
+                return true
+            }
+            if event.keyCode == 53, !moreWidgets.isEmpty {
+                chooseNothing()
+                return true
+            }
+            guard [51, 117].contains(event.keyCode), widgetID != nil else { return false }
+            remove(chosenWidgetIDs)
             return true
         }
         let command = event.modifierFlags.contains(.command)

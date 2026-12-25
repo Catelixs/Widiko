@@ -128,6 +128,8 @@ struct StylePicker: View {
     let widget: Widget
     @ObservedObject var store: Store
     var columns = 4
+    /// For all of these, instead of only this widget.
+    var ids: Set<UUID>?
     @Environment(\.style) private var style
 
     private static func example(_ choice: WidgetStyle, _ theme: Theme) -> Widget {
@@ -147,7 +149,7 @@ struct StylePicker: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
             ForEach(WidgetStyle.allCases, id: \.self) { choice in
                 let wanted = choice.applied(to: widget, theme), on = wanted == widget
-                Button { store.changeWidget(widget.id) { $0 = choice.applied(to: $0, theme) } } label: {
+                Button { store.changeWidgets(ids ?? [widget.id]) { $0 = choice.applied(to: $0, theme) } } label: {
                     VStack(spacing: 3) {
                         WidgetView(widget: Self.example(choice, theme), theme: theme, k: 1, stage: .picture)
                             .frame(maxWidth: .infinity).frame(height: 46)

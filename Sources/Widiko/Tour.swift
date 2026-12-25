@@ -47,7 +47,7 @@ final class Tour: ObservableObject {
         let editor = Editor.shared
         editor.finishFront()
         editor.chooseNothing()
-        (editor.isEditing, editor.isPlanning, editor.isChoosing, editor.isAdding, editor.query, editor.category) = (false, false, false, false, "", nil)
+        (editor.isEditing, editor.isPlanning, editor.isChoosing, editor.isReplacing, editor.isAdding, editor.query, editor.category) = (false, false, false, false, false, "", nil)
         editor.tab = .widgets
         (step, isWaiting) = (.welcome, false)
     }
@@ -89,6 +89,11 @@ final class Tour: ObservableObject {
     func beginWithGallery() {
         begin()
         Editor.shared.tab = .gallery
+    }
+
+    func beginWithMacWidgets() {
+        begin()
+        Editor.shared.replaceMacWidgets()
     }
 
     /// The page with the desktop is there, with widgets on it.
@@ -221,6 +226,7 @@ struct TourView: View {
     @ViewBuilder private var choices: some View {
         choice("wand.and.stars", L("Let Widiko set up my desktop"), L("You say what for, your wallpaper decides the rest"), isMain: true) { tour.beginWithPlan() }
         choice("plus.square.dashed", L("Choose my own widgets"), L("Start with an empty desktop"), isMain: false) { tour.beginWithGallery() }
+        if MacWidgets.exist { choice("arrow.triangle.swap", L("I already use the widgets of macOS"), L("Widiko puts its own in their place"), isMain: false) { tour.beginWithMacWidgets() } }
     }
 
     private func choice(_ icon: String, _ title: String, _ text: String, isMain: Bool, _ action: @escaping () -> Void) -> some View {

@@ -114,8 +114,8 @@ extension Desktop {
     }
 
     /// The same rectangle, moved until all of it can be seen.
-    static func inside(_ frame: CGRect, _ screen: NSScreen) -> CGRect {
-        let area = screen.visibleFrame
+    static func inside(_ frame: CGRect, _ screen: NSScreen, margin: Double = 0) -> CGRect {
+        let area = screen.visibleFrame.insetBy(dx: margin, dy: margin)
         return CGRect(x: max(area.minX, min(frame.minX, area.maxX - frame.width)), y: max(area.minY, min(frame.minY, area.maxY - frame.height)), width: frame.width, height: frame.height)
     }
 }

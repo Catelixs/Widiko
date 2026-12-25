@@ -446,6 +446,8 @@ enum SelfTest {
         check("a shared file always has a name that can be seen", Sharing.fileName("") == "Widiko" && Sharing.fileName(" ..a/b:c ") == "a-b-c" && Sharing.fileName("Work 2.0") == "Work 2.0")
 
         desktops(folder)
+        steps(folder)
+        opening()
         fronts(folder)
         damage(folder)
         saving(folder)
@@ -520,6 +522,8 @@ enum Snapshots {
         func look(_ theme: UITheme, _ appearance: UIAppearance = .dark) { settings.change { $0.uiTheme = theme; $0.uiAppearance = appearance; $0.uiLook = UILook() } }
         var steps: [(String, () -> Void)] = [
             ("0-tour-welcome", { look(.standard); Store.shared.change { $0.widgets = [] }; Tour.shared.start() }),
+            ("0-mac", { Tour.shared.beginWithMacWidgets() }),
+            ("0-mac-again", { Tour.shared.start() }),
             ("0-tour-plan", { Tour.shared.beginWithPlan() }),
             ("0-tour-plan-2", {}),
             ("0-tour-change", { Planner.shared.use(Planner.shared.page[0]) }),
@@ -529,7 +533,8 @@ enum Snapshots {
             ("0-tour-example", { Tour.shared.finish(); Store.shared.change { $0.widgets = [] }; Presets.addStarter() }),
             ("1-desktop", { look(.standard); while Store.shared.canUndo { Store.shared.undo() } }),
             ("1a-nothing-chosen", { editor.widgetID = nil }),
-            ("1a-match-all", { editor.matchAll() }),
+            ("1a-several", { editor.pickWidgets(Set(Store.shared.document.widgets.prefix(3).map(\.id))) }),
+            ("1a-match-all", { editor.chooseNothing();  editor.matchAll() }),
             ("1a-match-all-2", { editor.matchAll() }),
             ("1a-match-one", { Store.shared.undo(); Store.shared.undo(); editor.widgetID = Store.shared.document.widgets[0].id; editor.match(editor.widgetID!) }),
             ("1a-match-one-2", { editor.match(editor.widgetID!) }),
@@ -549,7 +554,16 @@ enum Snapshots {
             ("1f-own-places-2", {}),
             ("1f-desktops-none", { editor.isPlanning = false; editor.chooseDesktop() }),
             ("1f-desktops", { Desktops.shared.saveCurrent(); Desktops.shared.add(copy: true); Store.shared.change { $0.widgets.removeLast(); $0.theme = Theme.all[4] }; Desktops.shared.setStart(Desktops.shared.all[0].id, 540) }),
-            ("1f-desktops-days", { for day in [1, 7] { Desktops.shared.toggleDay(day, Desktops.shared.all[0].id) }; Desktops.shared.setStart(Desktops.shared.all[1].id, 540); for day in [1, 3, 5] { Desktops.shared.toggleDay(day, Desktops.shared.all[1].id) } }),
+            ("1f-desktops-days", { for day in [1, 7] { Desktops.shared.toggleDay(day, Desktops.shared.all[0].id) }; Desktops.shared.setStart(Desktops.shared.all[1].id, 1200); Desktops.shared.setEnd(Desktops.shared.all[1].id, 1320, day: 1); for day in [1, 3, 5] { Desktops.shared.toggleDay(day, Desktops.shared.all[1].id) } }),
+            ("1f-desktops-options", {
+                guard let window, let desktop = Desktops.shared.all.last else { return }
+                let list = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 290, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
+                list.isReleasedWhenClosed = false
+                list.contentView = NSHostingView(rootView: DesktopOptions(desktop: desktop, content: desktop, isOpen: .constant(true)).padding(16).frame(width: 290))
+                list.orderFront(nil)
+                window.addChildWindow(list, ordered: .above)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { capture(list.contentView, folder.appendingPathComponent("1f-desktops-options-list.png")); window.removeChildWindow(list); list.close() }
+            }),
             ("1f-desktops-removed", { Desktops.shared.remove(Desktops.shared.all[1].id) }),
             ("1f-fun", { editor.isChoosing = false; editor.tab = .gallery; editor.category = .fun }),
             ("1f-new-widgets", { editor.category = nil; editor.tab = .widgets; Store.shared.change { $0.widgets = ["Song with a soft cover", "Files at hand", "Copied texts", "Plant that grows with you", "Cat", "Three in a row", "Internet over time"].enumerated().map { index, name in var new = Presets.widget(name); (new.centerX, new.centerY) = (0.17 + Double(index % 3) * 0.32, 0.2 + Double(index / 3) * 0.29); return new } } }),
@@ -596,6 +610,11 @@ enum Snapshots {
             ("1c-search", { editor.category = nil; editor.query = "dagen" }),
             ("1d-nothing", { editor.query = "eenhoorn" }),
             ("2-edit", { editor.tab = .widgets; editor.widgetID = Store.shared.document.widgets.last?.id; editor.isEditing = true; editor.query = "" }),
+            ("2a-step", { editor.keepStep() }),
+            ("2a-step-surprise", { editor.surprise(editor.widgetID!) }),
+            ("2a-step-side", { editor.isEditing = false }),
+            ("2a-step-click", { Store.shared.changeWidget(editor.widgetID!) { $0.click = Click(.website, "example.com") } }),
+            ("2a-step-back", { editor.isEditing = true; editor.backToStep(editor.widgetID!) }),
             ("2b-add", { editor.isAdding = true }),
             ("2c-text", { editor.isAdding = false; editor.widgetPage = .text }),
             ("2d-more", { editor.widgetPage = .more }),
@@ -766,6 +785,15 @@ enum MouseTest {
             let frame = Desktop.frame(of: store.document.widgets[0]), k = 774.0 / area.width
             return (20 + (frame.minX - area.minX) * k - 3, 58 + (area.maxY - frame.minY) * k + 3)
         }
+        /// The middle of a widget in the preview.
+        func middle(_ index: Int) -> (Double, Double) {
+            guard let area = NSScreen.with(key: store.document.widgets[index].screen)?.frame else { return (0, 0) }
+            let frame = Desktop.frame(of: store.document.widgets[index]), k = 774.0 / area.width
+            return (20 + (frame.midX - area.minX) * k, 58 + (area.maxY - frame.midY) * k)
+        }
+        /// The small "i" on the first picture of the list.
+        func about() -> (x: Double, y: Double) { (aboutX, aboutY) }
+        let aboutX = 184.0, aboutY = 232.0
         /// A button in the small bar above the first widget in the preview.
         func tool(_ index: Int) {
             guard let area = NSScreen.with(key: store.document.widgets[0].screen)?.frame else { return }
@@ -993,6 +1021,75 @@ enum MouseTest {
             ({}, { check("the ideas are there", !Planner.shared.page.isEmpty); if let idea = Planner.shared.page.first { Planner.shared.use(idea) } }),
             ({}, { check("the same after a whole desktop", Tour.shared.step == .change && editor.widget != nil); Tour.shared.finish() }),
             ({ store.change { $0.widgets = [] }; Tour.shared.start(); Tour.shared.finish(); store.undo() }, { check("skipped is skipped", Tour.shared.step == nil && !Tour.shared.isWaiting) }),
+            // Several widgets at once: with Shift in the preview, with a box, and on the desktop itself.
+            ({ store.change { $0.widgets = ["Battery", "Moon", "Battery"].enumerated().map { index, name in var new = Presets.widget(name).copied(); (new.centerX, new.centerY, new.scale) = (0.25 + Double(index) * 0.25, 0.55, 0.8); return new } }; editor.tab = .widgets; editor.chooseNothing() }, {}),
+            ({ let (x, y) = middle(0); click(x, y) }, {}),
+            ({ let (x, y) = middle(1); click(x, y, nil, .shift) }, {
+                check("a click with Shift adds a widget", editor.chosenWidgets.count == 2)
+                Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("samen.png"))
+                before = store.document
+            }),
+            ({ let (x, y) = middle(1); drag(x, y, 50, 70) }, {
+                let a = Desktop.frame(of: store.document.widgets[0]), b = Desktop.frame(of: store.document.widgets[1]), oldA = Desktop.frame(of: before.widgets[0]), oldB = Desktop.frame(of: before.widgets[1])
+                check("drag one and both move", abs(a.minX - oldA.minX) > 20 && abs((a.minX - oldA.minX) - (b.minX - oldB.minX)) < 2 && abs((a.minY - oldA.minY) - (b.minY - oldB.minY)) < 2 && store.document.widgets[2] == before.widgets[2])
+                store.undo()
+                check("one undo puts both back", store.document == before)
+            }),
+            ({ let (x, y) = middle(2); click(x, y) }, { check("a normal click lets the others go", editor.chosenWidgetIDs == [store.document.widgets[2].id]) }),
+            ({ drag(40, 100, 730, 400) }, { check("a box around them", editor.chosenWidgets.count == 3); type("\u{1b}") }),
+            ({ editor.pickAllWidgets(); editor.chooseNothing() }, { check("nothing chosen", editor.chosenWidgets.isEmpty) }),
+            ({ Desktop.shared.setArranging(true) }, {
+                let desktop = Desktop.shared, all = store.document.widgets, places = all.map(Desktop.frame), centres = places.map { CGPoint(x: $0.midX, y: $0.midY) }
+                func panel(_ index: Int) -> WidgetPanel? { desktop.panel(all[index].id) }
+                before = store.document
+                panel(0)?.pull(centres[0], [], .shift)
+                panel(1)?.pull(centres[1], [], .shift)
+                check("Shift chooses several on the desktop", desktop.picked == [all[0].id, all[1].id] && panel(1)?.isPicked == true && panel(2)?.isPicked == false)
+                let titles = panel(0)?.gripMenu?.items.map(\.title) ?? []
+                check("and their menu is about all of them", titles.contains(L("In line with each other")) && !titles.contains(L("Edit…")))
+                panel(0)?.pull(centres[0], [CGPoint(x: centres[0].x + 20, y: centres[0].y + 10), CGPoint(x: centres[0].x + 44, y: centres[0].y + 61)], .command)
+                let now = store.document.widgets.map(Desktop.frame)
+                check("they move together there too", (0..<2).allSatisfy { abs(now[$0].minX - places[$0].minX - 44) < 2 && abs(now[$0].minY - places[$0].minY - 61) < 2 } && now[2] == places[2])
+                check("and their windows with them", (0..<2).allSatisfy { index in panel(index).map { abs($0.frame.midX - now[index].midX) < 2 && !$0.follows } == true })
+                store.undo()
+                check("one step back", store.document == before)
+                panel(1)?.pull(centres[1], [], .shift)
+                check("Shift again leaves one out", desktop.picked == [all[0].id])
+                panel(2)?.pull(centres[2], [])
+                check("a normal click lets go", desktop.picked.isEmpty)
+                panel(0)?.pull(centres[0], [], .shift)
+                panel(2)?.pull(centres[2], [], .shift)
+                if let menu = panel(0)?.gripMenu, let index = menu.items.firstIndex(where: { $0.title == L("Remove") }) { menu.performActionForItem(at: index) }
+                check("remove them together", store.document.widgets.map(\.id) == [all[1].id] && desktop.picked.isEmpty)
+                store.undo()
+                desktop.togglePick(all[0].id)
+                desktop.setArranging(false)
+                check("done lets go", desktop.picked.isEmpty && panel(0)?.ignoresMouseEvents == true)
+                // Quick clicks: the widget did not hear them, Widiko did.
+                let reach = Reach.shared
+                all.indices.forEach { panel($0)?.isPaused = false }
+                reach.clicked(at: centres[0], adds: true) { true }
+                reach.clicked(at: centres[1], adds: true) { true }
+                reach.clicked(at: centres[2], adds: true) { false }
+                check("quick clicks with Shift, not through a window", desktop.picked == [all[0].id, all[1].id] && panel(0)?.ignoresMouseEvents == false)
+                reach.clicked(at: CGPoint(x: 5, y: 5), adds: true) { true }
+                check("beside them with Shift changes nothing", desktop.picked.count == 2)
+                reach.clicked(at: CGPoint(x: 5, y: 5), adds: false) { true }
+                check("a click beside them lets go", desktop.picked.isEmpty && panel(0)?.ignoresMouseEvents == true)
+                for step in 0..<500 { reach.clicked(at: centres[step % 3], adds: true) { true } }
+                desktop.letGo()
+                check("five hundred clicks", all.indices.allSatisfy { panel($0)?.isPicked == false })
+            }),
+            // What a widget does, and the widgets of macOS.
+            ({ editor.tab = .gallery }, {}),
+            ({ let place = about(); click(place.x, place.y) }, { check("the small i explains a widget", Snapshots.popover != nil); Snapshots.capture(Snapshots.popover?.contentView, AppInfo.support.appendingPathComponent("uitleg.png")); check("and adds nothing", editor.tab == .gallery) }),
+            ({ Snapshots.popover?.close(); editor.replaceMacWidgets() }, { check("the page for the widgets of macOS", editor.isReplacing && editor.tab == .widgets) }),
+            ({ click(100, 190); click(300, 190) }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("mac.png")); before = store.document }),
+            ({ click(1010, 625) }, {
+                check("two chosen, two on the desktop", store.document.widgets.count == before.widgets.count + 2 && editor.isReplacing)
+                Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("mac-verberg.png"))
+                editor.isReplacing = false
+            }),
             ({ editor.tab = .gallery }, {}),
             ({ click(129, 73); type("moon") }, { check("type in the search field", editor.query == "moon") })
         ]

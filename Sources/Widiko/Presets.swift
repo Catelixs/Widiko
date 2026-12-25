@@ -123,7 +123,7 @@ enum Presets {
         for index in elements.indices { widget.elements[index].origin = index }
         adjust(&widget.backdrop)
         widget.preset = name
-        if elements.contains(where: { $0.kind == .weather }) { widget.click = Weather.link }
+        widget.click = widget.firstClick
         return Preset(id: name, widget: widget, category: category, words: words)
     }
 

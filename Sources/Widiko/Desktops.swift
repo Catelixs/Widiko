@@ -12,6 +12,10 @@ struct SavedDesktop: Codable, Equatable, Identifiable {
     var starts: Int?
     /// Only on these days: 1 is Sunday, 7 is Saturday. Empty means every day.
     var days: Set<Int> = []
+    /// Goes away again at this time, the first one after it appeared; nil is when another one appears.
+    var ends: Int?
+    /// Only on this day of the week, for one that stays for days.
+    var endDay: Int?
 
     init(name: String) { self.name = name }
 
@@ -21,6 +25,8 @@ struct SavedDesktop: Codable, Equatable, Identifiable {
         widgets = try c.decode([Lenient<Widget>].self, forKey: .widgets).compactMap(\.value)
         starts = c.value(.starts, starts).flatMap { (0..<1440).contains($0) ? $0 : nil }
         days = Self.tidy(c.value(.days, days))
+        ends = c.value(.ends, ends).flatMap { (0..<1440).contains($0) ? $0 : nil }
+        endDay = c.value(.endDay, endDay).flatMap { (1...7).contains($0) ? $0 : nil }
     }
 
     mutating func take(from document: Document) { (theme, followsWallpaper, widgets) = (document.theme, document.followsWallpaper, document.widgets) }
@@ -49,6 +55,16 @@ struct SavedDesktop: Codable, Equatable, Identifiable {
     /// The last time this one had to appear.
     func moment(before now: Date, _ calendar: Calendar = .current) -> Date? { moments(around: now, calendar).filter { $0 <= now }.max() }
     func moment(after now: Date, _ calendar: Calendar = .current) -> Date? { moments(around: now, calendar).filter { $0 > now }.min() }
+
+    /// When it goes away again, after it appeared for the last time.
+    func end(before now: Date, _ calendar: Calendar = .current) -> Date? {
+        guard let ends, let start = moment(before: now, calendar) else { return nil }
+        // Every day another one: then there is no day to wait for.
+        return calendar.nextDate(after: start, matching: DateComponents(hour: ends / 60, minute: ends % 60, second: 0, weekday: days.isEmpty ? nil : endDay), matchingPolicy: .nextTime)
+    }
+
+    /// Its time has come and has not passed yet.
+    func isOn(_ now: Date, _ calendar: Calendar = .current) -> Bool { moment(before: now, calendar) != nil && end(before: now, calendar).map { $0 > now } ?? true }
 }
 
 /// The desktops that were kept. The one that is shown now lives in `Store`; it is put back here when another one takes its place,
@@ -60,6 +76,8 @@ final class Desktops: ObservableObject {
         var desktops: [SavedDesktop] = []
         /// Until when the times were looked at: a choice made by hand stays until the next time.
         var checked: Date?
+        var guest: UUID?
+        var before: UUID?
 
         init() {}
 
@@ -67,6 +85,8 @@ final class Desktops: ObservableObject {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             desktops = try c.decode([Lenient<SavedDesktop>].self, forKey: .desktops).compactMap(\.value)
             checked = c.value(.checked, checked)
+            guest = c.value(.guest, guest)
+            before = c.value(.before, before)
         }
     }
 
@@ -78,6 +98,8 @@ final class Desktops: ObservableObject {
     private let file: URL
     private let store: Store
     private var checked = Date()
+    /// The one that appeared by itself, and the one that someone chose before that.
+    private var guest: UUID?, before: UUID?
     private var timer: Timer?
     private var observers: [Any] = []
 
@@ -86,14 +108,14 @@ final class Desktops: ObservableObject {
         self.store = store
         guard let data = try? Data(contentsOf: file) else { return }
         let skipped = Document.skipped
-        if let found = try? JSONDecoder().decode(Contents.self, from: data) { (all, checked) = (found.desktops, found.checked ?? Date()) } else { isDamaged = true }
+        if let found = try? JSONDecoder().decode(Contents.self, from: data) { (all, checked, guest, before) = (found.desktops, found.checked ?? Date(), found.guest, found.before) } else { isDamaged = true }
         if Document.skipped > skipped { isDamaged = true }
         if isDamaged, Saver.keepCopy(of: file) { save() }
     }
 
     private lazy var saver = Saver(file, delay: 0.3, keepsPace: true) { [unowned self] in
         var contents = Contents()
-        (contents.desktops, contents.checked) = (all, checked)
+        (contents.desktops, contents.checked, contents.guest, contents.before) = (all, checked, guest, before)
         return try JSONEncoder().encode(contents)
     } onProblem: { [weak self] in self?.store.message = L("Your widgets could not be saved: %@", $0.localizedDescription) }
 
@@ -190,7 +212,14 @@ final class Desktops: ObservableObject {
     func setStart(_ id: UUID, _ minutes: Int?) {
         // Counts from now: a time that already passed today does nothing before tomorrow.
         checked = Date()
-        change(id) { $0.starts = minutes }
+        change(id) { $0.starts = minutes; if minutes == nil { ($0.ends, $0.endDay) = (nil, nil) } }
+        plan()
+    }
+
+    /// Until this time, or until another one appears.
+    func setEnd(_ id: UUID, _ minutes: Int?, day: Int? = nil) {
+        checked = Date()
+        change(id) { ($0.ends, $0.endDay) = (minutes, minutes == nil ? nil : day) }
         plan()
     }
 
@@ -243,7 +272,11 @@ final class Desktops: ObservableObject {
 
     /// Which one has to appear, when a time has passed since the last look.
     func due(_ now: Date) -> SavedDesktop? {
-        all.compactMap { desktop in desktop.moment(before: now).map { (desktop, $0) } }.filter { $0.1 > checked && $0.1 <= now }.max { $0.1 < $1.1 }?.0
+        let on = all.filter { $0.isOn(now) }.compactMap { desktop in desktop.moment(before: now).map { (desktop, $0) } }.max { $0.1 < $1.1 }
+        if let on, on.1 > checked { return on.0 }
+        // The one that is shown is over: back to the one whose time it still is, or else to what someone chose.
+        guard let current = all.first(where: { $0.id == currentID }), let end = current.end(before: now), end > checked, end <= now else { return nil }
+        return on?.0 ?? all.first { $0.id == before && $0.id != current.id }
     }
 
     func check(_ now: Date = Date(), isBusy: Bool? = nil) {
@@ -253,7 +286,12 @@ final class Desktops: ObservableObject {
             // Not while someone is working on a widget.
             if isBusy ?? Self.isBusy { return wait(until: now.addingTimeInterval(20)) }
             checked = now
-            if desktop.id == currentID { save() } else { show(desktop.id, byItself: true) }
+            if desktop.id == currentID { save() } else {
+                keepCurrent()
+                if let currentID, currentID != guest { before = currentID }
+                guest = desktop.id == before ? nil : desktop.id
+                show(desktop.id, byItself: true)
+            }
         }
         plan(now)
     }
@@ -265,7 +303,7 @@ final class Desktops: ObservableObject {
     private func plan(_ now: Date = Date()) {
         timer?.invalidate()
         timer = nil
-        if let next = all.compactMap({ $0.moment(after: now) }).min() { wait(until: next.addingTimeInterval(0.5)) }
+        if let next = all.flatMap({ [$0.moment(after: now), $0.end(before: now).flatMap { $0 > now ? $0 : nil }] }).compactMap({ $0 }).min() { wait(until: next.addingTimeInterval(0.5)) }
     }
 
     private func wait(until date: Date) {
@@ -407,33 +445,50 @@ private struct DesktopCard: View {
                 Text(desktop.name).font(.system(size: 13, weight: isCurrent ? .semibold : .regular)).lineLimit(1)
                 Spacer(minLength: 4)
                 if let starts = desktop.starts {
-                    let text = [desktop.days.isEmpty ? nil : Weekdays.short(desktop.days), Self.time(starts)].compactMap { $0 }.joined(separator: " ")
+                    let text = Self.span(desktop, starts)
                     Label(text, systemImage: "clock").font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1).layoutPriority(1).help(text)
                 }
                 Button { isOpen = true } label: { Image(systemName: "ellipsis.circle").font(.system(size: 14)).frame(width: 24, height: 22).contentShape(Rectangle()) }
                     .buttonStyle(.plain).help(L("Name, time and sharing")).accessibilityLabel(L("Name, time and sharing"))
-                    .popover(isPresented: $isOpen, arrowEdge: .bottom) { options.padding(16).frame(width: 270) }
+                    .popover(isPresented: $isOpen, arrowEdge: .bottom) { DesktopOptions(desktop: desktop, content: content, isOpen: $isOpen).padding(16).frame(width: 290) }
             }
         }
     }
 
-    static func time(_ minutes: Int) -> String {
-        Formats.formatter("jmm", template: true).string(from: date(minutes))
+    /// "vr 20:00 – zo 22:00"
+    static func span(_ desktop: SavedDesktop, _ starts: Int) -> String {
+        func moment(_ days: Set<Int>, _ minutes: Int) -> String { [days.isEmpty ? nil : Weekdays.short(days), time(minutes)].compactMap { $0 }.joined(separator: " ") }
+        let start = moment(desktop.days, starts)
+        return desktop.ends.map { start + " – " + moment(desktop.days.isEmpty ? [] : desktop.endDay.map { [$0] } ?? [], $0) } ?? start
     }
 
-    private static func date(_ minutes: Int) -> Date { Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date() }
+    static func time(_ minutes: Int) -> String {
+        Formats.formatter("jmm", template: true).string(from: DesktopOptions.date(minutes))
+    }
+}
 
-    private var options: some View {
+/// Its name, when it appears and goes away, and sharing.
+struct DesktopOptions: View {
+    let desktop: SavedDesktop
+    let content: SavedDesktop
+    @Binding var isOpen: Bool
+    @Environment(\.style) private var style
+
+    static func date(_ minutes: Int) -> Date { Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date() }
+
+    private func clock(_ title: String, _ minutes: Int, _ set: @escaping (Int) -> Void) -> some View {
+        DatePicker(title, selection: Binding(get: { Self.date(minutes) }, set: { new in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: new)
+            set((parts.hour ?? 0) * 60 + (parts.minute ?? 0))
+        }), displayedComponents: .hourAndMinute).labelsHidden().fixedSize()
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Row(L("Name")) { TextField(L("Name"), text: Binding(get: { desktop.name }, set: { Desktops.shared.rename(desktop.id, $0) })).textFieldStyle(.roundedBorder).frame(maxWidth: 170) }
             SwitchRow(L("Show by itself"), Binding(get: { desktop.starts != nil }, set: { Desktops.shared.setStart(desktop.id, $0 ? 9 * 60 : nil) }))
             if let starts = desktop.starts {
-                Row(L("Time")) {
-                    DatePicker(L("Time"), selection: Binding(get: { Self.date(starts) }, set: { new in
-                        let parts = Calendar.current.dateComponents([.hour, .minute], from: new)
-                        Desktops.shared.setStart(desktop.id, (parts.hour ?? 0) * 60 + (parts.minute ?? 0))
-                    }), displayedComponents: .hourAndMinute).fixedSize()
-                }
+                Row(L("Starts at")) { clock(L("Starts at"), starts) { Desktops.shared.setStart(desktop.id, $0) } }
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 5) {
                         ForEach(Weekdays.order, id: \.self) { day in
@@ -447,9 +502,23 @@ private struct DesktopCard: View {
                     }
                     Text(Weekdays.text(desktop.days)).font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
+                SwitchRow(L("Has an end time"), Binding(get: { desktop.ends != nil }, set: { Desktops.shared.setEnd(desktop.id, $0 ? (starts + 8 * 60) % 1440 : nil) }))
+                if let ends = desktop.ends {
+                    if !desktop.days.isEmpty {
+                        Row(L("Ends on")) {
+                            Picker(L("Ends on"), selection: Binding(get: { desktop.endDay ?? 0 }, set: { Desktops.shared.setEnd(desktop.id, ends, day: $0 == 0 ? nil : $0) })) {
+                                Text(L("The same day")).tag(0)
+                                ForEach(Weekdays.order, id: \.self) { Text(Weekdays.name($0)).tag($0) }
+                            }
+                            .labelsHidden().fixedSize()
+                        }
+                    }
+                    Row(L("Ends at")) { clock(L("Ends at"), ends) { Desktops.shared.setEnd(desktop.id, $0, day: desktop.endDay) } }
+                    Note(L("After that, the desktop from before comes back."))
+                } else { Note(L("Stays until another desktop appears, or until you choose one yourself.")) }
                 if let other = Desktops.shared.all.first(where: { $0.id != desktop.id && $0.collides(with: desktop) }) {
                     Reason(L("“%@” appears at the same time. Choose another time or other days.", other.name))
-                } else if Desktops.shared.all.filter({ $0.starts != nil }).count < 2 { Reason(L("Give another desktop a time as well, to change back.")) }
+                } else if desktop.ends == nil, Desktops.shared.all.filter({ $0.starts != nil }).count < 2 { Reason(L("Give another desktop a time as well, or an end time to this one, to change back.")) }
             }
             Divider()
             HStack {

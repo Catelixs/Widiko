@@ -48,11 +48,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         if Hook.value("WIDIKO_HOME") == nil { DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 20) { Updater.tidy(); Updater.tidy(AppInfo.support) } }
         if store.message == nil {
-            if !Desktops.shared.isDamaged { Live.shared.prune(keeping: store.document.widgets + Desktops.shared.widgets) }
+            if !Desktops.shared.isDamaged {
+                let widgets = store.document.widgets + Desktops.shared.widgets
+                SavedSteps.shared.prune(keeping: widgets)
+                // A part that was taken out may come back with a saved step, with its note.
+                if !SavedSteps.shared.isDamaged { Live.shared.prune(keeping: widgets + SavedSteps.shared.widgets) }
+            }
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) { Images.prune() }
         }
         // Never quietly: someone would think it was all gone.
-        let damaged = [(Live.shared.isDamaged, L("your notes, habits and other contents")), (Desktops.shared.isDamaged, L("your kept desktops")), (settings.isDamaged, L("the settings of Widiko"))].filter(\.0).map(\.1)
+        let damaged = [(Live.shared.isDamaged, L("your notes, habits and other contents")), (Desktops.shared.isDamaged, L("your kept desktops")), (SavedSteps.shared.isDamaged, L("your saved steps")), (settings.isDamaged, L("the settings of Widiko"))].filter(\.0).map(\.1)
         if !damaged.isEmpty, store.message == nil { store.message = L("Could not be read: %@. A copy of the file was kept.", damaged.joined(separator: ", ")) }
         if settings.values.knowsBasics { Editor.shared.widgetID = store.document.widgets.first?.id }
         Desktop.shared.onEdit = { [weak self] id in
@@ -157,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     #endif
 
-    func applicationWillTerminate(_ notification: Notification) { Editor.shared.finishFront(); Desktops.shared.saveNow(); store.saveNow(); Live.shared.saveNow(); settings.saveNow(); Neighbour.shared.finish() }
+    func applicationWillTerminate(_ notification: Notification) { Editor.shared.finishFront(); Desktops.shared.saveNow(); store.saveNow(); Live.shared.saveNow(); SavedSteps.shared.saveNow(); settings.saveNow(); Neighbour.shared.finish() }
 
     // MARK: Window
 
@@ -306,6 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func undoChange() { Editor.shared.undo() }
     @objc private func redoChange() { Editor.shared.redo() }
+    @objc private func keepStep() { if Editor.shared.canKeepStep { Editor.shared.keepStep() } else { NSSound.beep() } }
 
     private func makeMainMenu() {
         let main = NSMenu()
@@ -324,6 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let edit = submenu(L("Edit"))
         add(edit, L("Undo"), #selector(undoChange), "z")
         add(edit, L("Redo"), #selector(redoChange), "Z")
+        add(edit, L("Save this step"), #selector(keepStep), "s")
         edit.addItem(.separator())
         edit.addItem(withTitle: L("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: L("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")

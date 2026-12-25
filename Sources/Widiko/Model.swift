@@ -260,10 +260,11 @@ enum WeatherPart: String, Codable, CaseIterable {
 }
 
 enum ButtonAction: String, Codable, CaseIterable {
-    case app, file, website, shortcut
+    case matching, app, file, website, shortcut
 
     var title: String {
         switch self {
+        case .matching: return L("Open the app that belongs to it")
         case .app: return L("Open an app")
         case .file: return L("Open a file or folder")
         case .website: return L("Open a website")
@@ -677,7 +678,7 @@ struct Widget: Codable, Hashable, Identifiable {
     var rotation = 0.0
 
     static let scales = 0.3...4.0
-    var isInteractive: Bool { click != nil || elements.contains { $0.kind.isInteractive || $0.kind == .image && $0.turnsOnClick && $0.photos.count > 1 } }
+    var isInteractive: Bool { opensOnClick || elements.contains { $0.kind.isInteractive || $0.kind == .image && $0.turnsOnClick && $0.photos.count > 1 } }
 
     init(name: String) { self.name = name }
 

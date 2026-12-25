@@ -106,6 +106,8 @@ extension Editor {
 struct LookPicker: View {
     let widget: Widget
     @ObservedObject var store: Store
+    /// In the editor these buttons are always there, at the top.
+    var savesSteps = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -113,6 +115,7 @@ struct LookPicker: View {
             Note(L("One click changes colours and background."))
             StylePicker(widget: widget, store: store, columns: 4)
             MagicButtons(title: L("Look"), match: { Editor.shared.match(widget.id) }, surprise: { Editor.shared.surprise(widget.id) })
+            if savesSteps { StepButtons(widget: widget) }
             More("looks", L("More looks, and your own")) { TemplatePicker(widget: widget, store: store) }
         }
     }

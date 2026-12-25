@@ -164,10 +164,7 @@ private struct WidgetSettings: View {
             FrontButton(widget: widget)
         }
         SettingsGroup(L("When you click")) {
-            SwitchRow(L("Open something"), Binding(get: { widget.click != nil }, set: { on in store.changeWidget(widget.id) { $0.click = on ? Click(.app, "/System/Applications/Calendar.app") : nil } }))
-            if let click = widget.click {
-                ClickSettings(click: Binding(get: { store.widget(widget.id)?.click ?? click }, set: { new in store.changeWidget(widget.id, group: "click\(widget.id)") { $0.click = new } }))
-            }
+            WidgetClick(widget: widget, store: store)
         }
     }
 
@@ -254,23 +251,14 @@ private struct WidgetSettings: View {
     }
 }
 
-/// What a click opens, for a button and for a whole widget.
+/// What a button opens.
 private struct ClickSettings: View {
     @Binding var click: Click
 
     var body: some View {
         // The old target means nothing to another action.
-        MenuRow(L("Click"), Binding(get: { click.action }, set: { click = Click($0) }), ButtonAction.allCases.map { ($0, $0.title) })
-        switch click.action {
-        case .app, .file:
-            Row(click.target.isEmpty ? L("Nothing chosen") : Element.name(ofTarget: click.target)) {
-                Button(L("Choose…")) { if let target = Element.chooseTarget(click.action) { click.target = target } }
-            }
-        case .website:
-            TextField(L("Address"), text: $click.target, prompt: Text(verbatim: "example.com")).textFieldStyle(.roundedBorder)
-        case .shortcut:
-            TextField(L("Name of the shortcut"), text: $click.target).textFieldStyle(.roundedBorder)
-        }
+        MenuRow(L("Click"), Binding(get: { click.action }, set: { click = Click($0) }), ButtonAction.allCases.filter { $0 != .matching }.map { ($0, $0.title) })
+        ClickTarget(click: $click)
     }
 }
 

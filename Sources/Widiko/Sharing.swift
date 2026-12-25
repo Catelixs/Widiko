@@ -183,6 +183,7 @@ extension Click {
         case .website: return website != nil && website?.user == nil && website?.password == nil
         case .file: return Self.folders.contains(target)
         case .app: return target.hasSuffix(".app") && !target.contains("/../") && ["/Applications/", "/System/Applications/"].contains(where: target.hasPrefix)
+        case .matching: return target.isEmpty
         case .shortcut: return false
         }
     }

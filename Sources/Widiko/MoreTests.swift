@@ -140,8 +140,106 @@ extension SelfTest {
             guard let before = night.moment(before: now, zone), let after = night.moment(after: now, zone) else { return false }
             return before <= now && after > now && now.timeIntervalSince(before) < 7.1 * 86_400 && after.timeIntervalSince(now) < 7.1 * 86_400
         })
+        // The example of the owner: the weekend from Friday 20:00, work from Monday 9:00.
+        desktops.show(work)
+        desktops.setStart(work, 9 * 60)
+        desktops.setStart(home, 20 * 60)
+        func only(_ days: Set<Int>, _ id: UUID) { for day in 1...7 where !has(desktops, id, day) { desktops.toggleDay(day, id) }; for day in 1...7 where !days.contains(day) { desktops.toggleDay(day, id) } }
+        only([2, 3, 4, 5, 6], work)
+        only([6], home)
+        func shows(_ day: Int, _ hour: Int, _ minute: Int = 0) -> UUID? { desktops.check(at(day, hour, minute), isBusy: false); return desktops.currentID }
+        check("the weekend stays until work begins", shows(4, 19, 59) == work && shows(4, 20) == home && shows(5, 12) == home && shows(6, 23) == home && shows(7, 8, 59) == home && shows(7, 9) == work)
+        desktops.setEnd(home, 22 * 60, day: 1)
+        check("or until its own end, on Sunday", shows(11, 20) == home && shows(12, 22, 30) == home && shows(13, 21, 59) == home && shows(13, 22) == work && shows(14, 9) == work)
+        check("the end is in the file", (try? JSONDecoder().decode(SavedDesktop.self, from: JSONEncoder().encode(desktops.all.first { $0.id == home }!))).map { $0.ends == 1320 && $0.endDay == 1 } == true)
+        check("asleep during the whole weekend: it does not appear any more", shows(18, 19) == work && shows(21, 8) == work)
+        desktops.setStart(home, nil)
+        check("without a start there is no end", desktops.all.first { $0.id == home }!.ends == nil)
+        desktops.setEnd(work, 17 * 60)
+        desktops.show(home)
+        check("after work back to what someone chose", shows(28, 8) == home && shows(28, 9) == work && shows(28, 16, 59) == work && shows(28, 17) == home && shows(29, 10) == work && shows(29, 18) == home)
+        check("a choice by hand is left alone at the end", { let a = shows(30, 10); desktops.show(home); return a == work && shows(30, 18) == home }())
+        let extra = { () -> UUID in desktops.add(copy: false); return desktops.currentID! }()
+        desktops.show(home)
+        desktops.setStart(extra, 12 * 60)
+        desktops.setEnd(extra, 13 * 60)
+        check("one inside another goes back to it", shows(35, 10) == work && shows(35, 12, 30) == extra && shows(35, 13) == work && shows(35, 17) == home)
+        desktops.setStart(extra, 23 * 60)
+        desktops.setEnd(extra, 2 * 60)
+        check("over midnight", shows(35, 23) == extra && shows(36, 1, 59) == extra && shows(36, 2) == home)
+        desktops.setStart(extra, 12 * 60)
+        desktops.setEnd(extra, 13 * 60)
+        _ = shows(41, 11)
+        _ = shows(41, 12)
+        let chosen = desktops.currentID
+        desktops.remove(home)
+        check("what someone chose is gone: it stays as it is", chosen == extra && shows(41, 13) == extra)
+        desktops.bringBack()
+        desktops.show(home)
+        desktops.remove(extra)
+        desktops.forgetRemoved()
         desktops.setStart(work, nil)
         desktops.setStart(home, nil)
+    }
+
+    private static func has(_ desktops: Desktops, _ id: UUID, _ day: Int) -> Bool { desktops.all.first { $0.id == id }!.appears(on: day) }
+
+    /// A click opens what belongs to a widget, and anything else someone chooses. Nothing is really opened here.
+    static func opening() {
+        func app(_ name: String) -> MatchingApp? { let widget = Presets.widget(name); return widget.click?.action == .matching ? widget.matchingApp : nil }
+        check("the calendar, the reminders and the Mac open their own app", app("Appointments") == .calendar && app("Month calendar") == .calendar && app("Reminders") == .reminders && app("Battery") == .battery && app("System") == .activity)
+        check("a clock and a note open nothing by themselves", ["Clock", "Clock with date", "Clock with hands", "Note"].allSatisfy { Presets.widget($0).click == nil } && Presets.widget("Clock").matchingApp == .clock)
+        check("the weather keeps the link to its source", Presets.widget("Weather now").click == Weather.link)
+        check("only widgets that open something wait for the mouse", Presets.all.allSatisfy { $0.widget.click == nil || $0.widget.isInteractive })
+        check("the apps are on this Mac", MatchingApp.allCases.allSatisfy { $0.target != nil } && MatchingApp.calendar.app?.lastPathComponent != "CalendarFileHandler.app")
+        var widget = Presets.widget("Appointments")
+        widget.elements = []
+        check("without the part there is nothing to open", !widget.opensOnClick && !widget.isInteractive && widget.clickTitle == nil)
+        widget.click = Click(.website, "example.com/page")
+        check("a website of your own", widget.opensOnClick && widget.clickTitle == L("Open %@", "example.com"))
+        widget = Presets.widget("Appointments")
+        check("what it opens stays after a restart", (try? JSONDecoder().decode(Widget.self, from: JSONEncoder().encode(widget)))?.click == Click(.matching))
+        check("and may be shared", Click(.matching).isSafeToShare && !Click(.matching, "/x").isSafeToShare)
+    }
+
+    /// Keep a step, try anything, and go back.
+    static func steps(_ folder: URL) {
+        let folder = folder.appendingPathComponent("steps-test"), editor = Editor.shared, store = Store.shared, old = store.document, shared = SavedSteps.shared
+        store.change { $0.widgets = [Presets.widget("Note"), Presets.widget("Battery")] }
+        let id = store.document.widgets[0].id, other = store.document.widgets[1].id
+        editor.widgetID = id
+        editor.isEditing = true
+        check("no step before it is kept", shared.kept(of: editor.widget!) == nil && editor.canKeepStep)
+        store.changeWidget(id) { $0.backdrop.cornerRadius = 7 }
+        editor.keepStep()
+        let kept = editor.widget!
+        for _ in 0..<150 { editor.surprise(id) }
+        editor.addElement(.moon)
+        store.changeWidget(id) { ($0.centerX, $0.centerY, $0.name) = (0.3, 0.4, "Other") }
+        editor.exchange(id, for: Presets.widget("Clock"))
+        editor.backToStep(id)
+        var here = kept
+        (here.centerX, here.centerY) = (0.3, 0.4)
+        check("back to the step, also after 150 surprises, in its own place", editor.widget == here && shared.kept(of: here) == here && editor.element == nil)
+        store.undo()
+        check("going back can be undone", editor.widget != here)
+        check("another widget has a step of its own", shared.kept(of: store.widget(other)!) == nil)
+        editor.isEditing = false
+        editor.pickWidgets([id, other])
+        check("not for several at once", !editor.canKeepStep)
+        let first = SavedSteps(folder: folder)
+        first.keep(kept)
+        first.saveNow()
+        let again = SavedSteps(folder: folder)
+        check("a step is there after a restart", again.kept(of: kept) == kept && !again.isDamaged)
+        again.prune(keeping: [])
+        check("a removed widget is forgotten", again.all.isEmpty)
+        try? Data("{ broken".utf8).write(to: folder.appendingPathComponent("steps.json"))
+        check("damaged steps are noticed and kept", SavedSteps(folder: folder).isDamaged && ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).contains { $0.hasPrefix("steps-damaged") })
+        shared.prune(keeping: [])
+        store.change { $0 = old }
+        editor.chooseNothing()
+        store.forgetHistory()
     }
 
     static func damage(_ folder: URL) {
@@ -583,11 +681,89 @@ extension SelfTest {
         check("and in a shared file", (try? SharedFile.read(SharedFile(desktop, screens: [("a", CGSize(width: 1440, height: 900))]).data()))?.widgets.first?.rotation == 30)
     }
 
+    /// Several widgets at once, what a widget does, and widgets in the place of those of macOS.
+    static func together() {
+        let editor = Editor.shared, store = Store.shared, old = store.document
+        store.change { $0.widgets = ["Clock with date", "Battery", "Note", "Moon"].enumerated().map { index, name in
+            var new = Presets.widget(name)
+            new.scale = 0.6
+            (new.centerX, new.centerY) = ([0.2, 0.45, 0.8, 0.5][index], [0.8, 0.6, 0.35, 0.2][index])
+            return new
+        } }
+        editor.chooseNothing()
+        let ids = store.document.widgets.map(\.id), three = Set(ids.prefix(3))
+        func frame(_ index: Int) -> CGRect { Desktop.frame(of: store.document.widgets[index]) }
+        func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 2 }
+        editor.clickWidget(ids[0], adds: false)
+        editor.clickWidget(ids[1], adds: true)
+        editor.clickWidget(ids[2], adds: true)
+        check("three widgets are chosen", editor.chosenWidgetIDs == three && editor.widgetID == ids[0] && editor.isInGroup(ids[2]) && !editor.isInGroup(ids[3]))
+        editor.clickWidget(ids[0], adds: true)
+        check("one is left out, also the first", editor.chosenWidgetIDs == [ids[1], ids[2]])
+        editor.clickWidget(ids[3], adds: false)
+        check("a normal click chooses only that one", editor.chosenWidgetIDs == [ids[3]] && !editor.isInGroup(ids[3]))
+        editor.pickWidgets(three)
+        editor.isEditing = true
+        check("one at a time in the editor", editor.chosenWidgets.count == 1)
+        editor.isEditing = false
+        LineUp.top.use(three)
+        check("in line at the top", near(frame(0).maxY, frame(1).maxY) && near(frame(1).maxY, frame(2).maxY) && frame(3).midY < frame(0).midY)
+        LineUp.beside.use(three)
+        check("the same space between", near(frame(1).minX - frame(0).maxX, frame(2).minX - frame(1).maxX))
+        LineUp.left.use(three)
+        check("in line on the left", near(frame(0).minX, frame(1).minX) && near(frame(1).minX, frame(2).minX))
+        store.undo()
+        store.undo()
+        store.undo()
+        let start = Cluster(three), area = NSScreen.with(key: "")?.frame ?? .zero, far = start.moved(90_000, -90_000).kept(in: area)
+        check("at the edge they stop together", three.allSatisfy { id in area.contains(CGPoint(x: far.places[id]!.midX, y: far.places[id]!.midY)) && abs((far.places[id]!.minX - far.whole.minX) - (start.places[id]!.minX - start.whole.minX)) < 0.01 })
+        start.moved(30, -20).store()
+        check("moved together, the other stays", near(frame(0).minX, start.places[ids[0]]!.minX + 30) && near(frame(2).minY, start.places[ids[2]]!.minY - 20) && store.document.widgets[3].centerX == 0.5)
+        store.undo()
+        check("in one step back", Cluster(three) == start)
+        editor.scale(three, by: 1.08)
+        check("larger together", store.document.widgets.map { ($0.scale * 1000).rounded() } == [648, 648, 648, 600])
+        for _ in 0..<200 { editor.scale(three, by: 1.08) }
+        check("never too large", store.document.widgets.allSatisfy { $0.scale <= max($0.scaleRange.upperBound, 0.6) + 0.0001 })
+        store.change { $0.widgets = $0.widgets.map { var new = $0; new.scale = 0.6; return new } }
+        editor.pickWidgets(three)
+        editor.duplicate(three)
+        check("copies are chosen, with ids of their own", store.document.widgets.count == 7 && editor.chosenWidgets.count == 3 && editor.chosenWidgetIDs.isDisjoint(with: ids) && Set(store.document.widgets.map(\.id)).count == 7)
+        editor.remove(editor.chosenWidgetIDs)
+        check("and removed together", store.document.widgets.map(\.id) == ids && editor.widgetID == nil && editor.moreWidgets.isEmpty)
+        editor.undo()
+        editor.pickAllWidgets()
+        editor.undo()
+        check("nothing stays chosen that is gone", editor.chosenWidgetIDs.isSubset(of: Set(store.document.widgets.map(\.id))) && editor.moreWidgets.isSubset(of: Set(store.document.widgets.map(\.id))))
+        editor.remove(UUID())
+        editor.line([], x: 0)
+        editor.spread([ids[0]], vertical: true)
+        editor.duplicate(Set<UUID>())
+        check("nothing chosen does no harm", !store.document.widgets.isEmpty)
+
+        check("Shift alone takes hold after a moment", !Reach.takes(.shift, shifts: 1, choosing: false) && Reach.takes(.shift, shifts: 3, choosing: false) && Reach.takes(.shift, shifts: 1, choosing: true))
+        check("Option at once, other keys never", Reach.takes(.option, shifts: 0, choosing: false) && Reach.takes([.option, .shift], shifts: 1, choosing: false) && !Reach.takes([.command, .shift], shifts: 9, choosing: true) && !Reach.takes([], shifts: 0, choosing: true))
+
+        check("every widget says what it does", Presets.all.allSatisfy { !$0.widget.about.isEmpty && $0.widget.about.count <= 4 && Set($0.widget.about).count == $0.widget.about.count })
+        check("and what it needs", !Presets.widget("Weather now").needs.isEmpty && !Presets.widget("Reminders").needs.isEmpty && Presets.widget("Clock").needs.isEmpty)
+        check("every widget of macOS has one of Widiko", MacWidgets.kinds.allSatisfy { kind in Presets.all.contains { $0.id == kind.preset } } && Set(MacWidgets.kinds.map(\.preset)).count == MacWidgets.kinds.count)
+        store.change { $0.widgets = [] }
+        MacWidgets.replace(["Clock with hands", "Weather now", "Note", "no such widget"])
+        let places = store.document.widgets.map(Desktop.frame)
+        check("three in their place, next to each other", places.count == 3 && !places.indices.contains { a in places.indices.contains { a < $0 && places[a].intersects(places[$0]) } } && places.allSatisfy(area.contains))
+        store.undo()
+        check("in one step back as well", store.document.widgets.isEmpty)
+        store.change { $0 = old }
+        editor.chooseNothing()
+        store.forgetHistory()
+    }
+
     /// The widgets someone has, on every kind of screen.
     static func rearranging() {
         toolBar()
         turning()
         several()
+        together()
         let sets = [["Clock with date"], ["Month calendar", "Battery", "Note", "Weather now"], ["Music", "Photo", "Habits", "Moon", "System", "Cat"]]
         var problems: [String] = []
         for (w, h) in [(1280.0, 800.0), (1512, 982), (1920, 1080), (3440, 1440), (1080, 1920)] {

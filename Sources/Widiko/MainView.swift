@@ -33,7 +33,7 @@ struct MainView: View {
             Group {
                 switch editor.tab {
                 case .widgets:
-                    if let front = editor.front { FrontPage(painting: front) } else if editor.isEditing, let widget = editor.widget { EditPage(widget: widget, store: store, editor: editor) } else if editor.isPlanning { PlanPage(store: store, editor: editor) } else if editor.isChoosing { DesktopsPage(store: store, editor: editor) } else { DesktopPage(store: store, editor: editor) }
+                    if let front = editor.front { FrontPage(painting: front) } else if editor.isEditing, let widget = editor.widget { EditPage(widget: widget, store: store, editor: editor) } else if editor.isPlanning { PlanPage(store: store, editor: editor) } else if editor.isChoosing { DesktopsPage(store: store, editor: editor) } else if editor.isReplacing { ReplacePage(store: store, editor: editor) } else { DesktopPage(store: store, editor: editor) }
                 case .gallery: GalleryPage(store: store, editor: editor)
                 case .look: LookPage(settings: settings)
                 case .settings: SettingsPage(settings: settings, store: store)
@@ -70,7 +70,7 @@ struct MainView: View {
     }
 
     /// The preview of the desktop, and nothing else on that page.
-    private var showsDesktop: Bool { editor.tab == .widgets && !editor.isEditing && !editor.isPlanning && !editor.isChoosing && editor.front == nil }
+    private var showsDesktop: Bool { editor.tab == .widgets && !editor.isEditing && !editor.isPlanning && !editor.isChoosing && !editor.isReplacing && editor.front == nil }
 
     /// Once there is something to come back, and until someone answered.
     private var asksForLogin: Bool {
@@ -108,7 +108,7 @@ struct MainView: View {
                     Button { editor.addEmpty() } label: { Label(L("Make your own widget"), systemImage: "plus") }
                 } else if editor.isEditing {
                     Button(L("Done")) { editor.isEditing = false }.buttonStyle(.borderedProminent)
-                } else if !editor.isPlanning, !editor.isChoosing {
+                } else if !editor.isPlanning, !editor.isChoosing, !editor.isReplacing {
                     Button { editor.chooseDesktop() } label: { Label(L("My desktops"), systemImage: "rectangle.stack") }.help(L("Keep more than one desktop, and change between them"))
                     Button(L("Drag on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
                         .help(L("Or hold Option (⌥) above a widget on the desktop: drag it, or use the right mouse button"))
@@ -190,7 +190,7 @@ private struct DesktopPage: View {
                 begin("wand.and.stars", L("Set up for me"), L("Widiko makes a complete desktop that suits your wallpaper")) { editor.plan() }
                 VeliekoCard(screen: editor.screen, theme: store.document.theme)
                 ForEach(store.document.widgets) { widget in
-                    Card(title: widget.name, isSelected: widget.id == editor.widgetID, onRemove: { editor.remove(widget.id) }, choose: { editor.choose(widget) }) {
+                    Card(title: widget.name, isSelected: editor.isChosenWidget(widget.id), about: widget, onRemove: { editor.remove(widget.id) }, choose: { editor.clickWidget(widget.id) }) {
                         Thumbnail(widget: widget, theme: store.document.theme, stage: .picture).opacity(widget.visible ? 1 : 0.4)
                     }
                     .frame(width: 104)
@@ -215,9 +215,10 @@ private struct DesktopPage: View {
                 }
                 .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(style.shape(0.75).fill(style.accentColor.opacity(0.14)))
             }
-            if editor.isClock { VeliekoClockPanel() } else if let widget = editor.widget {
+            if editor.isClock { VeliekoClockPanel() } else if editor.chosenWidgets.count > 1 { SeveralWidgets(widgets: editor.chosenWidgets, store: store, editor: editor) } else if let widget = editor.widget {
                 HStack {
                     Text(widget.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    AboutButton(widget: widget)
                     Spacer()
                     Text(widget.visible ? L("Visible") : L("Hidden")).font(.system(size: 12)).foregroundColor(.secondary).accessibilityHidden(true)
                     Toggle(L("Show on desktop"), isOn: Binding(get: { widget.visible }, set: { on in store.changeWidget(widget.id) { $0.visible = on } }))
@@ -234,13 +235,14 @@ private struct DesktopPage: View {
                 Amount(title: L("Size on desktop"), value: Binding(get: { widget.scale }, set: { new in store.changeWidget(widget.id, group: "scale\(widget.id)") { $0.scale = new } }),
                        range: widget.scaleRange, percent: true)
                 RotationAmount(widget: widget)
+                WidgetClick(widget: widget, store: store)
                 if wallpaper.canHide(on: widget.screen) {
                     SwitchRow(L("Behind mountains or people"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
                         .help(L("The mountains, trees or person on your wallpaper cover a part of the widget."))
                 }
                 // Only when there is something in front to choose; otherwise it is in the editor, under More.
                 if wallpaper.canHide(on: widget.screen) || !wallpaper.canPaint(on: widget.screen) { FrontButton(widget: widget) }
-                LookPicker(widget: widget, store: store)
+                LookPicker(widget: widget, store: store, savesSteps: true)
                 VersionPicker(widget: widget, store: store)
                 Button { editor.chooseNothing() } label: { Label(L("Colours of all widgets"), systemImage: "paintpalette") }.buttonStyle(.link)
             } else {
@@ -362,7 +364,7 @@ private struct GalleryPage: View {
             Heading(L("My own widgets"))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: style.pictures), spacing: 14)], alignment: .leading, spacing: 14) {
                 ForEach(mine) { widget in
-                    Card(title: widget.name, isSelected: false, onRemove: { store.change { $0.mine.removeAll { $0.id == widget.id } } }, choose: { editor.addFromGallery(widget) }) { Thumbnail(widget: widget, theme: store.document.theme, stage: .sample) }
+                    Card(title: widget.name, isSelected: false, about: widget, onRemove: { store.change { $0.mine.removeAll { $0.id == widget.id } } }, choose: { editor.addFromGallery(widget) }) { Thumbnail(widget: widget, theme: store.document.theme, stage: .sample) }
                 }
             }
             .padding(.bottom, 6)
@@ -372,7 +374,7 @@ private struct GalleryPage: View {
     private func grid(_ presets: [Preset]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: style.pictures), spacing: 14)], alignment: .leading, spacing: 14) {
             ForEach(presets) { preset in
-                Card(title: preset.widget.name, isSelected: false, choose: { editor.addFromGallery(preset.widget) }) { Thumbnail(widget: preset.widget, theme: store.document.theme, stage: .sample) }
+                Card(title: preset.widget.name, isSelected: false, about: preset.widget, choose: { editor.addFromGallery(preset.widget) }) { Thumbnail(widget: preset.widget, theme: store.document.theme, stage: .sample) }
             }
         }
     }
@@ -383,7 +385,9 @@ private struct WidgetMenu: View {
     let store: Store
     let editor: Editor
 
-    var body: some View {
+    var body: some View { if editor.isInGroup(widget.id) { SeveralMenu(ids: editor.chosenWidgetIDs, editor: editor) } else { one } }
+
+    @ViewBuilder private var one: some View {
         Button(L("Edit…")) { editor.widgetID = widget.id; editor.isEditing = true }
         Button(widget.visible ? L("Hide") : L("Show")) { store.changeWidget(widget.id) { $0.visible.toggle() } }
         Button(L("Duplicate")) { editor.duplicate(widget.id) }
@@ -453,12 +457,16 @@ private struct DesktopPreview: View {
     @Local private var guides: (x: Double?, y: Double?) = (nil, nil)
     @Local private var isTurning = false
     @Local private var turnStart = 0.0
+    @Local private var together: Cluster?
+    @Local private var box: CGRect?
 
     var body: some View {
         GeometryReader { space in
             let area = screen?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900), k = space.size.width / area.width
             ZStack(alignment: .topLeading) {
-                WallpaperPicture(screen: screen?.key ?? "", theme: store.document.theme).contentShape(Rectangle()).onTapGesture { editor.chooseNothing() }
+                WallpaperPicture(screen: screen?.key ?? "", theme: store.document.theme).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("desktop")).onChanged { box = CGRect(x: $0.startLocation.x, y: $0.startLocation.y, width: $0.translation.width, height: $0.translation.height).standardized }.onEnded { _ in pick(in: area, k) })
+                    .onTapGesture { editor.chooseNothing() }
                 if let screen {
                     VeliekoClockView(screen: screen, k: k)
                     VeliekoClockHandle(screen: screen, k: k, guides: $guides)
@@ -471,16 +479,20 @@ private struct DesktopPreview: View {
                         .offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
                 }
                 // Always there, only not always visible: adding or removing a view would end a drag.
-                let chosen = editor.widget.flatMap { $0.visible ? Desktop.present($0) : nil }.flatMap { NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
-                let frame = chosen.map(Desktop.frame) ?? .zero, shows = chosen != nil && drag == nil
+                let all = editor.chosenWidgets, several = all.count > 1, chosen = several ? nil : editor.widget.flatMap { $0.visible ? Desktop.present($0) : nil }.flatMap { NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
+                let group = here.filter { several && editor.isChosenWidget($0.id) }.map(Desktop.frame), frame = chosen.map(Desktop.frame) ?? group.dropFirst().reduce(group.first ?? .zero) { $0.union($1) }, shows = (chosen != nil || !group.isEmpty) && drag == nil && box == nil
                 let spot = { (frame: CGRect) in CGRect(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k, width: frame.width * k, height: frame.height * k) }
                 // Off the buttons to turn and resize: those stick out below, or at any side of a turned widget.
-                Tools(frame: chosen?.rotation ?? 0 == 0 ? spot(frame).union(spot(frame).offsetBy(dx: 0, dy: 8)) : spot(frame).insetBy(dx: 0, dy: -16), space: space.size, others: here.filter { $0.id != chosen?.id }.map { spot(Desktop.frame(of: $0)) }, buttons: [
+                Tools(frame: chosen?.rotation ?? 0 == 0 ? spot(frame).union(spot(frame).offsetBy(dx: 0, dy: 8)) : spot(frame).insetBy(dx: 0, dy: -16), space: space.size, others: here.filter { !editor.isChosenWidget($0.id) }.map { spot(Desktop.frame(of: $0)) }, buttons: several ? [
+                        .init(icon: "plus.square.on.square", title: L("Duplicate")) { editor.duplicate(editor.chosenWidgetIDs) },
+                        .init(icon: "trash", title: L("Remove")) { editor.remove(editor.chosenWidgetIDs) }
+                    ] : [
                         .init(icon: "slider.horizontal.3", title: L("Edit widget")) { editor.isEditing = true },
                         .init(icon: "plus.square.on.square", title: L("Duplicate")) { if let id = chosen?.id { editor.duplicate(id) } },
                         .init(icon: "trash", title: L("Remove")) { if let id = chosen?.id { editor.remove(id) } }
                     ])
                     .opacity(shows ? 1 : 0).allowsHitTesting(shows)
+                if let box { Rectangle().fill(style.accentColor.opacity(0.18)).overlay(Rectangle().stroke(style.accentColor, lineWidth: 1)).frame(width: box.width, height: box.height).offset(x: box.minX, y: box.minY).allowsHitTesting(false) }
                 if let x = guides.x { Rectangle().fill(style.accentColor).frame(width: 1).offset(x: (x - area.minX) * k) }
                 if let y = guides.y { Rectangle().fill(style.accentColor).frame(height: 1).offset(y: (area.maxY - y) * k) }
             }
@@ -495,17 +507,17 @@ private struct DesktopPreview: View {
     }
 
     private func handle(_ widget: Widget, _ k: Double, _ area: CGRect) -> some View {
-        let selected = widget.id == editor.widgetID
+        let selected = editor.isChosenWidget(widget.id), alone = selected && editor.chosenWidgets.count == 1
         return Rectangle().fill(Color.white.opacity(0.001)).frame(width: widget.size.width * k, height: widget.size.height * k)
             .overlay { if selected { RoundedRectangle(cornerRadius: 4).stroke(style.accentColor, lineWidth: 1.5).padding(-3) } }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("desktop"))
                 .onChanged { move(widget, $0.translation, k, area) }.onEnded { _ in end() })
-            .onTapGesture { editor.widgetID = widget.id }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { editor.widgetID = widget.id; editor.isEditing = true })
+            .onTapGesture { editor.clickWidget(widget.id) }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { if Editor.addsToChoice { return }; editor.widgetID = widget.id; editor.isEditing = true })
             .contextMenu { WidgetMenu(widget: widget, store: store, editor: editor) }
             .overlay(alignment: .bottomTrailing) {
-                if selected {
+                if alone {
                     Circle().fill(Color.white).overlay(Circle().stroke(style.accentColor, lineWidth: 1.5)).frame(width: 10, height: 10)
                         .padding(5).contentShape(Rectangle()).offset(x: 13, y: 13)
                         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("desktop"))
@@ -513,7 +525,7 @@ private struct DesktopPreview: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if selected {
+                if alone {
                     TurnButton().offset(x: -15, y: 15).help(L("Drag to rotate, double-click for straight"))
                         .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("desktop"))
                             .onChanged { turn(widget, $0, k, area) }.onEnded { _ in end() })
@@ -522,8 +534,18 @@ private struct DesktopPreview: View {
                 }
             }
             .rotationEffect(.degrees(Widget.drawn(widget.rotation)))
-            .overlay { if selected, isTurning { Degrees(value: widget.rotation) } }
+            .overlay { if alone, isTurning { Degrees(value: widget.rotation) } }
             .accessibilityLabel(widget.name)
+    }
+
+    /// Everything the box touches, with Shift next to what was chosen.
+    private func pick(in area: CGRect, _ k: Double) {
+        guard let box else { return }
+        self.box = nil
+        let place = CGRect(x: area.minX + box.minX / k, y: area.maxY - box.maxY / k, width: box.width / k, height: box.height / k)
+        let touched = Desktop.present(store.document.widgets).filter { $0.visible && NSScreen.with(key: $0.screen)?.key == screen?.key && Desktop.frame(of: $0).intersects(place) }.map(\.id)
+        let ids = Set(touched).union(Editor.addsToChoice ? editor.chosenWidgetIDs : [])
+        if ids.isEmpty { editor.chooseNothing() } else { editor.pickWidgets(ids) }
     }
 
     private func turn(_ widget: Widget, _ drag: DragGesture.Value, _ k: Double, _ area: CGRect) {
@@ -539,12 +561,17 @@ private struct DesktopPreview: View {
         if let drag { return drag }
         let new = (Desktop.frame(of: widget), widget.scale, "desktop\(UUID())")
         drag = new
-        editor.widgetID = widget.id
+        if editor.isInGroup(widget.id) { together = Cluster(editor.chosenWidgetIDs.intersection(Desktop.present(store.document.widgets).filter { NSScreen.with(key: $0.screen)?.key == screen?.key }.map(\.id))) } else { editor.widgetID = widget.id }
         return new
     }
 
     private func move(_ widget: Widget, _ by: CGSize, _ k: Double, _ area: CGRect) {
         let start = begin(widget)
+        if let together {
+            let moved = together.moved(by.width / k, -by.height / k), whole = moved.whole, snapped = Desktop.shared.snap(whole, moving: Set(together.places.keys), reach: 5 / k)
+            guides = (snapped.x, snapped.y)
+            return moved.moved(snapped.frame.minX - whole.minX, snapped.frame.minY - whole.minY).kept(in: area).store(group: start.name)
+        }
         let snapped = Desktop.shared.snap(start.frame.offsetBy(dx: by.width / k, dy: -by.height / k), moving: widget.id, reach: 5 / k)
         guides = (snapped.x, snapped.y)
         var frame = snapped.frame
@@ -561,7 +588,7 @@ private struct DesktopPreview: View {
     }
 
     private func end() {
-        drag = nil
+        (drag, together) = (nil, nil)
         isTurning = false
         guides = (nil, nil)
     }
@@ -581,7 +608,10 @@ private struct EditPage: View {
                 HStack {
                     Button { editor.isEditing = false } label: { Label(L("Back"), systemImage: "chevron.left") }
                     Text(widget.name).font(.system(size: 16, weight: .semibold)).lineLimit(1).padding(.leading, 6)
+                    Spacer(minLength: 12)
+                    StepButtons(widget: widget).fixedSize()
                 }
+                .frame(height: 28)
                 CanvasView(widget: widget, theme: store.document.theme, editor: editor).id(widget.id)
                     .clipShape(style.shape())
                     .overlay(style.shape().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
@@ -676,7 +706,7 @@ private struct AddTile: View {
             .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(isHovered ? 0.16 : 0.06)))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { isHovered = $0 }.help(kind.title).accessibilityLabel(kind.title)
+        .buttonStyle(.plain).onHover { isHovered = $0 }.help(kind.title + "\n" + kind.about).accessibilityLabel(kind.title).accessibilityHint(kind.about)
     }
 }
 
@@ -857,6 +887,7 @@ private struct SettingsPage: View {
                     Row(L("How it works")) {
                         Button(L("Show me around")) { Tour.shared.start() }
                     }
+                    if MacWidgets.exist { Row(L("Do you use the widgets of macOS?")) { Button(L("Replace them…")) { Editor.shared.replaceMacWidgets() } } }
                     UpdateSettings()
                     Row(L("Your widgets and images")) {
                         Button(L("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([AppInfo.support]) }

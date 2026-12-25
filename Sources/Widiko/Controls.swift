@@ -230,6 +230,8 @@ struct TintPicker: View {
 struct Card<Picture: View>: View {
     let title: String
     let isSelected: Bool
+    /// The widget to explain, with a small button.
+    var about: Widget?
     var onRemove: (() -> Void)?
     let choose: () -> Void
     @ViewBuilder let picture: Picture
@@ -254,6 +256,7 @@ struct Card<Picture: View>: View {
                     .buttonStyle(.plain).padding(6).help(L("Remove")).accessibilityLabel(L("Remove"))
                 }
             }
+            .overlay(alignment: .bottomTrailing) { if let about { AboutButton(widget: about, onPicture: true, isSeen: isHovered) } }
             if style.showsNames { Text(title).font(.system(size: 12, weight: isSelected ? .semibold : .regular)).lineLimit(1) }
         }
         .onHover { isHovered = $0 }

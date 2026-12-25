@@ -28,6 +28,8 @@ final class Desktop: ObservableObject {
     var onArrangingEnded: (() -> Void)?
 
     private var panels: [UUID: WidgetPanel] = [:]
+    /// Chosen on the desktop itself, with Shift. The window has its own choice.
+    private(set) var picked: Set<UUID> = [] { didSet { if picked != oldValue { for (id, panel) in panels { panel.isPicked = picked.contains(id) } } } }
     private var bar: NSPanel?
     private var subscriptions = Set<AnyCancellable>()
     private var screenSleeps = false
@@ -79,6 +81,7 @@ final class Desktop: ObservableObject {
             panel.orderOut(nil)
             panels[id] = nil
         }
+        picked.formIntersection(shown.map(\.id))
         for widget in shown {
             let panel = panels[widget.id] ?? WidgetPanel(desktop: self)
             panels[widget.id] = panel
@@ -106,6 +109,7 @@ final class Desktop: ObservableObject {
     func setArranging(_ on: Bool) {
         guard on != isArranging else { return }
         isArranging = on
+        letGo()
         show(Store.shared.document)
         if on { showBar() } else {
             bar?.orderOut(nil)
@@ -168,10 +172,12 @@ final class Desktop: ObservableObject {
 
     /// Moves a dragged widget a little, so it lines up with the screen or another widget,
     /// and tells with which lines.
-    func snap(_ frame: CGRect, moving id: UUID, reach: Double = 8) -> (frame: CGRect, x: Double?, y: Double?) {
+    func snap(_ frame: CGRect, moving id: UUID, reach: Double = 8) -> (frame: CGRect, x: Double?, y: Double?) { snap(frame, moving: [id], reach: reach) }
+
+    func snap(_ frame: CGRect, moving ids: Set<UUID>, reach: Double = 8) -> (frame: CGRect, x: Double?, y: Double?) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) }) else { return (frame, nil, nil) }
         let area = screen.visibleFrame.insetBy(dx: 20, dy: 20), gap = 16.0
-        let others = Self.present(Store.shared.document.widgets).filter { $0.id != id }.map(Self.frame).filter { $0.intersects(screen.frame) }
+        let others = Self.present(Store.shared.document.widgets).filter { !ids.contains($0.id) }.map(Self.frame).filter { $0.intersects(screen.frame) }
 
         func nearest(_ mine: [Double], _ lines: [(Int, Double)]) -> (shift: Double, line: Double)? {
             lines.map { ($0.1 - mine[$0.0], $0.1) }.filter { abs($0.0) <= reach }.min { abs($0.0) < abs($1.0) }
@@ -188,6 +194,13 @@ final class Desktop: ObservableObject {
     }
 
     func panel(_ id: UUID) -> WidgetPanel? { panels[id] }
+
+    // MARK: Several at once
+
+    func togglePick(_ id: UUID) { if panels[id] != nil { picked.formSymmetricDifference([id]) } }
+    func letGo() { if !picked.isEmpty { picked = [] } }
+    /// Together with others.
+    func isInGroup(_ id: UUID) -> Bool { picked.count > 1 && picked.contains(id) }
 
     /// The widget that is seen at this place; those that can be clicked lie above the others.
     func widget(at point: CGPoint) -> UUID? {
@@ -207,7 +220,7 @@ private struct ArrangeBar: View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L("Drag to move, a corner to resize or rotate, double-click to edit")).font(.callout).foregroundColor(.white)
-                Text(L("Next time you can also hold Option (⌥) above a widget")).font(.caption).foregroundColor(.white.opacity(0.75))
+                Text(L("Click with Shift to choose several. Next time you can also hold Option (⌥) above a widget.")).font(.caption).foregroundColor(.white.opacity(0.75))
             }
             Button(L("Done"), action: done).buttonStyle(.borderedProminent)
         }
@@ -242,7 +255,12 @@ final class WidgetPanel: NSPanel {
     var isPaused = false { didSet { if isPaused != oldValue { redraw() } } }
     /// Option is held above it, see `Reach.swift`.
     var isHeld = false { didSet { if isHeld != oldValue, let widget { show(widget, theme, arranging: Desktop.shared.isArranging) } } }
-    var isBusy: Bool { grip.isBusy }
+    /// Chosen with Shift, see `Desktop.picked`.
+    var isPicked = false { didSet { if isPicked != oldValue, let widget { show(widget, theme, arranging: Desktop.shared.isArranging); grip.needsDisplay = true } } }
+    private var isGripped: Bool { isHeld || isPicked }
+    /// Another one is dragged, and this one goes along.
+    var follows = false
+    var isBusy: Bool { grip.isBusy || follows }
     /// The menu of the right mouse button.
     var gripMenu: NSMenu? { grip.makeMenu() }
     #if DEBUG
@@ -284,6 +302,11 @@ final class WidgetPanel: NSPanel {
             makeFirstResponder(nil)
             return resignKey()
         }
+        // A widget that can be clicked hears the mouse itself. While someone writes in a note, Shift chooses text.
+        if event.type == .leftMouseDown, grip.isHidden, !isKeyWindow, let widget {
+            guard !event.modifierFlags.contains(.shift) else { return Desktop.shared.togglePick(widget.id) }
+            Desktop.shared.letGo()
+        }
         super.sendEvent(event)
     }
 
@@ -313,15 +336,15 @@ final class WidgetPanel: NSPanel {
             self.theme = theme
             redraw()
             // A square that turns keeps its size, but its corners are elsewhere.
-            if arranging || isHeld { invalidateCursorRects(for: grip) }
+            if arranging || isGripped { invalidateCursorRects(for: grip) }
         }
         let place = Desktop.frame(of: new)
-        if !grip.isBusy { put(place) }
+        if !isBusy { put(place) }
         // The desktop icons lie in one large window that takes every click below it, so a widget
         // that can be clicked has to be above them.
-        level = arranging ? .floating : NSWindow.Level(Int(CGWindowLevelForKey(new.isInteractive || isHeld ? .desktopIconWindow : .desktopWindow)) + 1)
-        ignoresMouseEvents = !arranging && !isHeld && !new.isInteractive
-        grip.isHidden = !arranging && !isHeld
+        level = arranging ? .floating : NSWindow.Level(Int(CGWindowLevelForKey(new.isInteractive || isGripped ? .desktopIconWindow : .desktopWindow)) + 1)
+        ignoresMouseEvents = !arranging && !isGripped && !new.isInteractive
+        grip.isHidden = !arranging && !isGripped
         if !isVisible {
             orderFrontRegardless()
             // Behind another window from the start: then macOS has nothing to tell.
@@ -356,6 +379,12 @@ private final class GripView: NSView {
     weak var panel: WidgetPanel?
     private var start: (mouse: NSPoint, frame: CGRect, widget: Widget, hold: Hold)?
     private var last: (frame: CGRect, widget: Widget)?
+    /// All chosen widgets, when one of them is dragged: from where, and where to.
+    private var together: (start: Cluster, now: Cluster?)?
+    /// Clicked with Shift while it was chosen: left out when it was not a drag.
+    private var leaves = false
+    private var isPicked: Bool { panel?.isPicked == true }
+    private var isInGroup: Bool { panel?.widget.map { desktop.isInGroup($0.id) } == true }
     var isBusy: Bool { start != nil }
 
     init(desktop: Desktop) {
@@ -383,9 +412,15 @@ private final class GripView: NSView {
         NSColor.black.withAlphaComponent(0.02).setFill()
         edge.fill()
         let line = NSBezierPath(roundedRect: edge, xRadius: 6, yRadius: 6)
-        line.lineWidth = 1.5
+        line.lineWidth = isPicked ? 3 : 1.5
         NSColor.controlAccentColor.setStroke()
+        if isPicked {
+            NSColor.controlAccentColor.withAlphaComponent(0.2).setFill()
+            line.fill()
+        }
         line.stroke()
+        // Together they can only be moved.
+        guard !isInGroup else { return context.restoreGState() }
         let dot = NSBezierPath(ovalIn: corner.insetBy(dx: 2, dy: 2))
         NSColor.white.setFill()
         dot.fill()
@@ -417,6 +452,7 @@ private final class GripView: NSView {
     }
 
     private func hold(at place: NSPoint) -> Hold {
+        if isInGroup { return .move }
         let point = place.applying(turned.inverted())
         if turner.insetBy(dx: -3, dy: -3).contains(point) { return .turn }
         return corner.insetBy(dx: -6, dy: -6).contains(point) ? .resize : .move
@@ -425,13 +461,22 @@ private final class GripView: NSView {
     override func mouseDown(with event: NSEvent) {
         guard let widget = panel?.widget else { return }
         let hold = hold(at: convert(event.locationInWindow, from: nil))
-        last = nil
-        if event.clickCount == 2 {
+        let adds = event.modifierFlags.contains(.shift)
+        (last, together, leaves) = (nil, nil, false)
+        if event.clickCount == 2, !adds {
             start = nil
+            desktop.letGo()
             if hold == .turn { Store.shared.changeWidget(widget.id) { $0.rotation = 0 } } else { desktop.onEdit?(widget.id) }
             return
         }
+        if hold == .move { choose(widget.id, adds: adds) }
         start = (NSEvent.mouseLocation, Desktop.frame(of: widget), widget, hold)
+    }
+
+    /// A click with Shift chooses one more, without it only a chosen one keeps the others.
+    private func choose(_ id: UUID, adds: Bool) {
+        if adds { if desktop.picked.contains(id) { leaves = true } else { desktop.togglePick(id) } } else if !desktop.picked.contains(id) { desktop.letGo() }
+        if desktop.isInGroup(id) { together = (Cluster(desktop.picked), nil) }
     }
 
     override func mouseDragged(with event: NSEvent) { drag(to: NSEvent.mouseLocation, event.modifierFlags) }
@@ -453,6 +498,18 @@ private final class GripView: NSView {
             let box = new.box, frame = CGRect(x: middle.x - box.width / 2, y: middle.y - box.height / 2, width: box.width, height: box.height)
             last = (frame, new)
             panel.preview(new, frame)
+        case .move where together != nil:
+            guard let from = together?.start else { return }
+            var new = from.moved(dx, dy)
+            if !keys.contains(.command) {
+                let whole = new.whole, snapped = desktop.snap(whole, moving: Set(from.places.keys)).frame
+                new = new.moved(snapped.minX - whole.minX, snapped.minY - whole.minY)
+            }
+            together?.now = new
+            for (id, place) in new.places {
+                desktop.panel(id)?.follows = true
+                desktop.panel(id)?.put(place)
+            }
         case .move:
             let moved = start.frame.offsetBy(dx: dx, dy: dy)
             // Hold Command to place it freely.
@@ -468,6 +525,8 @@ private final class GripView: NSView {
     /// A drag from one place on the screen to another; the real mouse stays where it is.
     func pull(_ from: NSPoint, _ to: [NSPoint], _ keys: NSEvent.ModifierFlags) {
         guard let window, let widget = panel?.widget else { return }
+        (last, together, leaves) = (nil, nil, false)
+        if hold(at: convert(window.convertPoint(fromScreen: from), from: nil)) == .move { choose(widget.id, adds: keys.contains(.shift)) }
         start = (from, Desktop.frame(of: widget), widget, hold(at: convert(window.convertPoint(fromScreen: from), from: nil)))
         to.forEach { drag(to: $0, keys) }
         drop()
@@ -476,6 +535,18 @@ private final class GripView: NSView {
 
     private func drop() {
         start = nil
+        if let together {
+            self.together = nil
+            if let now = together.now {
+                now.places.keys.forEach { desktop.panel($0)?.follows = false }
+                now.store()
+                for widget in Desktop.present(Store.shared.document.widgets) where now.places[widget.id] != nil { desktop.panel(widget.id)?.put(Desktop.frame(of: widget)) }
+                return
+            }
+            // Only a click: that one, or without that one.
+            if !leaves, !NSEvent.modifierFlags.contains(.shift) { return desktop.letGo() }
+        }
+        if leaves, last == nil, let id = panel?.widget?.id { return desktop.togglePick(id) }
         guard let last, let id = panel?.widget?.id else { return }
         self.last = nil
         Store.shared.changeWidget(id) {
@@ -497,6 +568,23 @@ private final class GripView: NSView {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             menu.addItem(item)
+        }
+        if isInGroup {
+            let ways = NSMenu()
+            ways.autoenablesItems = false
+            for (index, way) in LineUp.allCases.enumerated() {
+                let item = NSMenuItem(title: way.title, action: #selector(lineUp), keyEquivalent: "")
+                (item.target, item.tag, item.isEnabled) = (self, index, !way.needsThree || desktop.picked.count > 2)
+                ways.addItem(item)
+            }
+            let lines = NSMenuItem(title: L("In line with each other"), action: nil, keyEquivalent: "")
+            lines.submenu = ways
+            menu.addItem(lines)
+            add(L("Duplicate"), #selector(duplicate))
+            add(L("Hide"), #selector(hide))
+            menu.addItem(.separator())
+            add(L("Remove"), #selector(remove))
+            return menu
         }
         add(L("Edit…"), #selector(edit))
         add(L("Duplicate"), #selector(duplicate))
@@ -540,12 +628,13 @@ private final class GripView: NSView {
         return menu
     }
 
+    @objc private func lineUp(_ item: NSMenuItem) { LineUp.allCases[item.tag].use(desktop.picked) }
     @objc private func edit() { if let id = panel?.widget?.id { desktop.onEdit?(id) } }
     @objc private func moveToScreen(_ item: NSMenuItem) { if let id = panel?.widget?.id, let key = item.representedObject as? String { Editor.shared.move(id, to: key) } }
     @objc private func exchange(_ item: NSMenuItem) { if let id = panel?.widget?.id, let other = item.representedObject as? Widget { Editor.shared.exchange(id, for: other) } }
     @objc private func quarter(_ item: NSMenuItem) { if let id = panel?.widget?.id { Store.shared.changeWidget(id) { $0.rotation = QuarterTurn.allCases[item.tag].from($0.rotation) } } }
     @objc private func keep() { if let widget = panel?.widget { Editor.shared.keep(widget) } }
-    @objc private func hide() { if let id = panel?.widget?.id { Store.shared.changeWidget(id) { $0.visible = false } } }
-    @objc private func duplicate() { if let id = panel?.widget?.id { Editor.shared.duplicate(id) } }
-    @objc private func remove() { if let id = panel?.widget?.id { Editor.shared.remove(id) } }
+    @objc private func hide() { if isInGroup { Store.shared.changeWidgets(desktop.picked) { $0.visible = false } } else if let id = panel?.widget?.id { Store.shared.changeWidget(id) { $0.visible = false } } }
+    @objc private func duplicate() { if isInGroup { Editor.shared.duplicate(desktop.picked) } else if let id = panel?.widget?.id { Editor.shared.duplicate(id) } }
+    @objc private func remove() { if isInGroup { Editor.shared.remove(desktop.picked) } else if let id = panel?.widget?.id { Editor.shared.remove(id) } }
 }
