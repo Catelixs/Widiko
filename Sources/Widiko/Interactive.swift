@@ -104,7 +104,10 @@ final class Live: ObservableObject {
     }
 
     /// Someone who ticks something off after midnight means the evening before: a new day begins at four.
-    static func habitDay(_ now: Date) -> Date { now.addingTimeInterval(-4 * 3600) }
+    static func habitDay(_ now: Date, _ calendar: Calendar = .current) -> Date {
+        // Not four hours back: when the clocks change, that is another hour.
+        calendar.component(.hour, from: now) < 4 ? calendar.date(byAdding: .day, value: -1, to: now) ?? now : now
+    }
 
     func days(_ id: UUID) -> Set<String> { contents.habits[id.uuidString] ?? [] }
     func toggle(_ day: String, _ id: UUID) { contents.habits[id.uuidString] = days(id).symmetricDifference([day]) }

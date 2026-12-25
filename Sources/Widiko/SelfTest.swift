@@ -249,6 +249,13 @@ enum SelfTest {
         let evening = Calendar.current.date(bySettingHour: 23, minute: 30, second: 0, of: now)!
         func dayAfter(_ hours: Double) -> String { Live.day(Live.habitDay(evening.addingTimeInterval(hours * 3600))) }
         check("a habit is open again the next day, also when it was ticked after midnight", dayAfter(0) == dayAfter(1) && dayAfter(1) != dayAfter(8) && dayAfter(8) == dayAfter(24))
+        var amsterdam = Calendar(identifier: .gregorian)
+        amsterdam.timeZone = TimeZone(identifier: "Europe/Amsterdam")!
+        // The nights the clocks change in 2027: 28 March and 31 October.
+        check("a habit opens at four, also when the clocks change", [(3, 28), (10, 31), (6, 15)].allSatisfy { month, day in
+            func on(_ hour: Int, _ minute: Int) -> Int { amsterdam.component(.day, from: Live.habitDay(amsterdam.date(from: DateComponents(year: 2027, month: month, day: day, hour: hour, minute: minute))!, amsterdam)) }
+            return on(3, 59) == day - 1 && on(4, 0) == day && on(23, 59) == day
+        })
         check("days in a row with today", Live.streak(live.days(habit.id), now: now) == 3)
         var timer = Element(.timer)
         (timer.minutes, timer.breakMinutes) = (10, 2)

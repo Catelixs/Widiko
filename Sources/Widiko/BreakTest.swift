@@ -94,6 +94,48 @@ enum BreakTest {
             check("\(widgets) × \(elements) × \(photos), \(data.count / 1024) KB: \(String(format: "%.1f", time)) s, \(parts) kept", time < 2 && parts < 200_000)
         }
 
+        print("saved steps, profiles and reminders with nonsense in them")
+        var widget = Presets.widget("Clock")
+        let steps = folder.appendingPathComponent("steps.json")
+        let good = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(widget))) ?? [:]
+        var odd = good as? [String: Any] ?? [:]
+        for key in ["scale", "width", "height", "rotation"] { odd[key] = 1e300 }
+        let mixed: [String: Any] = [widget.id.uuidString: ["widget": odd, "date": 1e300], "../../x": ["widget": good, "date": 0], UUID().uuidString: "text", UUID().uuidString: ["widget": 5]]
+        try? JSONSerialization.data(withJSONObject: mixed).write(to: steps)
+        let kept = SavedSteps(folder: folder)
+        let old = kept.kept(of: widget)
+        check("a step with impossible numbers comes back in a possible size", old.map { $0.scale.isFinite && $0.scale <= $0.scaleRange.upperBound && $0.box.width.isFinite && $0.box.width < 100_000 } ?? true)
+        check("only real widgets have a step", kept.all.count <= 1 && kept.isDamaged)
+        if let old { draw(old) }
+        for text in ["", "[]", "null", "{\"a\":", String(repeating: "[", count: 100_000)] {
+            try? Data(text.utf8).write(to: steps)
+            check("steps that are \(text.prefix(6)): nothing, and it goes on", SavedSteps(folder: folder).all.isEmpty)
+        }
+        let time = seconds { for index in 0..<500 { widget.scale = 1 + Double(index % 10) / 100; kept.keep(widget) } }
+        check("a step kept 500 times is one step, the last", kept.all[widget.id]?.widget == widget && kept.all.count == 1 && time < 1)
+        kept.saveNow()
+        check("and it is in the file", SavedSteps(folder: folder).all[widget.id]?.widget == widget)
+        for (starts, ends, day, days) in [(-1, 5000, 9, [0, 8]), (1439, 0, 7, [1]), (0, 0, 0, [7]), (720, 720, 3, [3])] {
+            let json: [String: Any] = ["id": UUID().uuidString, "name": "x", "widgets": [], "starts": starts, "ends": ends, "endDay": day, "days": days]
+            guard let data = try? JSONSerialization.data(withJSONObject: json), let desktop = try? JSONDecoder().decode(SavedDesktop.self, from: data) else { check("a profile is read", false); continue }
+            // Every hour of a year, with both nights the clocks change in it.
+            let start = Date(timeIntervalSince1970: 1_800_000_000)
+            check("profile \(starts)–\(ends) always ends after it began", stride(from: 0, to: 365 * 24, by: 5).allSatisfy { hour in
+                let now = start.addingTimeInterval(Double(hour) * 3600)
+                guard let begin = desktop.moment(before: now), let end = desktop.end(before: now) else { return true }
+                return end > begin && end.timeIntervalSince(begin) < 8.1 * 86400
+            })
+        }
+        let agenda = Agenda.shared, real = agenda.complete
+        var done: [String] = []
+        agenda.complete = { done.append($0) }
+        agenda.pretend((0..<100).map { .init(title: "\($0)", colour: "nonsense", id: "\($0)") })
+        for _ in 0..<101 { for id in 0..<100 { agenda.tick("\(id)") } }
+        agenda.finishNow()
+        agenda.finishNow()
+        check("a hundred reminders clicked 101 times are each done once", done.count == 100 && Set(done).count == 100 && agenda.reminders.isEmpty)
+        agenda.complete = real
+
         print("things that are no file")
         let link = folder.appendingPathComponent("link.widiko"), pipe = folder.appendingPathComponent("pipe.widiko"), map = folder.appendingPathComponent("map.widiko")
         try? FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/dev/zero")

@@ -22,8 +22,8 @@ enum MacWidgets {
 
     static func openSettings() { if let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") { NSWorkspace.shared.open(url) } }
 
-    /// Its own versions on free places, in one step to undo.
-    static func replace(_ presets: [String]) {
+    /// Its own versions on free places, in one step to undo. Tells for how many there was no room.
+    @discardableResult static func replace(_ presets: [String]) -> Int {
         let key = Editor.shared.screen?.key ?? ""
         Neighbour.shared.refresh()
         var new: [Widget] = []
@@ -42,6 +42,7 @@ enum MacWidgets {
             document.showsWidgets = true
         }
         Editor.shared.pickWidgets(Set(new.map(\.id)))
+        return presets.count - new.count
     }
 }
 
@@ -59,6 +60,7 @@ struct ReplacePage: View {
     @Environment(\.style) private var style
     @Local private var chosen: Set<String> = []
     @Local private var isPlaced = false
+    @Local private var missing = 0
     @Local private var areHidden = MacWidgets.areHidden
 
     var body: some View {
@@ -90,7 +92,7 @@ struct ReplacePage: View {
         HStack {
             Spacer()
             Button(chosen.isEmpty ? L("Put them on my desktop") : L("Put %d on my desktop", chosen.count)) {
-                MacWidgets.replace(MacWidgets.kinds.map(\.preset).filter(chosen.contains))
+                missing = MacWidgets.replace(MacWidgets.kinds.map(\.preset).filter(chosen.contains))
                 isPlaced = true
             }
             .buttonStyle(.borderedProminent).controlSize(.large).disabled(chosen.isEmpty)
@@ -111,7 +113,8 @@ struct ReplacePage: View {
 
     private var hide: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(L("Your new widgets are on your desktop."), systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .medium))
+            if missing < chosen.count { Label(L("Your new widgets are on your desktop."), systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .medium)) }
+            if missing > 0 { Label(L("No room for %d of them. Make other widgets smaller or remove one, and try again.", missing), systemImage: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .medium)).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
             if areHidden {
                 Label(L("The widgets of macOS are hidden."), systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .medium))
                 Note(L("Do you want them back? Switch “On Desktop” on again in the same place."))

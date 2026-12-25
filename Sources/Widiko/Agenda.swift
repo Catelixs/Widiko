@@ -37,6 +37,13 @@ final class Agenda: ObservableObject {
     @Published private(set) var events: [Item] = []
     @Published private(set) var reminders: [Item] = []
     @Published private(set) var refused: Set<EKEntityType> = []
+    /// What macOS allows now; nil when it has not been asked yet. Someone can change it in System Settings at any time.
+    lazy var isAllowed: (EKEntityType) -> Bool? = { type in
+        let status = EKEventStore.authorizationStatus(for: type)
+        if status == .notDetermined { return nil }
+        if #available(macOS 14, *) { return status == .fullAccess }
+        return status == .authorized
+    }
     private var store: EKEventStore?
     private var active: Set<EKEntityType> = []
     private var timer: Timer?
@@ -72,6 +79,8 @@ final class Agenda: ObservableObject {
             NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .EKEventStoreChanged, object: nil)
             for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] { NotificationCenter.default.addObserver(self, selector: #selector(changed), name: name, object: nil) }
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changed), name: NSWorkspace.didWakeNotification, object: nil)
+            // Back from System Settings, where someone may have allowed it.
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(switched), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         }
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
         timer.tolerance = 10
@@ -100,6 +109,24 @@ final class Agenda: ObservableObject {
             self?.store?.refreshSourcesIfNecessary()
             self?.refresh()
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.refresh() }
+        }
+    }
+
+    @objc private func switched() { if !refused.isEmpty { refresh() } }
+
+    /// Allowed after all, or not any more: then what was read before goes away too.
+    func checkPermissions(_ types: Set<EKEntityType>) {
+        for type in types {
+            switch isAllowed(type) {
+            case true? where refused.contains(type):
+                refused.remove(type)
+                // It was made when it could not read anything.
+                store?.reset()
+            case false?:
+                if !refused.contains(type) { refused.insert(type) }
+                if type == .event { if !events.isEmpty { events = [] } } else if !reminders.isEmpty { reminders = [] }
+            default: break
+            }
         }
     }
 
@@ -134,6 +161,7 @@ final class Agenda: ObservableObject {
 
     private func refresh() {
         guard let store else { return }
+        checkPermissions(active)
         let found = [(EKEntityType.event, false), (.reminder, true)].filter { active.contains($0.0) && !refused.contains($0.0) }
             .flatMap { type, isReminders in store.calendars(for: type).map { Source(id: $0.calendarIdentifier, title: $0.title, isReminders: isReminders) } }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         if found != sources { sources = found }

@@ -718,7 +718,7 @@ private struct AgendaView: View {
         let calendar = Calendar.current
         // Something that lasts several days may have started before today.
         let day = date <= now || calendar.isDate(date, inSameDayAs: now) ? L("Today")
-            : calendar.isDateInTomorrow(date) ? L("Tomorrow") : Formats.formatter("EEEdMMM", template: true).string(from: date)
+            : calendar.date(byAdding: .day, value: 1, to: now).map { calendar.isDate(date, inSameDayAs: $0) } == true ? L("Tomorrow") : Formats.formatter("EEEdMMM", template: true).string(from: date)
         return item.isAllDay ? day : "\(day), \(Formats.formatter("jmm", template: true).string(from: date))"
     }
 }

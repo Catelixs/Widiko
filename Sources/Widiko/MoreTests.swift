@@ -209,6 +209,18 @@ extension SelfTest {
         Store.shared.message = message
         agenda.complete = real
         agenda.pretend([])
+        let allowed = agenda.isAllowed
+        agenda.pretend([.init(title: "A", colour: "", id: "1")])
+        agenda.isAllowed = { _ in false }
+        agenda.checkPermissions([.reminder])
+        check("taken away in System Settings: it says so, and shows nothing old", agenda.refused.contains(.reminder) && agenda.reminders.isEmpty)
+        agenda.isAllowed = { _ in nil }
+        agenda.checkPermissions([.reminder])
+        let waits = agenda.refused.contains(.reminder)
+        agenda.isAllowed = { _ in true }
+        agenda.checkPermissions([.reminder])
+        check("allowed after all: it works again without a restart", waits && !agenda.refused.contains(.reminder))
+        agenda.isAllowed = allowed
         var widget = Presets.widget("Reminders")
         widget.elements[1].hiddenCalendars = ["x"]
         check("which lists stays after a restart, and is not shared", (try? JSONDecoder().decode(Widget.self, from: JSONEncoder().encode(widget)))?.elements[1].hiddenCalendars == ["x"] && widget.withSafeButtons().elements[1].hiddenCalendars.isEmpty)

@@ -114,6 +114,7 @@ enum Translations {
         "Keep the widgets I have": "Mijn widgets houden",
         "Other ideas": "Andere ideeën",
         "Looking at your wallpaper…": "Je wallpaper bekijken…",
+        "No room for %d of them. Make other widgets smaller or remove one, and try again.": "Voor %d ervan is geen plek. Maak andere widgets kleiner of haal er een weg, en probeer het opnieuw.",
         "There is no room for this. Choose fewer widgets, or do not keep the ones you have.": "Hier is geen plek voor. Kies minder widgets, of houd je eigen widgets niet.",
         "Use this desktop": "Gebruik dit bureaublad",
         "On the left": "Links",
