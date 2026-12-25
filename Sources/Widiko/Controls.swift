@@ -112,10 +112,12 @@ struct MenuRow<Value: Hashable>: View {
     /// Choices that do not fit now: grey in the list, with the reason below it.
     let closed: [Value]
     let why: String
+    /// The list below the title, for long choices.
+    let isWide: Bool
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, _ selection: Binding<Value>, _ options: [(Value, String)], reset: (() -> Void)? = nil, closed: [Value] = [], why: String = "") {
-        (self.title, self.reset, self.closed, self.why) = (title, reset, closed, why)
+    init(_ title: String, _ selection: Binding<Value>, _ options: [(Value, String)], reset: (() -> Void)? = nil, closed: [Value] = [], why: String = "", isWide: Bool = false) {
+        (self.title, self.reset, self.closed, self.why, self.isWide) = (title, reset, closed, why, isWide)
         _selection = selection
         self.options = options
     }
@@ -123,7 +125,10 @@ struct MenuRow<Value: Hashable>: View {
     var body: some View {
         let _ = Probe.note(title, isEnabled, options.filter { !closed.contains($0.0) }.map { option in { selection = option.0 } })
         VStack(alignment: .leading, spacing: 3) {
-            Row(title, reset: reset) {
+            if isWide {
+                Text(title)
+                Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().frame(maxWidth: .infinity)
+            } else { Row(title, reset: reset) {
                 if closed.isEmpty { Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.fixedSize() } else {
                     // A picker cannot have grey choices.
                     Menu(options.first { $0.0 == selection }?.1 ?? "") {
@@ -133,7 +138,7 @@ struct MenuRow<Value: Hashable>: View {
                     }
                     .fixedSize().accessibilityLabel(title)
                 }
-            }
+            } }
             if !closed.isEmpty { Reason(why) }
         }
     }

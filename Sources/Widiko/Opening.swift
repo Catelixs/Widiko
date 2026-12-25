@@ -109,7 +109,7 @@ struct WidgetClick: View {
     var body: some View {
         let app = widget.matchingApp, now = widget.click?.action
         MenuRow(L("When you click"), Binding(get: { now }, set: { new in if new != now { set(new.map { Click($0) }) } }),
-                [(ButtonAction?.none, L("Nothing"))] + ButtonAction.allCases.filter { $0 != .matching || app != nil || now == .matching }.map { ($0, $0 == .matching ? app?.title ?? $0.title : $0.title) })
+                [(ButtonAction?.none, L("Nothing"))] + ButtonAction.allCases.filter { $0 != .matching || app != nil || now == .matching }.map { ($0, $0 == .matching ? app?.title ?? $0.title : $0.title) }, isWide: true)
         if let click = widget.click { ClickTarget(click: Binding(get: { store.widget(widget.id)?.click ?? click }, set: { set($0, group: "click\(widget.id)") })) }
     }
 

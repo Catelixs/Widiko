@@ -475,8 +475,12 @@ private final class GripView: NSView {
         start = (NSEvent.mouseLocation, Desktop.frame(of: widget), widget, hold)
     }
 
+    private var added = false
+
     /// A click with Shift chooses one more, without it only a chosen one keeps the others.
     private func choose(_ id: UUID, adds: Bool) {
+        // As it was when the button went down: Shift may be let go first.
+        added = adds
         if adds { if desktop.picked.contains(id) { leaves = true } else { desktop.togglePick(id) } } else if !desktop.picked.contains(id) { desktop.letGo() }
         if desktop.isInGroup(id) { together = (Cluster(desktop.picked), nil) }
     }
@@ -546,7 +550,7 @@ private final class GripView: NSView {
                 return
             }
             // Only a click: that one, or without that one.
-            if !leaves, !NSEvent.modifierFlags.contains(.shift) { return desktop.letGo() }
+            if !leaves, !added { return desktop.letGo() }
         }
         if leaves, last == nil, let id = panel?.widget?.id { return desktop.togglePick(id) }
         guard let last, let id = panel?.widget?.id else { return }

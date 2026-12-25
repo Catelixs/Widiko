@@ -805,7 +805,7 @@ enum MouseTest {
         }
         /// The small "i" on the first picture of the list.
         func about() -> (x: Double, y: Double) { (aboutX, aboutY) }
-        let aboutX = 184.0, aboutY = 232.0
+        let aboutX = 147.0, aboutY = 248.0
         /// A button in the small bar above the first widget in the preview.
         func tool(_ index: Int) {
             guard let area = NSScreen.with(key: store.document.widgets[0].screen)?.frame else { return }
@@ -885,11 +885,11 @@ enum MouseTest {
             ({ editor.pickAll() }, {}),
             ({ let place = inside(-8, -8); click(place.x, place.y) }, { check("a click next to it chooses nothing", editor.chosen.isEmpty && editor.isEditing && store.document == before); store.undo() }),
             ({ click(1076, 699) }, { check("Done goes back", !editor.isEditing) }),
-            ({ editor.widgetID = store.document.widgets[0].id; before = store.document }, {}),
-            ({ click(887, 470) }, { check("Match wallpaper gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
-            ({ click(887, 470) }, { check("Match wallpaper again gives another one", store.document != before && !editor.isEditing); before = store.document }),
-            ({ click(1020, 470) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); before = store.document }),
-            ({ scroll(120) }, {}),
+            ({ editor.widgetID = store.document.widgets[0].id; before = store.document }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("zij.png")) }),
+            ({ click(895, 526) }, { check("Match wallpaper gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
+            ({ click(895, 526) }, { check("Match wallpaper again gives another one", store.document != before && !editor.isEditing); before = store.document }),
+            ({ click(1028, 526) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); before = store.document }),
+            ({ scroll(216) }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("zij2.png")) }),
             ({ click(865, 487) }, { check("click on another version changes to it", store.document.widgets[0].id == before.widgets[0].id && store.document.widgets[0].preset == before.widgets[0].versions[0].preset && store.document.widgets[0].centerX == before.widgets[0].centerX); store.undo(); store.undo(); store.undo(); store.undo(); editor.isEditing = true; editor.widgetPage = .background; editor.widgetID = store.document.widgets[2].id }),
             ({ store.changeWidget(editor.widgetID!) { $0.backdrop.shape = .hexagon; $0.fitShape() } }, {}),
             ({ click(866, 155) }, { check("the arrow next to a setting brings it back", editor.widget.map { $0.backdrop.shape == .rounded && $0.inset == 1 } == true); store.undo(); store.undo(); editor.isEditing = false; editor.widgetPage = .style; editor.widgetID = store.document.widgets[0].id; before = store.document }),
@@ -1042,7 +1042,7 @@ enum MouseTest {
             ({}, { check("the same after a whole desktop", Tour.shared.step == .change && editor.widget != nil); Tour.shared.finish() }),
             ({ store.change { $0.widgets = [] }; Tour.shared.start(); Tour.shared.finish(); store.undo() }, { check("skipped is skipped", Tour.shared.step == nil && !Tour.shared.isWaiting) }),
             // Several widgets at once: with Shift in the preview, with a box, and on the desktop itself.
-            ({ store.change { $0.widgets = ["Battery", "Moon", "Battery"].enumerated().map { index, name in var new = Presets.widget(name).copied(); (new.centerX, new.centerY, new.scale) = (0.25 + Double(index) * 0.25, 0.55, 0.8); return new } }; editor.tab = .widgets; editor.chooseNothing() }, {}),
+            ({ store.change { $0.widgets = ["Battery", "Moon", "Battery"].enumerated().map { index, name in var new = Presets.widget(name).copied(); new.click = nil; (new.centerX, new.centerY, new.scale) = (0.25 + Double(index) * 0.25, 0.55, 0.8); return new } }; editor.tab = .widgets; editor.chooseNothing() }, {}),
             ({ let (x, y) = middle(0); click(x, y) }, {}),
             ({ let (x, y) = middle(1); click(x, y, nil, .shift) }, {
                 check("a click with Shift adds a widget", editor.chosenWidgets.count == 2)
@@ -1101,11 +1101,11 @@ enum MouseTest {
                 check("five hundred clicks", all.indices.allSatisfy { panel($0)?.isPicked == false })
             }),
             // What a widget does, and the widgets of macOS.
-            ({ editor.tab = .gallery }, {}),
+            ({ editor.tab = .gallery }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("lijst.png")) }),
             ({ let place = about(); click(place.x, place.y) }, { check("the small i explains a widget", Snapshots.popover != nil); Snapshots.capture(Snapshots.popover?.contentView, AppInfo.support.appendingPathComponent("uitleg.png")); check("and adds nothing", editor.tab == .gallery) }),
             ({ Snapshots.popover?.close(); editor.replaceMacWidgets() }, { check("the page for the widgets of macOS", editor.isReplacing && editor.tab == .widgets) }),
             ({ click(100, 190); click(300, 190) }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("mac.png")); before = store.document }),
-            ({ click(1010, 625) }, {
+            ({ click(1013, 658) }, {
                 check("two chosen, two on the desktop", store.document.widgets.count == before.widgets.count + 2 && editor.isReplacing)
                 Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("mac-verberg.png"))
                 editor.isReplacing = false

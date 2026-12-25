@@ -77,11 +77,14 @@ extension Editor {
 /// Keep this step, and back to the one that was kept.
 struct StepButtons: View {
     let widget: Widget
+    /// Below each other, where there is no room for both in a row.
+    var isNarrow = false
     @ObservedObject private var steps = SavedSteps.shared
 
     var body: some View {
         let old = steps.kept(of: widget), isSame = old == widget
-        HStack(spacing: 8) {
+        let layout = isNarrow ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
             if let old, !isSame {
                 Button { Editor.shared.backToStep(widget.id) } label: { Label(L("Back to saved step"), systemImage: "arrow.counterclockwise").fixedSize().frame(maxWidth: .infinity) }
                     .help(L("“%@” as you saved it: %@", old.name, Self.time(steps.all[widget.id]?.date ?? Date())))

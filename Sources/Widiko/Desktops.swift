@@ -444,13 +444,13 @@ private struct DesktopCard: View {
                 if isCurrent { Image(systemName: "checkmark.circle.fill").foregroundColor(style.accentColor) }
                 Text(desktop.name).font(.system(size: 13, weight: isCurrent ? .semibold : .regular)).lineLimit(1)
                 Spacer(minLength: 4)
-                if let starts = desktop.starts {
-                    let text = Self.span(desktop, starts)
-                    Label(text, systemImage: "clock").font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1).layoutPriority(1).help(text)
-                }
                 Button { isOpen = true } label: { Image(systemName: "ellipsis.circle").font(.system(size: 14)).frame(width: 24, height: 22).contentShape(Rectangle()) }
                     .buttonStyle(.plain).help(L("Name, time and sharing")).accessibilityLabel(L("Name, time and sharing"))
                     .popover(isPresented: $isOpen, arrowEdge: .bottom) { DesktopOptions(desktop: desktop, content: content, isOpen: $isOpen).padding(16).frame(width: 290) }
+            }
+            if let starts = desktop.starts {
+                let text = Self.span(desktop, starts)
+                Label(text, systemImage: "clock").font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1).help(text)
             }
         }
     }

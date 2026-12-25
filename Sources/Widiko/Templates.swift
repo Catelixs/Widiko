@@ -115,7 +115,7 @@ struct LookPicker: View {
             Note(L("One click changes colours and background."))
             StylePicker(widget: widget, store: store, columns: 4)
             MagicButtons(title: L("Look"), match: { Editor.shared.match(widget.id) }, surprise: { Editor.shared.surprise(widget.id) })
-            if savesSteps { StepButtons(widget: widget) }
+            if savesSteps { StepButtons(widget: widget, isNarrow: true) }
             More("looks", L("More looks, and your own")) { TemplatePicker(widget: widget, store: store) }
         }
     }
