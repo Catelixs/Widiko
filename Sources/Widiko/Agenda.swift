@@ -11,6 +11,27 @@ final class Agenda: ObservableObject {
         var date: Date?
         var isAllDay = false
         var colour: String
+        /// Over from this moment.
+        var end: Date?
+        /// To tick off a reminder.
+        var id = ""
+        var calendar = ""
+    }
+
+    struct Source: Equatable, Identifiable {
+        let id: String, title: String, isReminders: Bool
+    }
+
+    /// The calendars and the lists with reminders of this Mac, to leave some out.
+    @Published private(set) var sources: [Source] = []
+    /// Ticked a moment ago: still in sight, so a click by accident can be taken back.
+    @Published private(set) var ticked: Set<String> = []
+    static let patience: TimeInterval = 2.5
+    /// Tells the Reminders app. Tests put something else here.
+    lazy var complete: (String) throws -> Void = { [weak self] id in
+        guard let store = self?.store, let reminder = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
+        reminder.isCompleted = true
+        try store.save(reminder, commit: true)
     }
 
     @Published private(set) var events: [Item] = []
@@ -48,10 +69,12 @@ final class Agenda: ObservableObject {
         guard !types.isEmpty, Hook.value("WIDIKO_HOME") == nil || mayAsk else { return }
         if store == nil {
             store = EKEventStore()
-            NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: .EKEventStoreChanged, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(changed), name: .EKEventStoreChanged, object: nil)
+            for name in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] { NotificationCenter.default.addObserver(self, selector: #selector(changed), name: name, object: nil) }
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changed), name: NSWorkspace.didWakeNotification, object: nil)
         }
-        let timer = Timer(timeInterval: 300, repeats: true) { [weak self] _ in self?.refresh() }
-        timer.tolerance = 60
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refresh() }
+        timer.tolerance = 10
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         for type in types { ask(type) }
@@ -71,14 +94,55 @@ final class Agenda: ObservableObject {
         }
     }
 
-    @objc private func refresh() {
+    /// macOS may tell this from any thread, and sometimes just before the change can be read.
+    @objc private func changed() {
+        DispatchQueue.main.async { [weak self] in
+            self?.store?.refreshSourcesIfNecessary()
+            self?.refresh()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.refresh() }
+        }
+    }
+
+    /// What a widget shows: nothing that is over, and nothing from a calendar that was left out.
+    static func shown(_ items: [Item], now: Date, without hidden: [String]) -> [Item] {
+        items.filter { ($0.end ?? .distantFuture) > now && !hidden.contains($0.calendar) }
+    }
+
+    func tick(_ id: String) {
+        guard !id.isEmpty else { return }
+        if ticked.remove(id) != nil { return }
+        ticked.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.patience) { [weak self] in self?.finish(id) }
+    }
+
+    private func finish(_ id: String) {
+        guard ticked.contains(id) else { return }
+        do {
+            try complete(id)
+            reminders.removeAll { $0.id == id }
+        } catch { Store.shared.message = L("This reminder could not be ticked off: %@", error.localizedDescription) }
+        ticked.remove(id)
+        refresh()
+    }
+
+    /// Widiko stops: do not wait any longer.
+    func finishNow() { ticked.forEach(finish) }
+
+    #if DEBUG
+    func pretend(_ items: [Item]) { reminders = items }
+    #endif
+
+    private func refresh() {
         guard let store else { return }
+        let found = [(EKEntityType.event, false), (.reminder, true)].filter { active.contains($0.0) && !refused.contains($0.0) }
+            .flatMap { type, isReminders in store.calendars(for: type).map { Source(id: $0.calendarIdentifier, title: $0.title, isReminders: isReminders) } }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        if found != sources { sources = found }
         if active.contains(.event), !refused.contains(.event) {
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let now = Date(), end = now.addingTimeInterval(14 * 86400)
                 let found = store.events(matching: store.predicateForEvents(withStart: now, end: end, calendars: nil))
-                    .filter { $0.endDate > now && $0.status != .canceled }.sorted { $0.startDate < $1.startDate }.prefix(12)
-                    .map { Item(title: $0.title ?? "", date: $0.startDate, isAllDay: $0.isAllDay, colour: $0.calendar.color.hex) }
+                    .filter { $0.endDate > now && $0.status != .canceled }.sorted { $0.startDate < $1.startDate }.prefix(100)
+                    .map { Item(title: $0.title ?? "", date: $0.startDate, isAllDay: $0.isAllDay, colour: $0.calendar?.color.hex ?? "#4F9DFF", end: $0.endDate, calendar: $0.calendar?.calendarIdentifier ?? "") }
                 DispatchQueue.main.async { if self?.events != Array(found) { self?.events = Array(found) } }
             }
         }
@@ -86,9 +150,9 @@ final class Agenda: ObservableObject {
             store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { [weak self] all in
                 let found = (all ?? []).map { reminder in
                     Item(title: reminder.title ?? "", date: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) },
-                         isAllDay: reminder.dueDateComponents?.hour == nil, colour: reminder.calendar?.color.hex ?? "#4F9DFF")
+                         isAllDay: reminder.dueDateComponents?.hour == nil, colour: reminder.calendar?.color.hex ?? "#4F9DFF", id: reminder.calendarItemIdentifier, calendar: reminder.calendar?.calendarIdentifier ?? "")
                 }
-                .sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }.prefix(12)
+                .sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }.prefix(100)
                 DispatchQueue.main.async { if self?.reminders != Array(found) { self?.reminders = Array(found) } }
             }
         }

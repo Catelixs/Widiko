@@ -103,6 +103,9 @@ final class Live: ObservableObject {
         dayNames.string(from: Calendar.current.date(byAdding: .day, value: -back, to: date) ?? date)
     }
 
+    /// Someone who ticks something off after midnight means the evening before: a new day begins at four.
+    static func habitDay(_ now: Date) -> Date { now.addingTimeInterval(-4 * 3600) }
+
     func days(_ id: UUID) -> Set<String> { contents.habits[id.uuidString] ?? [] }
     func toggle(_ day: String, _ id: UUID) { contents.habits[id.uuidString] = days(id).symmetricDifference([day]) }
 
@@ -401,7 +404,8 @@ private struct HabitView: View {
 
     var body: some View {
         TimelineView(.everyMinute) { time in
-            let now = time.date
+            // Never an older moment, such as when the Mac just woke up.
+            let now = Live.habitDay(sample ? time.date : max(time.date, Date()))
             let days = sample ? Set((0..<7).filter { ($0 + element.text.count) % 5 != 3 || $0 == 0 }.map { Live.day(now, $0) }) : live.days(element.id)
             let done = days.contains(Live.day(now)), streak = Live.streak(days, now: now), size = element.fontSize * k
             HStack(spacing: size * 0.5) {

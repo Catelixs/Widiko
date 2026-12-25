@@ -321,7 +321,7 @@ private struct ElementView: View {
         case .weather:
             clock(seconds: false) { now in Watch(Weather.shared) { weather(sample ? .sample : $0.current, now) } }
         case .agenda:
-            clock(seconds: false) { now in AgendaView(agenda: .shared, sample: sample, now: now, element: element, color: color, color2: color2, soft: color3 ?? color.opacity(0.65), k: k) }
+            clock(seconds: false) { now in AgendaView(agenda: .shared, sample: sample, live: stage == .desktop, now: now, element: element, color: color, color2: color2, soft: color3 ?? color.opacity(0.65), k: k) }
         case .countdown:
             clock(seconds: false) { words(Countdown.text(element, now: $0)) }
         case .moon:
@@ -354,7 +354,7 @@ private struct ElementView: View {
             clock(seconds: false) { now in
                 Watch(Live.shared) { live in
                     let habits = live.contents.habits.values
-                    PlantView(element: element, color: color, color2: color2, pot: color3 ?? Color(hex: "#C9764FFF"), growth: sample ? 1 : Plant.growth(habits, now: now), isThirsty: !sample && Plant.isThirsty(habits, now: now))
+                    PlantView(element: element, color: color, color2: color2, pot: color3 ?? Color(hex: "#C9764FFF"), growth: sample ? 1 : Plant.growth(habits, now: Live.habitDay(now)), isThirsty: !sample && Plant.isThirsty(habits, now: Live.habitDay(now)))
                 }
             }
         case .music where element.song.isText:
@@ -668,7 +668,7 @@ private struct MoonView: View {
 
 private struct AgendaView: View {
     @ObservedObject var agenda: Agenda
-    let sample: Bool
+    let sample: Bool, live: Bool
     let now: Date
     let element: Element
     let color: Color, color2: Color, soft: Color
@@ -676,7 +676,7 @@ private struct AgendaView: View {
 
     var body: some View {
         let refused = !sample && agenda.refused.contains(element.reminders ? .reminder : .event)
-        let items = sample ? (element.reminders ? Agenda.sampleReminders : Agenda.sample) : element.reminders ? agenda.reminders : agenda.events
+        let items = sample ? (element.reminders ? Agenda.sampleReminders : Agenda.sample) : Agenda.shown(element.reminders ? agenda.reminders : agenda.events, now: now, without: element.hiddenCalendars)
         let size = element.fontSize * k, row = size * (element.reminders || !element.showsWhen ? 1.75 : 2.7) * element.rowSpace, room = max(1, Int(element.height * k / row))
         VStack(alignment: .leading, spacing: 0) {
             if refused || items.isEmpty {
@@ -692,12 +692,18 @@ private struct AgendaView: View {
     private func line(_ item: Agenda.Item, _ size: Double) -> some View {
         HStack(spacing: size * 0.55) {
             if element.reminders {
-                Circle().stroke(color2, lineWidth: max(1, size * 0.11)).frame(width: size * 0.85, height: size * 0.85)
+                let isDone = agenda.ticked.contains(item.id) && !item.id.isEmpty
+                Button { agenda.tick(item.id) } label: {
+                    Circle().stroke(color2, lineWidth: max(1, size * 0.11)).background(Circle().fill(color2.opacity(isDone ? 1 : 0)).padding(isDone ? size * 0.17 : 0)).frame(width: size * 0.85, height: size * 0.85)
+                        // Easier to hit than the small circle itself.
+                        .padding(size * 0.35).contentShape(Rectangle()).padding(-size * 0.35)
+                }
+                .buttonStyle(.plain).allowsHitTesting(live).accessibilityLabel(L("Tick off “%@”", item.title)).accessibilityAddTraits(isDone ? .isSelected : [])
             } else {
                 Capsule().fill(Color(hex: item.colour)).frame(width: max(2, size * 0.22)).padding(.vertical, size * 0.25)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(item.title).font(Fonts.font(element, k)).foregroundColor(color)
+                Text(item.title).font(Fonts.font(element, k)).foregroundColor(color).strikethrough(element.reminders && !item.id.isEmpty && agenda.ticked.contains(item.id))
                 if !element.reminders, element.showsWhen { Text(when(item)).font(Fonts.font(element, k, size: element.fontSize * 0.82)).foregroundColor(soft) }
             }
             .lineLimit(1)

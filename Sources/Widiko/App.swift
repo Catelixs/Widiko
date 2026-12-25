@@ -162,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     #endif
 
-    func applicationWillTerminate(_ notification: Notification) { Editor.shared.finishFront(); Desktops.shared.saveNow(); store.saveNow(); Live.shared.saveNow(); SavedSteps.shared.saveNow(); settings.saveNow(); Neighbour.shared.finish() }
+    func applicationWillTerminate(_ notification: Notification) { Editor.shared.finishFront(); Desktops.shared.saveNow(); store.saveNow(); Live.shared.saveNow(); SavedSteps.shared.saveNow(); Agenda.shared.finishNow(); settings.saveNow(); Neighbour.shared.finish() }
 
     // MARK: Window
 

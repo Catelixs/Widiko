@@ -487,7 +487,17 @@ private struct ElementSettings: View {
             MenuRow(L("Shows"), bind(\.reminders), [(false, L("Appointments")), (true, L("Reminders"))], reset: back(\.reminders))
             SwitchRow(L("Day and time"), bind(\.showsWhen), reset: back(\.showsWhen)).blocked(why(\.showsWhen))
             Amount(title: L("Space between the lines"), value: bind(\.rowSpace), range: limits.rowSpace, percent: true, reset: back(\.rowSpace))
+            if element.reminders { Text(L("Click the circle on your desktop to tick one off. Another click right after takes it back.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
             Watch(Agenda.shared) { agenda in
+                let sources = agenda.sources.filter { $0.isReminders == element.reminders }
+                if sources.count > 1 {
+                    Text(element.reminders ? L("From these lists") : L("From these calendars")).font(.system(size: 12, weight: .semibold)).foregroundColor(.secondary)
+                    ForEach(sources) { source in
+                        SwitchRow(source.title, Binding(get: { !element.hiddenCalendars.contains(source.id) }, set: { on in
+                            editor.changeElement(element.id) { $0.hiddenCalendars = $0.hiddenCalendars.filter { $0 != source.id } + (on ? [] : [source.id]) }
+                        }))
+                    }
+                }
                 if agenda.refused.contains(element.reminders ? .reminder : .event) {
                     Text(L("macOS does not let Widiko read these yet.")).foregroundColor(.secondary)
                     Button(L("Open System Settings")) { Agenda.openPrivacy(element.reminders) }
@@ -573,6 +583,7 @@ private struct ElementSettings: View {
                 }
                 .fixedSize()
             }
+            Text(L("Every day starts empty again. A new day begins at four in the morning, so a late evening still counts.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             SwitchRow(L("Last seven days"), bind(\.showsDays), reset: back(\.showsDays))
             SwitchRow(L("Days in a row"), bind(\.showsStreak), reset: back(\.showsStreak))
         case .wheel:
@@ -667,6 +678,8 @@ private struct ElementSettings: View {
         Button { editor.splitMusic(element) } label: { Label(L("Split into loose parts"), systemImage: "square.on.square.dashed") }
         Text(L("Then you give the cover, title, artist and buttons each their own size, colour and place.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         MenuRow(L("Player"), bind(\.player), MusicPlayer.allCases.map { ($0, $0.title) }, reset: back(\.player))
+        Text(L("SoundCloud, Deezer and others do not tell a Mac what they play, so Widiko cannot show their songs. It can open them with one click.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Button { editor.add(Presets.widget("Music on the web")); editor.isEditing = false } label: { Label(L("Add buttons for those"), systemImage: "plus") }
         MenuRow(L("Cover"), bind(\.coverPlace), CoverPlace.allCases.map { ($0, $0.title) }, reset: back(\.coverPlace))
         behind
         Amount(title: L("Rounding"), value: bind(\.cornerRadius), range: 0...40, reset: back(\.cornerRadius)).blocked(why(\.cornerRadius))

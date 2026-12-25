@@ -184,6 +184,38 @@ extension SelfTest {
 
     private static func has(_ desktops: Desktops, _ id: UUID, _ day: Int) -> Bool { desktops.all.first { $0.id == id }!.appears(on: day) }
 
+    /// Appointments that are over, calendars that are left out, and reminders that are ticked off. Never touches the real ones.
+    static func ticking() {
+        let agenda = Agenda.shared, now = Date(), real = agenda.complete
+        let items = [Agenda.Item(title: "Over", date: now.addingTimeInterval(-7200), colour: "", end: now.addingTimeInterval(-1), calendar: "a"), .init(title: "Busy", date: now.addingTimeInterval(-60), colour: "", end: now.addingTimeInterval(60), calendar: "a"),
+                     .init(title: "Holiday", date: now, isAllDay: true, colour: "", end: now.addingTimeInterval(9000), calendar: "b"), .init(title: "Later", date: now.addingTimeInterval(99), colour: "", end: now.addingTimeInterval(999), calendar: "a")]
+        check("what is over goes away at once", Agenda.shown(items, now: now, without: []).map(\.title) == ["Busy", "Holiday", "Later"] && Agenda.shown(items, now: now.addingTimeInterval(61), without: []).map(\.title) == ["Holiday", "Later"])
+        check("a calendar can be left out", Agenda.shown(items, now: now, without: ["b"]).map(\.title) == ["Busy", "Later"])
+        var done: [String] = []
+        agenda.complete = { done.append($0) }
+        agenda.pretend([.init(title: "A", colour: "", id: "1"), .init(title: "B", colour: "", id: "2"), .init(title: "C", colour: "", id: "3")])
+        agenda.tick("1")
+        agenda.tick("2")
+        agenda.tick("2")
+        agenda.tick("")
+        check("ticked, and one taken back", agenda.ticked == ["1"] && agenda.reminders.count == 3 && done.isEmpty)
+        agenda.finishNow()
+        check("then only that one is done", done == ["1"] && agenda.reminders.map(\.id) == ["2", "3"] && agenda.ticked.isEmpty)
+        let message = Store.shared.message
+        agenda.complete = { _ in throw CocoaError(.fileWriteNoPermission) }
+        agenda.tick("3")
+        agenda.finishNow()
+        check("one that cannot be changed stays, and says so", agenda.reminders.map(\.id) == ["2", "3"] && agenda.ticked.isEmpty && Store.shared.message != message)
+        Store.shared.message = message
+        agenda.complete = real
+        agenda.pretend([])
+        var widget = Presets.widget("Reminders")
+        widget.elements[1].hiddenCalendars = ["x"]
+        check("which lists stays after a restart, and is not shared", (try? JSONDecoder().decode(Widget.self, from: JSONEncoder().encode(widget)))?.elements[1].hiddenCalendars == ["x"] && widget.withSafeButtons().elements[1].hiddenCalendars.isEmpty)
+        widget.click = nil
+        check("a list can always be ticked off", widget.isInteractive)
+    }
+
     /// A click opens what belongs to a widget, and anything else someone chooses. Nothing is really opened here.
     static func opening() {
         func app(_ name: String) -> MatchingApp? { let widget = Presets.widget(name); return widget.click?.action == .matching ? widget.matchingApp : nil }

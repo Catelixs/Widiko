@@ -16,6 +16,9 @@ enum MusicPlayer: String, Codable, CaseIterable {
     var app: String { self == .spotify ? "com.spotify.client" : "com.apple.Music" }
     fileprivate var news: Notification.Name { Notification.Name(self == .spotify ? "com.spotify.client.PlaybackStateChanged" : "com.apple.Music.playerInfo") }
     static let real: [MusicPlayer] = [.music, .spotify]
+    /// These do not tell a Mac what they play: only a button to open them.
+    static let sites = [(name: "SoundCloud", address: "https://soundcloud.com", symbol: "waveform"), (name: "Deezer", address: "https://www.deezer.com", symbol: "headphones"),
+                        (name: "YouTube Music", address: "https://music.youtube.com", symbol: "music.note.list"), (name: "Tidal", address: "https://tidal.com", symbol: "music.quarternote.3")]
 }
 
 /// What Apple Music or Spotify plays. Both tell every app on the Mac when the song changes, so watching costs nothing and needs no permission.

@@ -123,6 +123,14 @@ final class SystemStats: ObservableObject {
 
     private init() {
         NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in if self?.timer != nil { self?.startTimer() } }
+        // The moment macOS knows another percentage, as in the menu bar.
+        if let source = IOPSNotificationCreateRunLoopSource({ _ in SystemStats.shared.readBattery() }, nil)?.takeRetainedValue() { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
+    }
+
+    private func readBattery() {
+        guard timer != nil, wanted.contains(.battery), let new = Self.battery().map({ ($0 * 100).rounded() / 100 }), new != values[.battery] else { return }
+        if isSeen { objectWillChange.send() }
+        values[.battery] = new
     }
 
     /// `adds`: this moment is a point in the graphs, which are as far apart as the measurements.
@@ -134,11 +142,9 @@ final class SystemStats: ObservableObject {
         if wanted.contains(.cpu) { new[.cpu] = tidy(cpu()) ?? new[.cpu] }
         if wanted.contains(.memory) { new[.memory] = tidy(memory()) }
         if wanted.contains(.download) || wanted.contains(.upload) { traffic() }
-        // These barely change.
-        if round % 15 == 0 {
-            if wanted.contains(.disk) { new[.disk] = tidy(disk()) }
-            if wanted.contains(.battery) { new[.battery] = tidy(Self.battery()) }
-        }
+        // This barely changes.
+        if round % 15 == 0, wanted.contains(.disk) { new[.disk] = tidy(disk()) }
+        if wanted.contains(.battery) { new[.battery] = tidy(Self.battery()) }
         round += 1
         let isNew = adds && !graphs.isEmpty
         if isSeen, isNew || new != old.0 || rates != old.1 { objectWillChange.send() }

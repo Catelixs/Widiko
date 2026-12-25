@@ -125,6 +125,7 @@ extension Element {
         var new = self
         new.id = mine.id
         (new.text, new.image, new.target, new.action, new.symbol, new.usesFileIcon) = (mine.text, mine.image, mine.target, mine.action, mine.symbol, mine.usesFileIcon)
+        new.hiddenCalendars = mine.hiddenCalendars
         (new.more, new.interval, new.shuffles) = (mine.more, mine.interval, mine.shuffles)
         (new.moment, new.yearly, new.timeZone, new.before, new.after) = (mine.moment, mine.yearly, mine.timeZone, mine.before, mine.after)
         return new

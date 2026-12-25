@@ -452,6 +452,8 @@ struct Element: Codable, Hashable, Identifiable {
     var moon = MoonPart.picture
     var phrase = PhraseKind.proverb
     var reminders = false
+    /// The calendars or lists that are left out.
+    var hiddenCalendars: [String] = []
 
     var action = ButtonAction.app
     /// A path, a web address or the name of a shortcut.
@@ -560,7 +562,7 @@ struct Element: Codable, Hashable, Identifiable {
         symbol = c.value(.symbol, symbol); image = c.value(.image, image); fitsImage = c.value(.fitsImage, fitsImage)
         ellipse = c.value(.ellipse, ellipse); cornerRadius = c.value(.cornerRadius, cornerRadius)
         weather = c.value(.weather, weather); moment = c.value(.moment, moment); yearly = c.value(.yearly, yearly)
-        countStyle = c.value(.countStyle, countStyle); moon = c.value(.moon, moon); phrase = c.value(.phrase, phrase); reminders = c.value(.reminders, reminders)
+        countStyle = c.value(.countStyle, countStyle); moon = c.value(.moon, moon); phrase = c.value(.phrase, phrase); reminders = c.value(.reminders, reminders); hiddenCalendars = c.value(.hiddenCalendars, hiddenCalendars)
         action = c.value(.action, action); target = c.value(.target, target); usesFileIcon = c.value(.usesFileIcon, usesFileIcon)
         minutes = min(max(1, c.value(.minutes, minutes)), 600); breakMinutes = min(max(1, c.value(.breakMinutes, breakMinutes)), 600)
         code = c.value(.code, code); duration = min(max(2, c.value(.duration, duration)), 600)
@@ -678,7 +680,7 @@ struct Widget: Codable, Hashable, Identifiable {
     var rotation = 0.0
 
     static let scales = 0.3...4.0
-    var isInteractive: Bool { opensOnClick || elements.contains { $0.kind.isInteractive || $0.kind == .image && $0.turnsOnClick && $0.photos.count > 1 } }
+    var isInteractive: Bool { opensOnClick || elements.contains { $0.kind.isInteractive || $0.kind == .agenda && $0.reminders || $0.kind == .image && $0.turnsOnClick && $0.photos.count > 1 } }
 
     init(name: String) { self.name = name }
 

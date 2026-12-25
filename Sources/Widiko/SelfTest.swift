@@ -246,6 +246,9 @@ enum SelfTest {
         for back in [1, 2, 4] { live.toggle(Live.day(now, back), habit.id) }
         check("days in a row, today still open", Live.streak(live.days(habit.id), now: now) == 2)
         live.toggle(Live.day(now), habit.id)
+        let evening = Calendar.current.date(bySettingHour: 23, minute: 30, second: 0, of: now)!
+        func dayAfter(_ hours: Double) -> String { Live.day(Live.habitDay(evening.addingTimeInterval(hours * 3600))) }
+        check("a habit is open again the next day, also when it was ticked after midnight", dayAfter(0) == dayAfter(1) && dayAfter(1) != dayAfter(8) && dayAfter(8) == dayAfter(24))
         check("days in a row with today", Live.streak(live.days(habit.id), now: now) == 3)
         var timer = Element(.timer)
         (timer.minutes, timer.breakMinutes) = (10, 2)
@@ -448,6 +451,7 @@ enum SelfTest {
         desktops(folder)
         steps(folder)
         opening()
+        ticking()
         fronts(folder)
         damage(folder)
         saving(folder)
@@ -579,8 +583,10 @@ enum Snapshots {
             // Worth a look with NUVIKO_OFFLINE=1.
             ("1g-weather", { editor.isEditing = false; Store.shared.change { $0.widgets = zip(["Weather now", "Weather in the coming days", "Weather now"], [0.25, 0.7, 0.45]).map { name, x in var new = Presets.widget(name); (new.centerX, new.centerY) = (x, 0.4); return new }; $0.widgets[2].centerY = 0.75; $0.widgets[2].backdrop.shape = .hexagon; $0.widgets[2].fitShape() } }),
             ("1g-weather-edit", { editor.widgetID = Store.shared.document.widgets[0].id; editor.isEditing = true; editor.elementID = editor.widget?.elements.first { $0.kind == .weather }?.id; editor.elementPage = .content }),
+            ("1f-web-reminders", { editor.isEditing = false; Store.shared.change { $0.widgets = ["Reminders", "Music on the web", "Appointments"].enumerated().map { index, name in var new = Presets.widget(name); (new.centerX, new.centerY, new.scale) = (0.3 + 0.4 * Double(index % 2), 0.25 + 0.4 * Double(index / 2), 1.2); return new } }; editor.widgetID = Store.shared.document.widgets[1].id; Agenda.shared.pretend(Agenda.sampleReminders.enumerated().map { index, item in var new = item; new.id = "\(index)"; return new }) }),
+            ("1f-web-reminders-edit", { editor.widgetID = Store.shared.document.widgets[0].id; editor.isEditing = true; editor.elementID = editor.widget?.elements[1].id; editor.elementPage = .content; Agenda.shared.tick("1") }),
             ("1g-updates", { editor.isEditing = false; editor.tab = .settings; if !NuvikoOnline.shared.isOnline { Updates.shared.check() } }),
-            ("1g-back", { editor.tab = .widgets; Store.shared.undo() }),
+            ("1g-back", { editor.tab = .widgets; Agenda.shared.pretend([]); Store.shared.undo(); Store.shared.undo() }),
             ("1f-back", { editor.isEditing = false; Store.shared.undo() }),
             ("1b-clock", { Neighbour.shared.change { $0.isOn = true }; editor.chooseClock(); editor.opened = ["velieko", "veliekodate"] }),
             ("1b-clock-changed", { Neighbour.shared.change { $0.size = 0.3; $0.fadesTo = "#FF5CA8"; $0.y = 0.62; $0.kind = "digital" } }),
@@ -606,6 +612,7 @@ enum Snapshots {
             ("1b-behind-2", {}),
             ("1b-gallery", { editor.undo(); editor.tab = .gallery }),
             ("1b-weather", { editor.category = .weather }),
+            ("1b-music", { editor.category = .music }),
             ("1b-handy", { editor.category = .tools }),
             ("1c-search", { editor.category = nil; editor.query = "dagen" }),
             ("1d-nothing", { editor.query = "eenhoorn" }),
@@ -893,7 +900,7 @@ enum MouseTest {
             }),
             ({ onDesktop(1, 90, 90) }, { check("start the timer", Live.shared.session(part(1).id).ends != nil) }),
             ({ onDesktop(1, 90, 90) }, { check("pause the timer", Live.shared.session(part(1).id).left != nil) }),
-            ({ onDesktop(2, 30, 60) }, { check("tick a habit", Live.shared.days(part(2, 1).id) == [Live.day(Date())]) }),
+            ({ onDesktop(2, 30, 60) }, { check("tick a habit", Live.shared.days(part(2, 1).id) == [Live.day(Live.habitDay(Date()))]) }),
             ({ onDesktop(0, 60, 60) }, {
                 check("a click in the note takes the keyboard", Desktop.shared.panel(store.document.widgets[0].id)?.firstResponder is NSTextView)
                 type("hoi", Desktop.shared.panel(store.document.widgets[0].id))

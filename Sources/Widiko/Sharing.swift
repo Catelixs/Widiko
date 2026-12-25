@@ -137,6 +137,8 @@ extension Widget {
     func withSafeButtons() -> Widget {
         var new = self
         if let click, !click.isSafeToShare { new.click = nil }
+        // The calendars of this Mac mean nothing to someone else.
+        for index in new.elements.indices { new.elements[index].hiddenCalendars = [] }
         for index in new.elements.indices where new.elements[index].kind != .button || !new.elements[index].click.isSafeToShare { new.elements[index].target = "" }
         return new
     }

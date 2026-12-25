@@ -1058,6 +1058,15 @@ enum Translations {
         "Open the battery settings": "Open de batterij-instellingen",
         "Open the storage settings": "Open de opslag-instellingen",
         "Open the app that belongs to it": "Open de app die erbij hoort",
-        "On your desktop, a click does this: %@": "Op je bureaublad doet een klik dit: %@"
+        "On your desktop, a click does this: %@": "Op je bureaublad doet een klik dit: %@",
+        "This reminder could not be ticked off: %@": "Deze herinnering kon niet worden afgevinkt: %@",
+        "Tick off “%@”": "“%@” afvinken",
+        "Click the circle on your desktop to tick one off. Another click right after takes it back.": "Klik op je bureaublad op het rondje om iets af te vinken. Klik je meteen nog een keer, dan gaat het niet door.",
+        "From these lists": "Uit deze lijsten",
+        "From these calendars": "Uit deze agenda's",
+        "Every day starts empty again. A new day begins at four in the morning, so a late evening still counts.": "Elke dag begint weer leeg. Een nieuwe dag begint om vier uur 's nachts, zodat een late avond nog meetelt.",
+        "SoundCloud, Deezer and others do not tell a Mac what they play, so Widiko cannot show their songs. It can open them with one click.": "SoundCloud, Deezer en andere vertellen een Mac niet wat ze spelen, dus Widiko kan hun nummers niet tonen. Openen met één klik kan wel.",
+        "Add buttons for those": "Voeg knoppen daarvoor toe",
+        "Music on the web": "Muziek op het web"
     ]
 }

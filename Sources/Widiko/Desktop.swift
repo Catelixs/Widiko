@@ -62,6 +62,8 @@ final class Desktop: ObservableObject {
         for (name, sleeps) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
             workspace.publisher(for: name).sink { [weak self] _ in
                 self?.screenSleeps = sleeps
+                // Another time or day by now.
+                if !sleeps { self?.redraw() }
                 self?.updateStats(Store.shared.document)
             }.store(in: &subscriptions)
         }

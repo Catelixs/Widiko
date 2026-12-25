@@ -41,7 +41,8 @@ enum Category: String, CaseIterable {
             case .weather, .moon: found.insert(.weather)
             case .stat: found.insert(element.stat.isClock ? .calendar : .system)
             case .image, .gradient: found.insert(.photo)
-            case .button, .timer, .habit, .wheel, .palette, .files, .clipboard: found.insert(.tools)
+            case .button: found.formUnion(MusicPlayer.sites.contains { $0.address == element.target } ? [.tools, .music] : [.tools])
+            case .timer, .habit, .wheel, .palette, .files, .clipboard: found.insert(.tools)
             case .music: found.insert(.music)
             case .plant, .pet, .game: found.insert(.fun)
             case .note: found.formUnion([.tools, .text])
@@ -521,6 +522,8 @@ enum Presets {
         let words = "song player spotify apple music cover album art artwork play pause muziek nummer liedje hoes albumhoes afspelen speler "
         let tall = 230.0
         return [
+            preset("Music on the web", .music, "soundcloud deezer youtube music tidal link website streaming muziek luisteren openen", wide, small,
+                   MusicPlayer.sites.enumerated().map { opens(.website, $1.address, $1.name, $1.symbol, 17 + Double($0 % 2) * 166, 16 + Double($0 / 2) * 71, 156, 66) }),
             preset("Music", .music, "song player spotify apple music play pause next muziek nummer liedje afspelen volgende", wide, small, [element(.music, 20, 20, 316, 130) { $0.fontSize = 18; $0.weight = 5; $0.cornerRadius = 14 }]),
             preset("Small music", .music, "song player spotify apple music play pause next muziek nummer liedje afspelen klein", small, small, [element(.music, 15, 15, 140, 142) { $0.fontSize = 13; $0.weight = 5; $0.cornerRadius = 12 }]),
             preset("Song on its cover", .music, "song player spotify apple music cover album art artwork muziek nummer liedje hoes albumhoes", small, small, [element(.music, 16, 16, 138, 140) { $0.fontSize = 14; $0.weight = 5; $0.coverPlace = .whole }]),
