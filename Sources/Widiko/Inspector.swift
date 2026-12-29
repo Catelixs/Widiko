@@ -648,6 +648,9 @@ private struct ElementSettings: View {
                 Amount(title: L("Space in between"), value: bind(\.rowSpace), range: 0.5...3, percent: true, reset: back(\.rowSpace))
             }
             Text(L("Make this part larger and the buttons grow along. At the first click, macOS asks whether Widiko may use the player.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .share:
+            MenuRow(L("Look"), bind(\.buttonLook), ButtonLook.allCases.map { ($0, $0.title) }, reset: back(\.buttonLook))
+            Text(L("Opens the share menu of your Mac. From Spotify it shares a link, from Apple Music the title and the artist.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         case .waves:
             MenuRow(L("Look"), bind(\.waveLook), WaveLook.allCases.map { ($0, $0.title) }, reset: back(\.waveLook))
             count(L("Number of bars"), \.waveCount, 5...60)

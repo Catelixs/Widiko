@@ -4,7 +4,7 @@ import SwiftUI
 // A music widget in loose parts. Each has its own place, size and colours, like all other parts.
 
 enum SongPart: String, Codable, CaseIterable {
-    case all, cover, title, artist, album, progress, buttons, volume, waves
+    case all, cover, title, artist, album, progress, buttons, volume, waves, share
 
     var title: String {
         switch self {
@@ -17,6 +17,7 @@ enum SongPart: String, Codable, CaseIterable {
         case .buttons: return L("Buttons")
         case .volume: return L("Volume")
         case .waves: return L("Sound waves")
+        case .share: return L("Share button")
         }
     }
 
@@ -158,6 +159,7 @@ struct SongPartView: View {
             } else { SongButtons(state: sample ? .sample : music.states[player], isPlaying: track?.isPlaying == true, element: element, color: color, color2: color2, k: k) { music.perform($0, element.player) } }
         case .volume: SongVolume(volume: sample ? 60 : music.states[player]?.volume, element: element, color: color, color2: color2, empty: empty, k: k) { music.perform(.volume($0), element.player) }
         case .waves: SongWaves(element: element, color: color, color2: element.gradient ? color2 : color, k: k, isPlaying: track?.isPlaying == true, isLive: stage == .desktop || stage == .canvas)
+        case .share: ShareSong(track: track, element: element, color: color, k: k, isLive: stage == .desktop)
         default: EmptyView()
         }
     }
@@ -265,6 +267,43 @@ private struct SongVolume: View {
 
     private func icon(_ name: String, _ size: Double, _ title: String, _ volume: Double) -> some View {
         Button { choose(volume) } label: { Image(systemName: name).font(.system(size: size)).foregroundColor(color).fixedSize() }.buttonStyle(Pressed()).accessibilityLabel(title)
+    }
+}
+
+/// Opens the share menu of macOS with the song that plays now. Nothing leaves the Mac before someone chooses where to.
+private struct ShareSong: View {
+    let track: Music.Track?
+    let element: Element
+    let color: Color
+    let k: Double
+    /// A picture of the widget has no place for a menu, and could not draw one.
+    let isLive: Bool
+    @Local private var anchor = Anchor()
+
+    /// Where the menu opens.
+    final class Anchor { weak var view: NSView? }
+    private struct Spot: NSViewRepresentable {
+        let anchor: Anchor
+        func makeNSView(context: Context) -> NSView { let view = NSView(); anchor.view = view; return view }
+        func updateNSView(_ view: NSView, context: Context) { anchor.view = view }
+    }
+
+    var body: some View {
+        let side = min(element.width, element.height) * k, isFilled = element.buttonLook == .disc, isRound = isFilled || element.buttonLook == .ring || element.buttonLook == .discs
+        Button {
+            guard let track, !track.title.isEmpty, let view = anchor.view else { return NSSound.beep() }
+            NSSharingServicePicker(items: Music.shared(track)).show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+        } label: {
+            ZStack {
+                if isFilled { Circle().fill(color) }
+                if element.buttonLook == .discs { Circle().fill(color.opacity(0.16)) }
+                if element.buttonLook == .ring { Circle().strokeBorder(color, lineWidth: max(1, side * 0.05)) }
+                Image(systemName: "square.and.arrow.up").font(.system(size: side * (isRound ? 0.42 : 0.68), weight: .medium)).offset(y: side * (isRound ? -0.03 : -0.02))
+                    .foregroundColor(isFilled ? Color(nsColor: NSColor(color).luminance > 0.45 ? NSColor(white: 0.08, alpha: 1) : .white) : color)
+            }
+            .frame(width: side, height: side).background { if isLive { Spot(anchor: anchor) } }
+        }
+        .buttonStyle(Pressed()).opacity(track == nil ? 0.45 : 1).frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel(L("Share this song"))
     }
 }
 

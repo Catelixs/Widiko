@@ -344,6 +344,13 @@ final class Music: ObservableObject {
         return URL(string: "https://open.spotify.com/oembed?url=" + id)
     }
 
+    /// What goes to someone else: the link of Spotify, made here from the number of the song, or else its name.
+    static func shared(_ track: Track) -> [Any] {
+        if track.id.range(of: "^spotify:(track|episode):[A-Za-z0-9]{22}\\z", options: .regularExpression) != nil,
+           let link = URL(string: "https://open.spotify.com/" + track.id.dropFirst("spotify:".count).replacingOccurrences(of: ":", with: "/")) { return [link] }
+        return [[track.title, track.artist].filter { !$0.isEmpty }.joined(separator: " – ")]
+    }
+
     /// The same picture in a larger size.
     static func larger(_ address: URL) -> URL? {
         let text = address.absoluteString
@@ -502,22 +509,17 @@ struct Art: Equatable {
     /// How much black goes over it. White letters can be read on every cover, also on a white one.
     func shade(_ darker: Double) -> Double { 1 - (1 - min(max(0, darker), 1)) * min(1, 0.62 / max(brightness, 0.01)) }
 
-    /// Moonlight on water, for widgets to choose from.
+    /// Bows in warm colours, drawn here, for widgets to choose from.
     static let sample: Art = {
-        let side = 480.0, space = CGColorSpace(name: CGColorSpace.sRGB)!
-        guard let context = CGContext(data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return Art(NSImage()) }
-        func colour(_ hex: String) -> CGColor { NSColor(hex: hex).cgColor }
-        func fade(_ hexes: [String], _ from: Double, _ to: Double) {
-            guard let gradient = CGGradient(colorsSpace: space, colors: hexes.map(colour) as CFArray, locations: nil) else { return }
-            context.saveGState()
-            context.clip(to: CGRect(x: 0, y: min(from, to), width: side, height: abs(to - from)))
-            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: from), end: CGPoint(x: 0, y: to), options: [])
-            context.restoreGState()
+        let side = 480.0
+        guard let context = CGContext(data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return Art(NSImage()) }
+        context.setFillColor(NSColor(hex: "#123B46FF").cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        for (index, hex) in ["#F6E3C0FF", "#F4A259FF", "#E4574CFF", "#8C2F5AFF", "#123B46FF"].enumerated() {
+            let r = side * (0.92 - Double(index) * 0.17)
+            context.setFillColor(NSColor(hex: hex).cgColor)
+            context.fillEllipse(in: CGRect(x: side / 2 - r, y: -r, width: r * 2, height: r * 2))
         }
-        fade(["#1B2A5CFF", "#5B4B9AFF", "#E58F8AFF"], side, side * 0.4)
-        fade(["#8D5F92FF", "#1A2150FF"], side * 0.4, 0)
-        context.setFillColor(colour("#FFEBC8FF"))
-        context.fillEllipse(in: CGRect(x: side * 0.56, y: side * 0.56, width: side * 0.24, height: side * 0.24))
         return Art(context.makeImage().map { NSImage(cgImage: $0, size: .zero) } ?? NSImage())
     }()
 

@@ -627,6 +627,9 @@ extension SelfTest {
                 }
             }
         }
+        let link = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
+        check("a song of Spotify is shared as a link", Music.shared(.init(title: "A", artist: "B", id: link)).first as? URL == URL(string: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"))
+        check("another song as its name, also with a strange number", ["", "spotify:local:x", link + "/../x", link + "\n"].allSatisfy { Music.shared(.init(title: "A", artist: "B", id: $0)).first as? String == "A – B" } && Music.shared(.init(title: "A")).first as? String == "A")
         check("no colours when they are off", Art.sample.theme(.off) == nil)
     }
 

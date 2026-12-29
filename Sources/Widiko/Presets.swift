@@ -547,6 +547,12 @@ enum Presets {
             preset("Small music", .music, "song player spotify apple music play pause next muziek nummer liedje afspelen klein", small, small, [element(.music, 15, 15, 140, 142) { $0.fontSize = 13; $0.weight = 5; $0.cornerRadius = 12 }]),
             preset("Song on its cover", .music, "song player spotify apple music cover album art artwork muziek nummer liedje hoes albumhoes", small, small, [element(.music, 16, 16, 138, 140) { $0.fontSize = 14; $0.weight = 5; $0.coverPlace = .whole }]),
             preset("Song with a soft cover", .music, "song player spotify apple music cover album art artwork blur muziek nummer liedje hoes albumhoes wazig", wide, small, [element(.music, 20, 20, 316, 130) { $0.fontSize = 18; $0.weight = 5; $0.cornerRadius = 14; $0.coverPlace = .both }]),
+            preset("Song with a share button", .music, words + "share send friend link big delen sturen vriend grote", wide, small, all([
+                song(.cover, 14, 14, 142, 142) { $0.cornerRadius = 10 },
+                song(.artist, 172, 28, 168, 18), song(.title, 172, 48, 168, 54) { $0.fontSize = 20 },
+                song(.buttons, 172, 114, 36, 36) { $0.buttonSet = .play; $0.buttonLook = .disc; $0.color2 = Tint(.text) },
+                song(.share, 222, 114, 36, 36) { $0.buttonLook = .discs; $0.color = Tint(.text) }
+            ]) { $0.coverColours = .dark }),
             preset("Large player", .music, words + "large tall progress bar shuffle repeat groot balk", tall, 346, [
                 song(.cover, 16, 16, 198, 198) { $0.cornerRadius = 14 },
                 song(.title, 16, 224, 198, 24), song(.artist, 16, 248, 198, 18),
