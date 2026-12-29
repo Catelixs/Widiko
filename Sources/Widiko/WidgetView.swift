@@ -107,11 +107,11 @@ private struct OfflineSign: View {
     @ObservedObject private var weather = Weather.shared
 
     var body: some View {
-        if weather.isOffline {
+        if weather.isOffline || weather.isOld {
             // In the middle of the top: every shape has room there, and no ready-made widget has text so high.
-            Image(systemName: "wifi.slash").font(.system(size: 9 * k, weight: .semibold)).foregroundColor(Color(hex: theme[.muted]))
+            Image(systemName: weather.isOffline ? "wifi.slash" : "clock.arrow.circlepath").font(.system(size: 9 * k, weight: .semibold)).foregroundColor(Color(hex: theme[.muted]))
                 .position(x: widget.width / 2 * k, y: 9 * k)
-                .allowsHitTesting(false).accessibilityLabel(L("You are offline"))
+                .allowsHitTesting(false).accessibilityLabel(weather.isOffline ? L("You are offline") : L("The last known weather"))
         }
     }
 }
@@ -377,7 +377,7 @@ private struct ElementView: View {
         case .forecast:
             ForecastView(forecast: forecast, now: now, element: element, color: color, color2: color2, soft: color3 ?? color.opacity(0.65))
         default:
-            words(forecast?.text(element.weather, now: now) ?? "–")
+            words(forecast?.text(element.weather, now: now) ?? (element.weather == .place ? AppSettings.shared.values.place?.name : nil) ?? "–")
         }
     }
 

@@ -711,6 +711,7 @@ enum Translations {
         "You are offline": "Je bent offline",
         "Searching did not work. Try again in a moment.": "Zoeken lukte niet. Probeer het zo nog eens.",
         "The weather is not available right now.": "Het weer is nu niet beschikbaar.",
+        "The last known weather": "Het laatst bekende weer",
         "Theme": "Thema",
         "Thickness": "Dikte",
         "This image could not be opened.": "Deze afbeelding kon niet worden geopend.",

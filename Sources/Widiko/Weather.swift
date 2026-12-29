@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import Foundation
 import SwiftUI
@@ -33,6 +34,8 @@ struct Forecast: Codable, Equatable {
     /// Seconds from GMT, for sunrise and sunset in the time of the place itself.
     var offset: Int
     var days: [Day]
+    /// Only what was expected for today, nothing measured. Never in the file.
+    var isExpected: Bool?
 
     /// Shown in the list of ready-made widgets, so choosing one needs no internet.
     static var sample: Forecast {
@@ -77,6 +80,21 @@ struct Forecast: Codable, Equatable {
         }
     }
 
+    /// Known for so long that it says so with a small sign.
+    static func isOld(_ fetched: Date, now: Date = Date()) -> Bool { now.timeIntervalSince(fetched) > 3 * 3600 }
+
+    /// The last known weather, as good as it can be now: something real to see is better than an empty widget. After a day
+    /// the measured numbers say nothing any more, so then it is what was expected for today. Nil when today is not in it.
+    func shown(_ now: Date = Date()) -> Forecast? {
+        guard let today = days.last(where: { $0.date <= now }), now.timeIntervalSince(today.date) < 25 * 3600 else { return nil }
+        var new = self
+        if now.timeIntervalSince(fetched) > 3600, let sunrise = today.sunrise, let sunset = today.sunset { new.isDay = now >= sunrise && now < sunset }
+        if now.timeIntervalSince(fetched) >= 24 * 3600 {
+            (new.temperature, new.feels, new.code, new.isExpected) = (today.high, today.high, today.code, true)
+        }
+        return new
+    }
+
     static func degrees(_ value: Double) -> String { "\(value.whole)°" }
 
     func text(_ part: WeatherPart, now: Date = Date()) -> String {
@@ -92,6 +110,7 @@ struct Forecast: Codable, Equatable {
         case .condition: return Self.words(code)
         case .highLow: return today.map { "↑\(Self.degrees($0.high)) ↓\(Self.degrees($0.low))" } ?? "–"
         case .rain: return today?.rain.map { "\($0)%" } ?? "–"
+        case .wind where isExpected == true, .humidity where isExpected == true: return "–"
         case .wind: return "\(wind.whole) \(isMetric ? L("km/h") : "mph")"
         case .humidity: return "\(humidity)%"
         case .place: return place.name
@@ -117,16 +136,20 @@ final class Weather: ObservableObject {
     private var network: AnyCancellable?
     private var timer: Timer?
     private var isLoading = false
+    private var failures = 0
+    private var wakes: NSObjectProtocol?
+    @Published private(set) var isOld = false
     private let file = AppInfo.support.appendingPathComponent("weather.json")
 
     private init() {
         forecast = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Forecast.self, from: $0) }
     }
 
-    /// Old weather is worse than none. Offline there is no other, so then it may be a day old.
-    static func isUsable(_ fetched: Date, offline: Bool, now: Date = Date()) -> Bool { now.timeIntervalSince(fetched) < (offline ? 24 : 6) * 3600 }
+    /// Stays until there is something newer.
+    var current: Forecast? { forecast?.shown() }
 
-    var current: Forecast? { forecast.flatMap { Self.isUsable($0.fetched, offline: isOffline) ? $0 : nil } }
+    /// Seconds until the next try after so many failures; nil waits for the ordinary round of five minutes.
+    static func pause(after failures: Int) -> Double? { [10, 30, 60, 120].dropFirst(failures - 1).first }
 
     private func watchNetwork() {
         guard network == nil else { return }
@@ -136,6 +159,26 @@ final class Weather: ObservableObject {
             // A network that is just there needs a moment.
             if online { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.refresh() } }
         }
+    }
+
+    /// The timer stands still while the Mac sleeps, so after waking up it asks by itself. The network needs a moment.
+    private func watchWaking() {
+        guard wakes == nil else { return }
+        wakes = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.failures = 0
+            self?.checkAge()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self?.refresh() }
+        }
+    }
+
+    private func tryAgain() {
+        guard let pause = Self.pause(after: failures) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) { [weak self] in self?.refresh() }
+    }
+
+    private func checkAge() {
+        let old = forecast.map { Forecast.isOld($0.fetched) } ?? false
+        if isOld != old { isOld = old }
     }
 
     func setActive(_ active: Bool) {
@@ -148,6 +191,7 @@ final class Weather: ObservableObject {
             RunLoop.main.add(timer, forMode: .common)
             self.timer = timer
             watchNetwork()
+            watchWaking()
             refresh()
         }
     }
@@ -156,6 +200,7 @@ final class Weather: ObservableObject {
 
     /// Asks for new weather when what we have is older than half an hour or for another place.
     func refresh() {
+        checkAge()
         guard timer != nil, !isLoading, !isOffline else { return }
         let place = AppSettings.shared.values.place
         if let forecast, forecast.place == place, forecast.isMetric == Self.isMetric, Date().timeIntervalSince(forecast.fetched) < 1800 { return }
@@ -171,11 +216,15 @@ final class Weather: ObservableObject {
                 let new = try await Self.load(place, metric: Self.isMetric)
                 problem = nil
                 forecast = new
+                failures = 0
+                checkAge()
                 try? JSONEncoder().encode(new).write(to: file, options: .atomic)
                 // Another place was chosen meanwhile.
                 if let wanted = AppSettings.shared.values.place, wanted != place { again = true }
             } catch {
                 problem = L("The weather is not available right now.")
+                failures += 1
+                tryAgain()
             }
         }
     }

@@ -482,7 +482,26 @@ enum SelfTest {
         stats.setActive([], graphs: [])
         check("without a graph nothing is kept", stats.past.isEmpty)
         let hour = 3600.0
-        check("old weather only without internet", Weather.isUsable(now - 5 * hour, offline: false) && !Weather.isUsable(now - 7 * hour, offline: false) && Weather.isUsable(now - 7 * hour, offline: true) && !Weather.isUsable(now - 25 * hour, offline: true))
+        let midnight = Calendar.current.startOfDay(for: now)
+        func known(_ hours: Double, from: Double = 0) -> Forecast {
+            var new = Forecast.sample
+            new.days = new.days.enumerated().map { i, day in
+                var day = day
+                let date = midnight.addingTimeInterval((Double(i) + from) * 24 * hour)
+                (day.date, day.sunrise, day.sunset) = (date, date.addingTimeInterval(7 * hour), date.addingTimeInterval(20 * hour))
+                return day
+            }
+            new.fetched = midnight.addingTimeInterval((12 - hours) * hour)
+            return new
+        }
+        let noon = midnight.addingTimeInterval(12 * hour), late = midnight.addingTimeInterval(23 * hour)
+        check("the last known weather stays, also after a night", known(7).shown(noon)?.text(.temperature, now: noon) == "17°" && known(23).shown(noon)?.text(.wind, now: noon) != "–")
+        check("and is a night sky after sunset", known(7).shown(late)?.isDay == false && known(7).shown(noon)?.isDay == true)
+        let expected = known(50, from: -2).shown(noon)
+        check("after a day it is what was expected for today", expected?.text(.temperature, now: noon) == "16°" && expected?.code == 61 && expected?.text(.humidity, now: noon) == "–" && expected?.text(.sunrise, now: noon) != "–")
+        check("without today in it there is nothing", known(300, from: -9).shown(noon) == nil)
+        check("old weather has a sign", !Forecast.isOld(now - 2 * hour, now: now) && Forecast.isOld(now - 4 * hour, now: now))
+        check("a failure tries again soon, but not for ever", (1...5).map(Weather.pause) == [10, 30, 60, 120, nil])
         check("a shared file always has a name that can be seen", Sharing.fileName("") == "Widiko" && Sharing.fileName(" ..a/b:c ") == "a-b-c" && Sharing.fileName("Work 2.0") == "Work 2.0")
 
         desktops(folder)
