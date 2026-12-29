@@ -509,19 +509,29 @@ struct Art: Equatable {
     /// How much black goes over it. White letters can be read on every cover, also on a white one.
     func shade(_ darker: Double) -> Double { 1 - (1 - min(max(0, darker), 1)) * min(1, 0.62 / max(brightness, 0.01)) }
 
-    /// Bows in warm colours, drawn here, for widgets to choose from.
-    static let sample: Art = {
-        let side = 480.0
+    /// Circles in warm colours around a glowing middle, drawn here, for widgets to choose from.
+    static let sample = drawn(filled: true)
+    /// Behind the words of a widget it is calmer.
+    static let calmSample = drawn(filled: false)
+
+    private static func drawn(filled: Bool) -> Art {
+        let side = 480.0, middle = CGPoint(x: side / 2, y: side * 0.26)
         guard let context = CGContext(data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return Art(NSImage()) }
-        context.setFillColor(NSColor(hex: "#123B46FF").cgColor)
+        let night = "#123B46FF", cream = "#F6E3C0FF", orange = "#F4A259FF", red = "#E4574CFF"
+        context.setFillColor(NSColor(hex: night).cgColor)
         context.fill(CGRect(x: 0, y: 0, width: side, height: side))
-        for (index, hex) in ["#F6E3C0FF", "#F4A259FF", "#E4574CFF", "#8C2F5AFF", "#123B46FF"].enumerated() {
-            let r = side * (0.92 - Double(index) * 0.17)
+        for (hex, part) in [(cream, 0.76), (orange, 0.62), (red, 0.48), ("#8C2F5AFF", 0.34), (night, 0.21)] {
             context.setFillColor(NSColor(hex: hex).cgColor)
-            context.fillEllipse(in: CGRect(x: side / 2 - r, y: -r, width: r * 2, height: r * 2))
+            context.fillEllipse(in: CGRect(x: middle.x - part * side, y: middle.y - part * side, width: part * side * 2, height: part * side * 2))
+        }
+        let sun = CGRect(x: middle.x - side * 0.145, y: middle.y - side * 0.145, width: side * 0.29, height: side * 0.29)
+        if filled, let warm = CGGradient(colorsSpace: context.colorSpace, colors: ["#FFD98AFF", orange, red].map { NSColor(hex: $0).cgColor } as CFArray, locations: nil) {
+            context.addEllipse(in: sun)
+            context.clip()
+            context.drawLinearGradient(warm, start: CGPoint(x: 0, y: sun.maxY), end: CGPoint(x: 0, y: sun.minY), options: [])
         }
         return Art(context.makeImage().map { NSImage(cgImage: $0, size: .zero) } ?? NSImage())
-    }()
+    }
 
     #if DEBUG
     /// For tests: how a widget looks while nothing plays.
@@ -535,9 +545,9 @@ extension Music {
         #if DEBUG
         if stage == .sample, Art.hidesSample { return nil }
         #endif
-        guard stage != .sample else { return .sample }
+        guard stage != .sample else { return .calmSample }
         let player = player(element.player)
-        return behind[player] ?? (stage != .desktop && tracks[player] == nil ? .sample : nil)
+        return behind[player] ?? (stage != .desktop && tracks[player] == nil ? .calmSample : nil)
     }
 }
 

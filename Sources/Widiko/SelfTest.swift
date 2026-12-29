@@ -17,7 +17,7 @@ enum SelfTest {
         check("an album keeps its order", album.image == "a" && album.more == ["b", "c", "d", "e"] && (0..<7).map { Album.index(album, turn: $0) } == [0, 1, 2, 3, 4, 0, 1] && Album.index(album, turn: -1) == 4)
         album.shuffles = true
         let mixed = (-50..<100).map { Album.index(album, turn: $0) }
-        check("mixed photos: all in every round, never twice in a row", zip(mixed, mixed.dropFirst()).allSatisfy { $0 != $1 } && stride(from: 0, to: 150, by: 5).allSatisfy { Set(mixed[$0..<$0 + 5]).count == 5 } && Array(mixed[50..<55]) != Array(mixed[55..<60]))
+        check("mixed photos: all in every round, never twice in a row", zip(mixed, mixed.dropFirst()).allSatisfy { $0 != $1 } && stride(from: 0, to: 150, by: 5).allSatisfy { Set(mixed[$0..<$0 + 5]).count == 5 } && Set(stride(from: 0, to: 150, by: 5).map { Array(mixed[$0..<$0 + 5]) }).count > 10)
         album.interval = 86_400
         let zone = TimeZone(secondsFromGMT: 7200)!, midnight = Date(timeIntervalSinceReferenceDate: 800 * 86_400 - 7200)
         check("a new day, a new photo", Album.turn(album, midnight, zone: zone) == Album.turn(album, midnight.addingTimeInterval(-1), zone: zone) + 1)
