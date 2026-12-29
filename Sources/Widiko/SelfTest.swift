@@ -188,6 +188,30 @@ enum SelfTest {
         let weather = (try? JSONDecoder().decode(Weather.Answer.self, from: Data(answer.utf8)))?.forecast(Place(name: "Test", latitude: 1, longitude: 2), metric: true)
         check("weather with missing parts", weather?.days.count == 1 && weather?.text(.temperature) == "0°" && weather?.text(.rain) == "–" && weather?.text(.highLow) == "↑1° ↓-4°")
 
+        // Known moments: new moon and eclipse of 8 April 2024 (18:21 GMT), full moon of 28 August 2026 (04:18), first quarter of 18 January 2024 (03:53).
+        for (time, phase, before) in [(1_712_600_460.0, 0.0, 0.75), (1_787_890_680.0, 0.5, 0.25), (1_705_549_980.0, 0.25, 0.0)] {
+            let moon = Moon(Date(timeIntervalSince1970: time - 3600)), after = Moon(Date(timeIntervalSince1970: time + 3600))
+            check("the moon reaches phase \(phase) on the minute", moon.next.phase == phase && abs(moon.next.date.timeIntervalSince1970 - time) < 600 && moon.phase > before && abs(after.phase - phase) < 0.01)
+        }
+        check("the moon goes on without a jump", (0..<3000).allSatisfy { step in
+            let a = Moon(Date(timeIntervalSince1970: 1_798_000_000 + Double(step) * 7200)).phase, b = Moon(Date(timeIntervalSince1970: 1_798_000_000 + Double(step + 1) * 7200)).phase
+            return a >= 0 && a < 1 && (b > a ? b - a : b + 1 - a) < 0.005
+        })
+        func moonLine(_ days: Double) -> String { Moon(Date(timeIntervalSince1970: 1_787_890_680 + days * 86400)).withNext(calendar) }
+        check("counts down to the next phase", moonLine(-5) == L("Waxing moon") + "\n" + L("%@ in %lld days", L("Full moon"), 5) && moonLine(-1) == L("Waxing moon") + "\n" + L("%@ tomorrow", L("Full moon")))
+        check("on the day itself it has its name, and counts to the one after", [-0.05, 0.05].allSatisfy { moonLine($0).hasPrefix(L("Full moon") + "\n" + L("Last quarter")) } && moonLine(1.2).hasPrefix(L("Waning moon")))
+        let sunny = (0..<3).map { i in Forecast.Day(date: Date(timeIntervalSince1970: Double(i) * 86400), code: 0, high: 1, low: 0, rain: nil, sunrise: Date(timeIntervalSince1970: Double(i) * 86400 + 8 * 3600), sunset: Date(timeIntervalSince1970: Double(i) * 86400 + 16 * 3600)) }
+        func sun(_ hours: Double) -> SunPath? { SunPath(sunny, now: Date(timeIntervalSince1970: hours * 3600)) }
+        check("the sun moves through the day", sun(8)?.progress == 0 && sun(12)?.progress == 0.5 && sun(14)?.words == L("%@ of light left", L("%lldh %lldm", 2, 0)) && sun(15.5)?.words == L("%@ of light left", L("%lld min", 30)))
+        check("the moon through the night, also before the first and after the last day", sun(16)?.isDay == false && sun(24)?.progress == 0.5 && sun(4)?.progress == 0.75 && sun(66)?.isDay == false && sun(80) == nil && sun(18)?.from == sunny[0].sunset && sun(18)?.to == sunny[1].sunrise)
+        let arc = Presets.widget("Path of the sun")
+        var clear = arc
+        clear.setSky(false, arc.elements[0].id)
+        check("the sky hides the background, without it the words follow the theme", arc.cover(Theme()) != nil && clear.cover(Theme()) == nil && clear.elements.dropFirst().allSatisfy { $0.color == Tint(.text) })
+        clear.setSky(true, arc.elements[0].id)
+        check("and back", clear == arc)
+        check("where the sun does not rise there is no path", SunPath([Forecast.Day(date: Date(), code: 0, high: 1, low: 0, rain: nil, sunrise: nil, sunset: nil)], now: Date()) == nil && SunPath([], now: Date()) == nil)
+
         for theme in Theme.all {
             check("white text can be read on the colourful style of \(theme.id)", [theme.accent, theme.accent2].allSatisfy { WidgetStyle.contrastWithWhite(NSColor(hex: WidgetStyle.deep($0))) >= 4.4 })
         }
@@ -207,6 +231,7 @@ enum SelfTest {
         (part.color3, part.box, part.before, part.after, part.pattern, part.part) = (Tint(.muted), Tint(.accent), "a", "b", "d MMM", .hours)
         (part.boxOpacity, part.boxRadius, part.boxPadding, part.shadowColor, part.handWidth) = (0.5, 3, 7, Tint(.accent2), 2)
         (part.showsWeekdays, part.showsWeekNumbers, part.todayMark, part.weekStart, part.dayCount) = (false, true, .ring, .sunday, 7)
+        part.showsNext = true
         (part.showsLow, part.showsRain, part.showsWhen, part.rowSpace, part.focusName, part.breakName) = (false, true, false, 2, "x", "y")
         (part.showsIcon, part.tick, part.swatchSize, part.iconSize, part.labelBeside) = (false, "star.fill", 2, 0.5, true)
         (part.angle, part.shadowSize, part.shadowStrength, part.lineSpacing, part.border, part.borderWidth) = (9, 9, 0.9, 9, Tint(.accent), 9)

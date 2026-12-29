@@ -60,7 +60,7 @@ extension Widget {
         let main = elements.filter { !$0.kind.isDecoration }, parts = main.isEmpty ? elements : main
         var lines: [String] = []
         for part in parts.filter(\.kind.isInteractive) + parts.filter({ !$0.kind.isInteractive }) {
-            let line = part.kind == .stat ? part.stat.about : part.kind == .agenda ? (part.reminders ? L("What you still have to do, from the reminders of your Mac.") : L("What is coming up, from the calendar of your Mac.")) : part.kind.about
+            let line = part.kind == .stat ? part.stat.about : part.kind == .weather && part.weather == .sunPath ? L("Shows where the sun is now. At night the moon takes its place.") : part.kind == .moon && part.showsNext ? L("Shows how the moon looks tonight, and when the next phase is.") : part.kind == .agenda ? (part.reminders ? L("What you still have to do, from the reminders of your Mac.") : L("What is coming up, from the calendar of your Mac.")) : part.kind.about
             if !lines.contains(line) { lines.append(line) }
         }
         return lines.isEmpty ? [L("Empty: you choose yourself what goes in it.")] : Array(lines.prefix(4))

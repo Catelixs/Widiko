@@ -225,7 +225,7 @@ final class Editor: ObservableObject {
         guard let widget else { return false }
         let reference = widget.reference
         // Of a calendar and a row of days the letters grow along with the part.
-        let texts = texts.filter { $0.withoutLetters == nil && $0.kind != .calendar && !($0.kind == .weather && $0.weather == .forecast) }
+        let texts = texts.filter { $0.withoutLetters == nil && $0.kind != .calendar && !($0.kind == .weather && [.forecast, .sunPath].contains($0.weather)) }
         return !texts.isEmpty && texts.allSatisfy {
             Limits(element: $0, widget: widget, standard: widget.original(of: $0, in: reference)).fontSize.contains($0.fontSize * factor)
         }

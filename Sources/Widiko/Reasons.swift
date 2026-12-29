@@ -6,12 +6,15 @@ import SwiftUI
 // MARK: - Parts
 
 extension Element {
+    /// Draws a sky of its own, so it can be the background of a widget.
+    var isSky: Bool { kind == .weather && weather == .sunPath && natural }
+
     /// Why settings for letters do nothing here. Nil when there are letters.
     var withoutLetters: String? {
         switch kind {
         case .stat where drawn == .bar: return L("A bar has no text.")
         case .stat where [.ring, .graph].contains(drawn) && !showsValue: return L("The number is switched off.")
-        case .weather where weather == .symbol, .moon where moon == .picture: return L("A picture has no text.")
+        case .weather where weather == .symbol || weather == .sunPath, .moon where moon == .picture: return L("A picture has no text.")
         case .game where !showsTitle: return L("The score is switched off.")
         case .files where !showsTitle: return L("The names are switched off.")
         case .music where isSong && !song.isText && song != .progress: return L("A picture has no text.")
@@ -29,6 +32,7 @@ extension Element {
         switch kind {
         case .gradient: return full(color) && full(color2)
         case .shape: return full(color) && (!gradient || full(color2))
+        case .weather: return isSky
         case .image: return !photos.isEmpty && !fitsImage && photos.allSatisfy(Images.isSolid)
         default: return false
         }
@@ -42,7 +46,7 @@ extension Element {
         switch kind {
         case .music where isSongText || song == .waves: if gradient { all.append(color2) }
         case .analogClock, .calendar, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game: all.append(color2)
-        case .stat where isRing, .moon where moon == .picture, .agenda where reminders, .button where !showsOwnIcon, .weather where weather == .forecast && !natural: all.append(color2)
+        case .stat where isRing, .moon where moon == .picture, .agenda where reminders, .button where !showsOwnIcon, .weather where weather == .forecast && !natural || weather == .sunPath: all.append(color2)
         default: if gradient { all.append(color2) }
         }
         if let color3 { all.append(color3) }
@@ -73,6 +77,7 @@ extension Limits {
         case \Element.color where e.song == .progress && !e.showsValue: return L("The times are switched off.")
         case \Element.color2 where e.kind == .stat && e.drawn == .text: return L("Only for a ring, a bar or a graph.")
         case \Element.color2 where e.kind == .moon && e.moon == .name: return L("Only for the picture of the moon.")
+        case \Element.showsNext where e.moon == .picture: return L("Only for the name of the moon.")
         case \Element.color2 where isForecast && e.natural: return L("The natural colours are switched on.")
         case \Element.color2 where e.kind == .button && e.showsOwnIcon && FileManager.default.fileExists(atPath: e.click.path): return L("The icon of an app keeps its own colours.")
         case \Element.color3:
@@ -126,7 +131,7 @@ extension Limits {
     }
 
     private var isOneLine: Bool {
-        guard [.text, .phrase].contains(element.kind) else { return true }
+        guard [.text, .phrase].contains(element.kind) || element.kind == .moon && element.showsNext else { return true }
         if element.kind == .phrase, element.phrase == .greeting { return true }
         guard !words.contains("\n") else { return false }
         let wide = NSAttributedString(string: words, attributes: [.font: Fonts.measure(element, element.fontSize), .kern: element.spacing]).size().width
@@ -137,6 +142,18 @@ extension Limits {
 // MARK: - The widget itself
 
 extension Widget {
+    /// White words are made for the dark ground below a sky. Without it they take the colour of the theme, and back.
+    mutating func setSky(_ on: Bool, _ id: UUID) {
+        guard let index = elements.firstIndex(where: { $0.id == id }) else { return }
+        let white = Tint(hex: "#FFFFFFFF"), before = isCovered(by: elements[index])
+        elements[index].natural = on
+        guard before || isCovered(by: elements[index]) else { return }
+        for other in elements.indices where elements[other].kind == .weather || elements[other].kind == .text {
+            if elements[other].color == (on ? Tint(.text) : white) { elements[other].color = on ? white : Tint(.text) }
+            if other == index, elements[other].color2 == (on ? Tint(.text) : white) { elements[other].color2 = on ? white : Tint(.text) }
+        }
+    }
+
     /// The part that hides the whole background: a photo or colours that fill the widget.
     func cover(_ theme: Theme) -> Element? { backdrop.shape == .none ? nil : elements.last { isCovered(by: $0) && $0.isSolid(self.theme ?? theme) } }
 

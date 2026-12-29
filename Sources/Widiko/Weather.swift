@@ -116,7 +116,10 @@ struct Forecast: Codable, Equatable {
         case .place: return place.name
         case .sunrise: return clock(today?.sunrise)
         case .sunset: return clock(today?.sunset)
-        case .symbol, .forecast: return ""
+        case .light: return SunPath(days, now: now)?.words ?? "–"
+        case .pathStart: return clock(SunPath(days, now: now)?.from)
+        case .pathEnd: return clock(SunPath(days, now: now)?.to)
+        case .symbol, .forecast, .sunPath: return ""
         }
     }
 }
@@ -304,20 +307,60 @@ final class Weather: ObservableObject {
     }
 }
 
-/// The phase of the moon, worked out here from the average length of a month (at most some hours off).
+/// The phase of the moon, worked out here (after Meeus, Astronomical Algorithms, chapter 49), a few minutes precise.
 struct Moon {
     /// 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter.
     let phase: Double
+    /// The next of those four, and when.
+    let next: (phase: Double, date: Date)
+    private let date: Date, quarter: Double
 
     init(_ date: Date) {
-        let newMoon = Date(timeIntervalSince1970: 947_182_440) // 6 January 2000, 18:14 GMT
-        let months = date.timeIntervalSince(newMoon) / (29.530588853 * 86400)
-        phase = months - floor(months)
+        self.date = date
+        // Counted in quarters. The average length of a month is at most a day off, so begin a little earlier.
+        var quarter = (date.timeIntervalSince(Date(timeIntervalSince1970: 947_182_440)) / (29.530588861 * 86400) * 4).rounded(.down) - 1
+        while Self.moment(quarter + 1) <= date { quarter += 1 }
+        let from = Self.moment(quarter), to = Self.moment(quarter + 1)
+        self.quarter = quarter
+        phase = min(Self.part(quarter) + date.timeIntervalSince(from) / to.timeIntervalSince(from) / 4, 0.999999)
+        next = (Self.part(quarter + 1), to)
     }
+
+    private static func part(_ quarter: Double) -> Double { quarter / 4 - (quarter / 4).rounded(.down) }
+
+    /// When the moon reaches a phase: quarters since the new moon of 6 January 2000.
+    static func moment(_ quarter: Double) -> Date {
+        let k = quarter / 4, t = k / 1236.85, e = 1 - 0.002516 * t, part = Int((quarter - (quarter / 4).rounded(.down) * 4).rounded())
+        func angle(_ degrees: Double) -> Double { degrees.truncatingRemainder(dividingBy: 360) * .pi / 180 }
+        let sun = angle(2.5534 + 29.1053567 * k), moon = angle(201.5643 + 385.81693528 * k), node = angle(160.7108 + 390.67050284 * k)
+        var day = 2451550.09766 + 29.530588861 * k + 0.00015437 * t * t
+        if part % 2 == 0 {
+            day += (part == 0 ? -0.4072 : -0.40614) * sin(moon) + (part == 0 ? 0.17241 : 0.17302) * e * sin(sun) + 0.0161 * sin(2 * moon) + 0.0104 * sin(2 * node)
+            day += 0.00737 * e * sin(moon - sun) - 0.00515 * e * sin(moon + sun) + 0.00208 * e * e * sin(2 * sun)
+        } else {
+            day += -0.62801 * sin(moon) + 0.17172 * e * sin(sun) - 0.01183 * e * sin(moon + sun) + 0.00862 * sin(2 * moon) + 0.00804 * sin(2 * node)
+            day += 0.00454 * e * sin(moon - sun) + 0.00204 * e * e * sin(2 * sun) - 0.0018 * sin(moon - 2 * node)
+            day += (part == 1 ? 1 : -1) * (0.00306 - 0.00038 * e * cos(sun) + 0.00026 * cos(moon))
+        }
+        // The clocks of astronomers are about 69 seconds ahead.
+        return Date(timeIntervalSince1970: (day - 2440587.5) * 86400 - 69)
+    }
+
+    /// What it is tonight, and "Full moon in 5 days". Next to a day a phase only has its name on that day itself.
+    func withNext(_ calendar: Calendar = .current) -> String {
+        let isPast = calendar.isDate(Self.moment(quarter), inSameDayAs: date), isToday = !isPast && calendar.isDate(next.date, inSameDayAs: date)
+        let now = isPast ? Self.part(quarter) : isToday ? next.phase : Self.part(quarter) + 0.125, coming = quarter + (isToday ? 2 : 1)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: Self.moment(coming))).day ?? 0, name = Self.name(Self.part(coming))
+        return Self.name(now) + "\n" + (days == 1 ? L("%@ tomorrow", name) : L("%@ in %lld days", name, days))
+    }
+
+    func text(_ element: Element) -> String { element.showsNext ? withNext() : name }
 
     var light: Double { (1 - cos(phase * 2 * .pi)) / 2 }
 
-    var name: String {
+    var name: String { Self.name(phase) }
+
+    static func name(_ phase: Double) -> String {
         switch Int((phase * 8).rounded()) % 8 {
         case 0: return L("New moon")
         case 1: return L("Waxing crescent")

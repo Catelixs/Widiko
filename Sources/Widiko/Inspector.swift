@@ -40,10 +40,10 @@ extension Element {
 
 extension Element {
     /// Can have a gradient.
-    var canFade: Bool { [.time, .date, .text, .symbol, .shape, .countdown, .phrase].contains(kind) || kind == .weather && !natural || isSongText || song == .waves }
+    var canFade: Bool { [.time, .date, .text, .symbol, .shape, .countdown, .phrase].contains(kind) || kind == .weather && !natural && weather != .sunPath || isSongText || song == .waves }
     var usesSecondColour: Bool {
         if isSong { return gradient && canFade || [.progress, .buttons, .volume].contains(song) }
-        return gradient && canFade || [.analogClock, .calendar, .stat, .moon, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game].contains(kind) || reminders || kind == .button || kind == .weather && weather == .forecast
+        return gradient && canFade || [.analogClock, .calendar, .stat, .moon, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game].contains(kind) || reminders || kind == .button || kind == .weather && [.forecast, .sunPath].contains(weather)
     }
 }
 
@@ -279,6 +279,8 @@ private struct ElementSettings: View {
         return Setting.isSame(element[keyPath: path], standard) ? nil : { editor.changeElement(element.id) { $0[keyPath: path] = standard } }
     }
 
+    private func sky(_ on: Bool) { Store.shared.changeWidget(widget.id) { $0.setSky(on, element.id) } }
+
     private func bind<T>(_ path: WritableKeyPath<Element, T>) -> Binding<T> {
         Binding(get: { (editor.element?.id == element.id ? editor.element ?? element : element)[keyPath: path] },
                 set: { value in editor.changeElement(element.id, group: "\(element.id)\(path.hashValue)") { $0[keyPath: path] = value } })
@@ -389,7 +391,7 @@ private struct ElementSettings: View {
     private var hasWords: Bool {
         switch element.kind {
         case .time, .date, .countdown, .phrase: return true
-        case .weather: return element.weather != .symbol && element.weather != .forecast
+        case .weather: return ![.symbol, .forecast, .sunPath].contains(element.weather)
         case .stat: return element.drawn != .bar
         case .moon: return element.moon == .name
         case .music: return element.isSongText
@@ -476,6 +478,7 @@ private struct ElementSettings: View {
             }
         case .weather:
             MenuRow(L("Shows"), bind(\.weather), WeatherPart.allCases.map { ($0, $0.title) }, reset: back(\.weather), closed: limits.tooLargeWeather, why: L("For a row of days this part has to be larger."))
+            if element.weather == .sunPath { SwitchRow(L("Colours of the sky"), Binding(get: { bind(\.natural).wrappedValue }, set: { sky($0) }), reset: element.natural == standard.natural ? nil : { sky(standard.natural) }) }
             if [.symbol, .forecast].contains(element.weather) { SwitchRow(L("Natural colours"), bind(\.natural), reset: back(\.natural)) }
             if element.weather == .forecast {
                 count(L("Number of days"), \.dayCount, limits.days, atMaximum: limits.days.upperBound < 7 ? L("More days? Make this part wider first.") : "")
@@ -509,6 +512,7 @@ private struct ElementSettings: View {
             MenuRow(L("Notation"), bind(\.countStyle), CountStyle.allCases.map { ($0, $0.title) }, reset: back(\.countStyle))
         case .moon:
             MenuRow(L("Shows"), bind(\.moon), MoonPart.allCases.map { ($0, $0.title) }, reset: back(\.moon))
+            SwitchRow(L("Count down to the next phase"), bind(\.showsNext), reset: back(\.showsNext)).blocked(why(\.showsNext))
         case .phrase:
             MenuRow(L("Shows"), bind(\.phrase), PhraseKind.allCases.map { ($0, $0.title) }, reset: back(\.phrase))
             if element.phrase == .own {

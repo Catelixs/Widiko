@@ -239,7 +239,7 @@ enum StatKind: String, Codable, CaseIterable {
 }
 
 enum WeatherPart: String, Codable, CaseIterable {
-    case temperature, symbol, condition, highLow, feels, rain, wind, humidity, place, sunrise, sunset, forecast
+    case temperature, symbol, condition, highLow, feels, rain, wind, humidity, place, sunrise, sunset, forecast, sunPath, light, pathStart, pathEnd
 
     var title: String {
         switch self {
@@ -255,6 +255,10 @@ enum WeatherPart: String, Codable, CaseIterable {
         case .sunrise: return L("Sunrise")
         case .sunset: return L("Sunset")
         case .forecast: return L("Coming days")
+        case .sunPath: return L("Path of the sun")
+        case .light: return L("Until sunset or sunrise")
+        case .pathStart: return L("Start of the day or night")
+        case .pathEnd: return L("End of the day or night")
         }
     }
 }
@@ -450,6 +454,8 @@ struct Element: Codable, Hashable, Identifiable {
     var yearly = false
     var countStyle = CountStyle.days
     var moon = MoonPart.picture
+    /// Below the name of the moon: how long until the next phase.
+    var showsNext = false
     var phrase = PhraseKind.proverb
     var reminders = false
     /// The calendars or lists that are left out.
@@ -562,7 +568,7 @@ struct Element: Codable, Hashable, Identifiable {
         symbol = c.value(.symbol, symbol); image = c.value(.image, image); fitsImage = c.value(.fitsImage, fitsImage)
         ellipse = c.value(.ellipse, ellipse); cornerRadius = c.value(.cornerRadius, cornerRadius)
         weather = c.value(.weather, weather); moment = c.value(.moment, moment); yearly = c.value(.yearly, yearly)
-        countStyle = c.value(.countStyle, countStyle); moon = c.value(.moon, moon); phrase = c.value(.phrase, phrase); reminders = c.value(.reminders, reminders); hiddenCalendars = c.value(.hiddenCalendars, hiddenCalendars)
+        countStyle = c.value(.countStyle, countStyle); moon = c.value(.moon, moon); showsNext = c.value(.showsNext, showsNext); phrase = c.value(.phrase, phrase); reminders = c.value(.reminders, reminders); hiddenCalendars = c.value(.hiddenCalendars, hiddenCalendars)
         action = c.value(.action, action); target = c.value(.target, target); usesFileIcon = c.value(.usesFileIcon, usesFileIcon)
         minutes = min(max(1, c.value(.minutes, minutes)), 600); breakMinutes = min(max(1, c.value(.breakMinutes, breakMinutes)), 600)
         code = c.value(.code, code); duration = min(max(2, c.value(.duration, duration)), 600)

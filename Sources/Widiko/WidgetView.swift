@@ -326,7 +326,7 @@ private struct ElementView: View {
             clock(seconds: false) { words(Countdown.text(element, now: $0)) }
         case .moon:
             clock(seconds: false) { now in
-                if element.moon == .name { words(Moon(now).name) } else { MoonView(moon: Moon(now), color: color, color2: color2) }
+                if element.moon == .name { words(Moon(now).text(element), lines: element.showsNext ? 2 : 1) } else { MoonView(moon: Moon(now), color: color, color2: color2) }
             }
         case .phrase:
             clock(seconds: false) { words(Phrases.text(element, $0), lines: element.phrase == .greeting ? 1 : nil) }
@@ -374,6 +374,10 @@ private struct ElementView: View {
             } else {
                 Image(systemName: forecast.map { Forecast.symbol($0.code, day: $0.isDay) } ?? "cloud").resizable().scaledToFit().foregroundStyle(paint)
             }
+        case .sunPath:
+            // In a picture of the widget it is always a nice moment of the day.
+            let path = forecast.flatMap { SunPath($0.days, now: sample ? ($0.days.first?.sunrise ?? now).addingTimeInterval(9 * 3600) : now) }
+            SunPathView(path: path, now: now, element: element, color: color, color2: color2, shape: outline ?? Outline(shape: .rounded, radius: element.cornerRadius * k))
         case .forecast:
             ForecastView(forecast: forecast, now: now, element: element, color: color, color2: color2, soft: color3 ?? color.opacity(0.65))
         default:
@@ -634,7 +638,7 @@ private struct WeatherSymbol: View {
     }
 }
 
-private struct MoonView: View {
+struct MoonView: View {
     let moon: Moon
     let color: Color, color2: Color
 

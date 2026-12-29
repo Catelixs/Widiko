@@ -275,6 +275,19 @@ enum Presets {
         element(.weather, x, y, width, height) { $0.weather = .symbol; $0.natural = true }
     }
 
+    private static func sunPath(_ width: Double) -> Element {
+        element(.weather, 0, 0, width, small) { $0.weather = .sunPath; $0.natural = true; $0.color = Tint(hex: "#FFD35CFF"); $0.color2 = Tint(hex: "#FFFFFFFF"); $0.cornerRadius = 26 }
+    }
+
+    /// Words on the ground below the sky, which is always dark.
+    private static func onGround(_ part: WeatherPart, _ x: Double, _ y: Double, _ width: Double, _ size: Double, _ align: Side, weight: Int = 5, opacity: Double = 1) -> Element {
+        element(.weather, x, y, width, size * 1.5) { $0.weather = part; $0.fontSize = size; $0.align = align; $0.weight = weight; $0.color = Tint(hex: "#FFFFFFFF"); $0.opacity = opacity }
+    }
+
+    private static func sourceOnGround(_ width: Double) -> Element {
+        element(.text, 18, 153, width - 36, 11) { $0.text = "Open-Meteo.com"; $0.fontSize = 8; $0.color = Tint(hex: "#FFFFFFFF"); $0.opacity = 0.55 }
+    }
+
     private static var weather: [Preset] {
         [
             preset("Weather now", .weather, "temperature forecast temperatuur weerbericht graden", small, small, [
@@ -294,8 +307,14 @@ enum Presets {
                    fact(.rain, "umbrella.fill", 18, "#4AA8FFFF") + fact(.wind, "wind", 128, "#5CC9B5FF") + fact(.humidity, "humidity.fill", 238, "#7C9CFFFF") + [source(18, 146, 320, .center)]),
             preset("Sunrise and sunset", .weather, "sun zon zonsopkomst zonsondergang", small, small,
                    sunRow(.sunrise, "sunrise.fill", 24, "#FFB62EFF") + sunRow(.sunset, "sunset.fill", 86, "#FF7E5AFF") + [source(18, 146, 134)]),
+            preset("Path of the sun", .weather, "sun moon sky arc day night light zon maan zonneboog boog lucht dag nacht licht zonsopkomst zonsondergang", small, small, [
+                sunPath(small), onGround(.light, 12, 114, 146, 13, .center, weight: 6), onGround(.pathStart, 18, 133, 60, 11, .leading, opacity: 0.8), onGround(.pathEnd, 92, 133, 60, 11, .trailing, opacity: 0.8), sourceOnGround(small)
+            ]),
+            preset("Large path of the sun", .weather, "sun moon sky arc day night light zon maan zonneboog boog lucht dag nacht licht groot", wide, small, [
+                sunPath(wide), onGround(.pathStart, 20, 123, 80, 15, .leading, weight: 6), onGround(.light, 98, 123, 160, 15, .center, weight: 6), onGround(.pathEnd, 256, 123, 80, 15, .trailing, weight: 6), sourceOnGround(wide)
+            ]),
             preset("Moon", .weather, "phase night sky maanstand nacht hemel maan", small, small, [
-                element(.moon, 35, 17, 100, 100) { $0.color = Tint(hex: "#F3F1EAFF"); $0.color2 = Tint(hex: "#B9B7B0FF") }, element(.moon, 10, 125, 150, 26) { $0.moon = .name; $0.fontSize = 15 }
+                element(.moon, 38, 14, 94, 94) { $0.color = Tint(hex: "#F3F1EAFF"); $0.color2 = Tint(hex: "#B9B7B0FF") }, element(.moon, 10, 114, 150, 42) { $0.moon = .name; $0.fontSize = 14; $0.showsNext = true }
             ])
         ]
     }

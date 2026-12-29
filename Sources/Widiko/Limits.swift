@@ -27,7 +27,7 @@ extension Element {
 extension Widget {
     /// A photo or colour below everything else: it takes the shape of the widget.
     func isCovered(by element: Element) -> Bool {
-        [.image, .shape, .gradient].contains(element.kind) && element.rotation == 0
+        ([.image, .shape, .gradient].contains(element.kind) || element.isSky) && element.rotation == 0
             && element.frame.insetBy(dx: -1, dy: -1).contains(CGRect(x: 0, y: 0, width: width, height: height))
     }
 
@@ -197,7 +197,9 @@ struct Limits {
 
     /// A ring needs a square, a row of days needs width: what does not fit is grey.
     var tooLargeStyles: [StatStyle] { side >= 34 || element.drawn == .ring ? [] : [.ring] }
-    var tooLargeWeather: [WeatherPart] { element.weather == .forecast || element.width >= 110 && element.height >= 48 ? [] : [.forecast] }
+    var tooLargeWeather: [WeatherPart] {
+        (element.weather == .forecast || element.width >= 110 && element.height >= 48 ? [] : [.forecast]) + (element.weather == .sunPath || element.width >= 60 && element.height >= 36 ? [] : [.sunPath])
+    }
     var tooLargeSongs: [SongPart] { element.song == .all || element.width >= 110 && element.height >= 60 ? [] : [.all] }
     var canPutTextBeside: Bool { element.labelBeside || element.width >= element.height * 1.7 }
 
@@ -223,7 +225,7 @@ struct Limits {
         case .clipboard: high = min(e.height / 3.9 / e.rowSpace, e.width / 11)
         case .stat where e.drawn == .graph: high = min(e.height * 0.4, e.width / 5)
         case .stat where e.drawn == .ring: high = Self.fitting(words, e, CGSize(width: (side - e.lineWidth * 3) * 0.92, height: side), lines: 1)
-        default: high = Self.fitting(words, e, CGSize(width: e.width, height: e.height), lines: [.text, .phrase].contains(e.kind) && e.phrase != .greeting ? 0 : 1)
+        default: high = Self.fitting(words, e, CGSize(width: e.width, height: e.height), lines: [.text, .phrase].contains(e.kind) && e.phrase != .greeting || e.kind == .moon && e.showsNext ? 0 : 1)
         }
         high = max(high, 7)
         return range(min(6, high - 1), min(300, high.rounded(.down)), \.fontSize)
@@ -238,7 +240,7 @@ struct Limits {
         case .countdown: text = Countdown.text(e, now: now)
         case .weather: text = (Weather.shared.current ?? .sample).text(e.weather, now: now)
         case .stat: text = SystemStats.shared.reading(e.stat).part == nil ? SystemStats.shared.reading(e.stat).text : "88%"
-        case .moon: text = Moon(now).name
+        case .moon: text = Moon(now).text(e)
         case .phrase: text = Phrases.text(e, now)
         case .music: text = Music.shared.text(e, .desktop)
         default: text = e.text
