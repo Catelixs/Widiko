@@ -20,7 +20,7 @@ struct Heading<Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        HStack { Text(title).font(.system(size: 14, weight: .semibold)); Spacer(); trailing }.frame(minHeight: 24)
+        HStack { Text(title).font(.system(size: 14, weight: .semibold)).modifier(Findable(title: title)); Spacer(); trailing }.frame(minHeight: 24)
     }
 }
 
@@ -41,7 +41,7 @@ struct SettingsGroup<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Heading(title)
-            Panel { content }
+            Panel { content }.environment(\.settingSpot.group, title)
         }
     }
 }
@@ -53,7 +53,7 @@ struct SettingTitle: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Text(title)
+            Text(title).modifier(Findable(title: title))
             // Always there: a slider that is being dragged must not get other views around it.
             Button { reset?() } label: {
                 Image(systemName: "arrow.counterclockwise").font(.system(size: 10, weight: .semibold)).foregroundColor(.accentColor).frame(width: 18, height: 16).contentShape(Rectangle())
@@ -115,6 +115,7 @@ struct MenuRow<Value: Hashable>: View {
     /// The list below the title, for long choices.
     let isWide: Bool
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.settingSpot) private var spot
 
     init(_ title: String, _ selection: Binding<Value>, _ options: [(Value, String)], reset: (() -> Void)? = nil, closed: [Value] = [], why: String = "", isWide: Bool = false) {
         (self.title, self.reset, self.closed, self.why, self.isWide) = (title, reset, closed, why, isWide)
@@ -124,9 +125,11 @@ struct MenuRow<Value: Hashable>: View {
 
     var body: some View {
         let _ = Probe.note(title, isEnabled, options.filter { !closed.contains($0.0) }.map { option in { selection = option.0 } })
+        // The choices are words to find it with as well.
+        let _ = spot.notes?.add(title, spot, words: options.map(\.1).joined(separator: " "))
         VStack(alignment: .leading, spacing: 3) {
             if isWide {
-                Text(title)
+                Text(title).modifier(Findable(title: title))
                 Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().frame(maxWidth: .infinity)
             } else { Row(title, reset: reset) {
                 if closed.isEmpty { Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.fixedSize() } else {

@@ -24,6 +24,7 @@ struct MainView: View {
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var tour = Tour.shared
     @ObservedObject private var login = LoginState.shared
+    @ObservedObject private var finder = Finder.shared
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -42,7 +43,8 @@ struct MainView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             footer.padding(.horizontal, 20).frame(height: 56)
         }
-        .accessibilityHidden(tour.step != nil)
+        .accessibilityHidden(tour.step != nil || finder.isOpen)
+        .overlay { if finder.isOpen { FinderPanel(finder: finder, editor: editor) } }
         .onChange(of: tour.isWaiting && showsDesktop && !store.document.widgets.isEmpty) { if $0 { tour.goOn() } }
         .overlayPreferenceValue(TourSpots.self) { TourView(spots: $0) }
         .frame(minWidth: 920, minHeight: 640)
@@ -66,6 +68,14 @@ struct MainView: View {
             .padding(.leading, 86).allowsHitTesting(false)
             Picker(L("Page"), selection: $editor.tab) { ForEach(Tab.allCases, id: \.self) { Text($0.title).tag($0) } }
                 .pickerStyle(.segmented).labelsHidden().controlSize(.large).fixedSize()
+            HStack {
+                Spacer()
+                // While adding widgets, ⌘F looks for widgets.
+                Button { finder.open() } label: { Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).frame(width: 30, height: 28).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).keyboardShortcut(editor.tab == .gallery ? nil : KeyboardShortcut("f")).disabled(editor.front != nil)
+                    .help(editor.tab == .gallery ? L("Search settings") : L("Search settings") + " (⌘F)").accessibilityLabel(L("Search settings"))
+            }
+            .padding(.trailing, 16)
         }
     }
 
@@ -633,7 +643,7 @@ private struct EditPage: View {
                     .overlay(style.shape().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
                 parts
             }
-            ScrollView { Inspector(store: store, editor: editor).padding(.bottom, 8) }.frame(width: 290)
+            SettingsScroll { Inspector(store: store, editor: editor).padding(.bottom, 8) }.frame(width: 290)
         }
         .padding(.horizontal, 20).padding(.top, 6)
     }
@@ -728,6 +738,13 @@ private struct AddTile: View {
 
 // MARK: - Look
 
+/// The pages of the app itself, for `Finder`.
+enum AppPages {
+    static func page(_ tab: Tab) -> AnyView {
+        tab == .look ? AnyView(LookPage(settings: .shared)) : AnyView(SettingsPage(settings: .shared, store: .shared))
+    }
+}
+
 private struct LookPage: View {
     @ObservedObject var settings: AppSettings
     @Environment(\.style) private var style
@@ -738,7 +755,7 @@ private struct LookPage: View {
     }
 
     var body: some View {
-        ScrollView {
+        SettingsScroll {
             HStack(alignment: .top, spacing: 24) {
                 VStack(spacing: 14) { themes }.frame(maxWidth: .infinity)
                 VStack(spacing: 14) { own }.frame(maxWidth: .infinity)
@@ -802,7 +819,7 @@ private struct LookPage: View {
         let look = settings.values.uiLook
         Heading(title: L("Make it your own")) { Button(L("Reset")) { settings.change { $0.uiLook = UILook() } }.controlSize(.small) }
         Panel {
-            Text(L("Colour of buttons"))
+            SettingTitle(title: L("Colour of buttons"), reset: nil)
             HStack(spacing: 4) {
                 let themed = Color(nsColor: Style(settings.values.uiTheme, dark: style.dark).accent)
                 Swatch(colours: [themed, themed], isSelected: look.accent == UILook.theme, title: L("Colour of the theme")) { bind(\.accent).wrappedValue = UILook.theme }
@@ -876,7 +893,7 @@ private struct SettingsPage: View {
     @Local private var opensAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
-        ScrollView {
+        SettingsScroll {
             VStack(spacing: 18) {
                 SettingsGroup(L("General")) {
                     MenuRow(L("Language"), Binding(get: { settings.values.language }, set: { new in settings.change { $0.language = new } }),

@@ -174,6 +174,7 @@ struct More<Content: View>: View {
     /// What is in it, so nobody has to open it to know.
     let title: String
     @ObservedObject private var editor = Editor.shared
+    @Environment(\.settingSpot) private var spot
     private let content: () -> Content
 
     init(_ key: String, _ title: String, @ViewBuilder content: @escaping () -> Content) {
@@ -186,13 +187,13 @@ struct More<Content: View>: View {
         Button { if isOpen { editor.opened.remove(key) } else { editor.opened.insert(key) } } label: {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(isOpen ? 90 : 0))
-                Text(title).font(.system(size: 12))
+                Text(title).font(.system(size: 12)).modifier(Findable(title: title))
                 Spacer()
             }
             .foregroundColor(.secondary).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityValue(isOpen ? L("Open") : L("Closed"))
-        if isOpen { content() }
+        if isOpen || spot.notes != nil { content().environment(\.settingSpot.more, key).environment(\.settingSpot.moreTitle, title) }
     }
 }
 

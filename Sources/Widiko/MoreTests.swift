@@ -700,6 +700,53 @@ extension SelfTest {
         }
     }
 
+    private static func finding() {
+        let store = Store.shared, editor = Editor.shared, finder = Finder.shared, kept = store.document, chosen = editor.widgetID
+        defer { store.change { $0 = kept }; editor.isEditing = false; editor.opened = []; editor.tab = .widgets; editor.widgetID = chosen }
+        check("other words belong to titles that exist", Finder.otherWords.keys.allSatisfy { Translations.dutch[$0] != nil })
+        var slowest = (0.0, "")
+        func all(_ widget: Widget?) -> [Finder.Item] {
+            Finder.pages(for: widget).flatMap { page -> [Finder.Item] in
+                let start = Date(), items = Finder.items(on: page, of: widget), took = Date().timeIntervalSince(start)
+                if took > slowest.0 { slowest = (took, "\(page)") }
+                return items
+            }
+        }
+        for language in ["en", "nl"] {
+            Translations.use(language)
+            let widget = Presets.widget("Clock with date").copied()
+            store.change { $0.widgets = [widget] }
+            editor.widgetID = widget.id
+            let before = store.document, items = all(widget)
+            check("looking changes nothing (\(language))", store.document == before && editor.opened.isEmpty && !editor.isEditing)
+            check("every place is there once (\(language))", Set(items.map(\.id)).count == items.count && Set(items.map { "\($0.page) \($0.title) \($0.path)" }).count == items.count && items.count > 60)
+            func first(_ query: String) -> Finder.Item? { Finder.results(query, in: items).first }
+            check("the title itself comes first (\(language))", first(L("Shadow"))?.title == L("Shadow") && first(L("Font"))?.title == L("Font") && first(L("Language"))?.page == .app(.settings))
+            check("small letters, accents and a part of a word (\(language))", first(L("Shadow").uppercased().prefix(4).description)?.title.contains(L("Shadow")) == true)
+            check("other words find it too (\(language))", first("doorzichtig")?.words.contains("doorzichtig") == true && first("transparent") != nil && Finder.results(L("Hexagon"), in: items).contains { $0.title == L("Shape") })
+            check("a word and its place together (\(language))", Finder.results(widget.elements[1].label + " " + L("Shadow"), in: items).first.map { $0.page == .part(widget.elements[1].id, .look) } == true)
+            check("nothing for nonsense or nothing (\(language))", Finder.results("qzxw", in: items).isEmpty && Finder.results("  ", in: items).isEmpty)
+            if let shadow = items.first(where: { $0.page == .widget(.background) && $0.title == L("Shape") }) {
+                finder.go(to: shadow)
+                check("a result opens its page (\(language))", editor.isEditing && editor.widgetPage == .background && editor.elementID == nil && finder.found == shadow.key)
+            } else { check("the shape can be found (\(language))", false) }
+            if let part = items.first(where: { $0.page == .part(widget.elements[0].id, .look) && $0.title == L("Shadow") }) {
+                finder.go(to: part)
+                check("and unfolds what it is in (\(language))", editor.elementID == widget.elements[0].id && editor.elementPage == .look && editor.opened == ["colour"])
+            } else { check("the shadow of a part can be found (\(language))", false) }
+            if let app = first(L("Language")) { finder.go(to: app); check("also the settings of Widiko (\(language))", editor.tab == .settings) }
+            (editor.tab, editor.isEditing, editor.opened) = (.widgets, false, [])
+        }
+        Translations.use(AppSettings.shared.values.language)
+        check("without a widget only those of Widiko", Set(all(nil).map(\.page)) == [.app(.settings), .app(.look)])
+        check("every kind of part has settings to find", ElementKind.allCases.allSatisfy { kind in
+            var widget = Widget(name: "")
+            widget.elements = [Presets.fresh(kind, in: widget)]
+            return !Finder.items(on: .part(widget.elements[0].id, .place), of: widget).isEmpty && !Finder.items(on: .part(widget.elements[0].id, .look), of: widget).isEmpty
+        })
+        print("      slowest page to read:", Int(slowest.0 * 1000), "ms", slowest.1)
+    }
+
     private static func looseSong() {
         let music = Music(), start = Date()
         func hear(_ facts: [AnyHashable: Any], _ player: MusicPlayer = .spotify) { music.hear(["Name": "A", "Artist": "B", "Player State": "Playing"].merging(facts) { $1 }, player) }
@@ -736,6 +783,7 @@ extension SelfTest {
         }
         layers()
         stacks()
+        finding()
         let link = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
         check("a song of Spotify is shared as a link", Music.shared(.init(title: "A", artist: "B", id: link)).first as? URL == URL(string: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"))
         check("another song as its name, also with a strange number", ["", "spotify:local:x", link + "/../x", link + "\n"].allSatisfy { Music.shared(.init(title: "A", artist: "B", id: $0)).first as? String == "A – B" } && Music.shared(.init(title: "A")).first as? String == "A")

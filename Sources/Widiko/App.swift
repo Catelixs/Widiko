@@ -94,7 +94,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             Desktop.shared.redraw()
         }.store(in: &subscriptions)
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let window = self.window, event.window === window, !(window.firstResponder is NSText) else { return event }
+            guard let self, let window = self.window, event.window === window else { return event }
+            // While looking for a setting, no key is for the widgets.
+            if Finder.shared.isOpen { return Finder.shared.handle(event) ? nil : event }
+            guard !(window.firstResponder is NSText) else { return event }
             return Tour.shared.handle(event) || Editor.shared.handle(event) ? nil : event
         }
         Updates.shared.start()

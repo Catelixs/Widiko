@@ -80,6 +80,13 @@ struct Inspector: View {
         }
     }
 
+    /// One page on its own, for `Finder`.
+    static func page(_ widget: Widget, _ part: Element?, page: WidgetPage = .style, partPage: ElementPage = .content) -> AnyView {
+        let editor = Editor.shared, theme = widget.theme ?? Store.shared.document.theme
+        guard let part else { return AnyView(VStack { WidgetSettings(widget: widget, theme: theme, page: page, store: .shared) }) }
+        return AnyView(VStack { ElementSettings(element: part, theme: theme, page: partPage, editor: editor, widget: widget, standard: widget.original(of: part, in: widget.reference)) })
+    }
+
     private func pages<Page: Hashable>(_ page: Binding<Page>, _ all: [Page], _ title: @escaping (Page) -> String) -> some View {
         Picker(L("Settings"), selection: page) { ForEach(all, id: \.self) { Text(title($0)).tag($0) } }
             .pickerStyle(.segmented).labelsHidden()
