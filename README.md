@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/Catelixs/Widiko/releases/latest"><img src="docs/images/readme/hero-en.webp" width="100%" alt="Your desktop, your widgets: a clock, the weather, a calendar, system meters, a music player and a cat on a wallpaper with orange waves"></a>
+<a href="https://github.com/Catelixs/Widiko/releases/latest"><img src="docs/images/readme/hero-en.svg" width="100%" alt="Your desktop, your widgets: a clock, the weather, a calendar, system meters, a music player and a cat on a wallpaper with orange waves"></a>
 
 # Widiko
 
@@ -22,31 +22,31 @@ It is still in beta: things can change or go wrong.
 
 ## What you can do with it
 
-<img src="docs/images/readme/widgets-en.webp" width="100%" alt="77 widgets, pick yours: weather, plants, clocks, music, meters, a rabbit and more">
+<img src="docs/images/readme/widgets-en.svg" width="100%" alt="77 widgets, pick yours: weather, plants, clocks, music, meters, a rabbit and more">
 
 Clocks, weather, calendars, music, photos, notes, and pets. Search them or browse by category. Don't know where to start? **Set up for me** arranges a whole desktop for you.
 
 <br>
 
-<img src="docs/images/readme/looks-en.webp" width="100%" alt="One clock, any look: the same clock in ten styles">
+<img src="docs/images/readme/looks-en.svg" width="100%" alt="One clock, any look: the same clock in ten styles">
 
 Seven styles and 14 templates to start with. **Match wallpaper** takes the colours from your wallpaper, and **Surprise me** tries something new. Don't like it? Every setting goes back with one click.
 
 <br>
 
-<img src="docs/images/readme/click-en.webp" width="100%" alt="Not just pretty, click them: a wheel of choices, a focus timer, habits and a note">
+<img src="docs/images/readme/click-en.svg" width="100%" alt="Not just pretty, click them: a wheel of choices, a focus timer, habits and a note">
 
 Widgets that do something. Tick off a reminder, play your music, play three in a row, or open your apps, files and folders.
 
 <br>
 
-<img src="docs/images/readme/behind-en.webp" width="100%" alt="Right inside your wallpaper: a clock that stands half behind the hills">
+<img src="docs/images/readme/behind-en.svg" width="100%" alt="Right inside your wallpaper: a clock that stands half behind the hills">
 
 Widiko looks for what stands in front by itself. You can also choose it with a brush, a click on an object or a magic wand.
 
 <br>
 
-<img src="docs/images/readme/profiles-en.webp" width="100%" alt="Work today, then weekend: two desktops, each with its own widgets">
+<img src="docs/images/readme/profiles-en.svg" width="100%" alt="Work today, then weekend: two desktops, each with its own widgets">
 
 These are called **Profiles**. Each keeps its own widgets, and you choose the days and times it comes and goes.
 

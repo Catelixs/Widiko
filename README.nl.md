@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/Catelixs/Widiko/releases/latest"><img src="docs/images/readme/hero-nl.webp" width="100%" alt="Jouw bureaublad, jouw widgets: een klok, het weer, een kalender, systeemmeters, een muziekspeler en een kat op een wallpaper met oranje golven"></a>
+<a href="https://github.com/Catelixs/Widiko/releases/latest"><img src="docs/images/readme/hero-nl.svg" width="100%" alt="Jouw bureaublad, jouw widgets: een klok, het weer, een kalender, systeemmeters, een muziekspeler en een kat op een wallpaper met oranje golven"></a>
 
 # Widiko
 
@@ -22,31 +22,31 @@ Widiko is nog in bèta: er kan iets veranderen of misgaan.
 
 ## Wat je ermee kunt
 
-<img src="docs/images/readme/widgets-nl.webp" width="100%" alt="77 widgets, kies maar: weer, planten, klokken, muziek, meters, een konijn en meer">
+<img src="docs/images/readme/widgets-nl.svg" width="100%" alt="77 widgets, kies maar: weer, planten, klokken, muziek, meters, een konijn en meer">
 
 Klokken, weer, kalenders, muziek, foto's, notities en huisdieren. Zoek ze op of blader per categorie. Geen idee waar je moet beginnen? **Laat inrichten** maakt een heel bureaublad voor je.
 
 <br>
 
-<img src="docs/images/readme/looks-nl.webp" width="100%" alt="Eén klok, elke stijl: dezelfde klok in tien stijlen">
+<img src="docs/images/readme/looks-nl.svg" width="100%" alt="Eén klok, elke stijl: dezelfde klok in tien stijlen">
 
 Zeven stijlen en 14 sjablonen om mee te beginnen. **Past bij wallpaper** neemt de kleuren van je wallpaper over, en **Verras me** probeert iets nieuws. Toch niet mooi? Elke instelling zet je met één klik terug.
 
 <br>
 
-<img src="docs/images/readme/click-nl.webp" width="100%" alt="Niet alleen mooi, klik erop: een keuzewiel, een focustimer, gewoontes en een notitie">
+<img src="docs/images/readme/click-nl.svg" width="100%" alt="Niet alleen mooi, klik erop: een keuzewiel, een focustimer, gewoontes en een notitie">
 
 Widgets die iets doen. Vink een herinnering af, speel je muziek, speel boter-kaas-en-eieren, of open je apps, bestanden en mappen.
 
 <br>
 
-<img src="docs/images/readme/behind-nl.webp" width="100%" alt="Midden in je wallpaper: een klok die half achter de heuvels staat">
+<img src="docs/images/readme/behind-nl.svg" width="100%" alt="Midden in je wallpaper: een klok die half achter de heuvels staat">
 
 Widiko zoekt zelf wat er vooraan staat. Je kunt het ook kiezen met een kwast, een klik op een object of een toverstaf.
 
 <br>
 
-<img src="docs/images/readme/profiles-nl.webp" width="100%" alt="Vandaag werk, dan weekend: twee bureaubladen met elk hun eigen widgets">
+<img src="docs/images/readme/profiles-nl.svg" width="100%" alt="Vandaag werk, dan weekend: twee bureaubladen met elk hun eigen widgets">
 
 Dit heet **Profielen**. Elk profiel bewaart zijn eigen widgets, en jij kiest op welke dagen en tijden het komt en gaat.
 
