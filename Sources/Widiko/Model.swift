@@ -677,6 +677,8 @@ struct Widget: Codable, Hashable, Identifiable {
     var click: Click?
     /// Behind the mountains or the person on the wallpaper, when those are clear.
     var isBehind = false
+    /// Brought forward, above widgets that can be clicked, see `Layers.swift`.
+    var isLifted = false
 
     /// The screen it belongs to, and its centre there from 0 to 1, so it keeps its
     /// place when the resolution changes or a screen is away for a while.
@@ -700,7 +702,7 @@ struct Widget: Codable, Hashable, Identifiable {
         elements = try c.decodeIfPresent([Lenient<Element>].self, forKey: .elements)?.compactMap(\.value) ?? []
         visible = c.value(.visible, visible)
         theme = c.value(.theme, theme); preset = c.value(.preset, preset)
-        opacity = c.value(.opacity, opacity); click = c.value(.click, click); isBehind = c.value(.isBehind, isBehind); inset = min(max(0.5, c.value(.inset, inset)), 1)
+        opacity = c.value(.opacity, opacity); click = c.value(.click, click); isBehind = c.value(.isBehind, isBehind); isLifted = c.value(.isLifted, isLifted); inset = min(max(0.5, c.value(.inset, inset)), 1)
         screen = c.value(.screen, screen); centerX = c.value(.centerX, centerX); centerY = c.value(.centerY, centerY)
         rotation = Self.direction(c.value(.rotation, rotation))
         self = withPlainNumbers()

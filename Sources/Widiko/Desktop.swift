@@ -31,6 +31,9 @@ final class Desktop: ObservableObject {
     /// Chosen on the desktop itself, with Shift. The window has its own choice.
     private(set) var picked: Set<UUID> = [] { didSet { if picked != oldValue { for (id, panel) in panels { panel.isPicked = picked.contains(id) } } } }
     private var bar: NSPanel?
+    /// From the lowest to the highest.
+    private(set) var stacked: [UUID] = []
+    private var needsStack = false
     private var subscriptions = Set<AnyCancellable>()
     private var screenSleeps = false
     /// The preview in the window shows the widgets as well.
@@ -84,12 +87,30 @@ final class Desktop: ObservableObject {
             panels[id] = nil
         }
         picked.formIntersection(shown.map(\.id))
+        let raised = Layers.raised(shown)
         for widget in shown {
             let panel = panels[widget.id] ?? WidgetPanel(desktop: self)
             panels[widget.id] = panel
+            panel.isRaised = raised.contains(widget.id)
             panel.show(widget, document.theme, arranging: isArranging)
         }
+        let order = Layers.order(shown).map(\.id)
+        if order != stacked { stacked = order; stack() }
         updateStats(document)
+    }
+
+    /// Puts the windows on top of each other in the right order. macOS changes it at a click, and when a window gets another level.
+    func stack() {
+        needsStack = false
+        // One on its own has no order.
+        guard stacked.count > 1 else { return }
+        for id in stacked { panels[id]?.orderFrontRegardless() }
+    }
+
+    func stackSoon() {
+        guard !needsStack else { return }
+        needsStack = true
+        DispatchQueue.main.async { [weak self] in if self?.needsStack == true { self?.stack() } }
     }
 
     func redraw() { panels.values.forEach { $0.redraw() } }
@@ -206,8 +227,7 @@ final class Desktop: ObservableObject {
 
     /// The widget that is seen at this place; those that can be clicked lie above the others.
     func widget(at point: CGPoint) -> UUID? {
-        let here = Self.present(Store.shared.document.widgets).filter { panels[$0.id]?.isPaused == false && Self.covers($0, point) }
-        return (here.last(where: \.isInteractive) ?? here.last)?.id
+        Layers.order(Self.present(Store.shared.document.widgets)).last { panels[$0.id]?.isPaused == false && Self.covers($0, point) }?.id
     }
 
     var diagnostics: [[String: Any]] {
@@ -260,6 +280,8 @@ final class WidgetPanel: NSPanel {
     /// Chosen with Shift, see `Desktop.picked`.
     var isPicked = false { didSet { if isPicked != oldValue, let widget { show(widget, theme, arranging: Desktop.shared.isArranging); grip.needsDisplay = true } } }
     private var isGripped: Bool { isHeld || isPicked }
+    /// Can be clicked, or lies on top of one that can.
+    var isRaised = false
     /// Another one is dragged, and this one goes along.
     var follows = false
     var isBusy: Bool { grip.isBusy || follows }
@@ -309,6 +331,7 @@ final class WidgetPanel: NSPanel {
             guard !event.modifierFlags.contains(.shift) else { return Desktop.shared.togglePick(widget.id) }
             Desktop.shared.letGo()
         }
+        if event.type == .leftMouseDown || event.type == .leftMouseUp { Desktop.shared.stackSoon() }
         super.sendEvent(event)
     }
 
@@ -344,7 +367,11 @@ final class WidgetPanel: NSPanel {
         if !isBusy { put(place) }
         // The desktop icons lie in one large window that takes every click below it, so a widget
         // that can be clicked has to be above them.
-        level = arranging ? .floating : NSWindow.Level(Int(CGWindowLevelForKey(new.isInteractive || isGripped ? .desktopIconWindow : .desktopWindow)) + 1)
+        let height = arranging ? .floating : NSWindow.Level(Int(CGWindowLevelForKey(isRaised || new.isInteractive || isGripped ? .desktopIconWindow : .desktopWindow)) + 1)
+        if level != height {
+            level = height
+            Desktop.shared.stackSoon()
+        }
         ignoresMouseEvents = !arranging && !isGripped && !new.isInteractive
         grip.isHidden = !arranging && !isGripped
         if !isVisible {
@@ -603,6 +630,14 @@ private final class GripView: NSView {
         let turning = NSMenuItem(title: L("Rotate"), action: nil, keyEquivalent: "")
         turning.submenu = turns
         menu.addItem(turning)
+        if let id = panel?.widget?.id {
+            for (title, action, up) in [(L("Bring forward"), #selector(forward), true), (L("Send backward"), #selector(backward), false)] {
+                // Grey when there is nothing to pass.
+                let item = NSMenuItem(title: title, action: Layers.neighbour(of: id, up: up, in: Store.shared.document.widgets) == nil ? nil : action, keyEquivalent: "")
+                item.target = self
+                menu.addItem(item)
+            }
+        }
         let versions = panel?.widget?.versions ?? []
         if !versions.isEmpty {
             let list = NSMenu()
@@ -635,6 +670,8 @@ private final class GripView: NSView {
     }
 
     @objc private func lineUp(_ item: NSMenuItem) { LineUp.allCases[item.tag].use(desktop.picked) }
+    @objc private func forward() { if let id = panel?.widget?.id { Layers.move(id, up: true) } }
+    @objc private func backward() { if let id = panel?.widget?.id { Layers.move(id, up: false) } }
     @objc private func edit() { if let id = panel?.widget?.id { desktop.onEdit?(id) } }
     @objc private func moveToScreen(_ item: NSMenuItem) { if let id = panel?.widget?.id, let key = item.representedObject as? String { Editor.shared.move(id, to: key) } }
     @objc private func exchange(_ item: NSMenuItem) { if let id = panel?.widget?.id, let other = item.representedObject as? Widget { Editor.shared.exchange(id, for: other) } }

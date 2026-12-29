@@ -593,6 +593,26 @@ extension SelfTest {
         store.change { $0 = old }
     }
 
+    private static func layers() {
+        func at(_ name: String, _ x: Double) -> Widget { var new = Presets.widget(name); (new.centerX, new.centerY, new.scale) = (x, 0.5, 1); return new }
+        let screen = NSScreen.screens.first?.frame.width ?? 1440
+        let photo = at("Photo", 0.5), clock = at("Clock with date", 0.5), song = at("Music", 0.5), far = at("Moon", 0.5 - 700 / screen)
+        let all = [song, photo, far, clock]
+        check("what can be clicked lies on top at first", ![photo, clock, far].contains(where: \.isInteractive) && Layers.order(all).map(\.id) == [photo, far, clock, song].map(\.id) && Layers.raised(all) == [song.id])
+        let first = Layers.moved(clock.id, up: true, in: all)
+        check("a clock can lie on a music widget", Layers.order(first).last?.id == clock.id && Layers.raised(first) == [song.id, clock.id] && Layers.neighbour(of: clock.id, up: true, in: first) == nil)
+        let second = Layers.moved(clock.id, up: false, in: first)
+        check("and back below it", Layers.order(second).map(\.id) == Layers.order(all).map(\.id) && Layers.raised(second) == [song.id] && second.allSatisfy { !$0.isLifted })
+        let low = Layers.moved(clock.id, up: false, in: second)
+        check("a step passes the next one it overlaps, not one far away", Layers.order(low).map(\.id) == [clock, photo, far, song].map(\.id))
+        check("a widget on its own goes nowhere", Layers.moved(far.id, up: true, in: all) == all && Layers.moved(far.id, up: false, in: all) == all && Layers.moved(UUID(), up: true, in: all) == all)
+        let reread = (try? JSONEncoder().encode(first)).flatMap { try? JSONDecoder().decode([Widget].self, from: $0) }
+        check("the order is saved", reread.map { Layers.order($0).map(\.id) } == Layers.order(first).map(\.id))
+        var away = first
+        away[away.firstIndex { $0.id == clock.id }!].centerX = far.centerX
+        check("dragged off it, it is below the desktop icons again", Layers.raised(away) == [song.id])
+    }
+
     private static func looseSong() {
         let music = Music(), start = Date()
         func hear(_ facts: [AnyHashable: Any], _ player: MusicPlayer = .spotify) { music.hear(["Name": "A", "Artist": "B", "Player State": "Playing"].merging(facts) { $1 }, player) }
@@ -627,6 +647,7 @@ extension SelfTest {
                 }
             }
         }
+        layers()
         let link = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
         check("a song of Spotify is shared as a link", Music.shared(.init(title: "A", artist: "B", id: link)).first as? URL == URL(string: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"))
         check("another song as its name, also with a strange number", ["", "spotify:local:x", link + "/../x", link + "\n"].allSatisfy { Music.shared(.init(title: "A", artist: "B", id: $0)).first as? String == "A – B" } && Music.shared(.init(title: "A")).first as? String == "A")

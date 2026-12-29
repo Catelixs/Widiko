@@ -235,6 +235,7 @@ private struct DesktopPage: View {
                 Amount(title: L("Size on desktop"), value: Binding(get: { widget.scale }, set: { new in store.changeWidget(widget.id, group: "scale\(widget.id)") { $0.scale = new } }),
                        range: widget.scaleRange, percent: true)
                 RotationAmount(widget: widget)
+                LayerButtons(widget: widget, store: store)
                 WidgetClick(widget: widget, store: store)
                 if wallpaper.canHide(on: widget.screen) {
                     SwitchRow(L("Behind mountains or people"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
@@ -392,6 +393,7 @@ private struct WidgetMenu: View {
         Button(widget.visible ? L("Hide") : L("Show")) { store.changeWidget(widget.id) { $0.visible.toggle() } }
         Button(L("Duplicate")) { editor.duplicate(widget.id) }
         TurnMenu(widget: widget)
+        LayerMenu(widget: widget)
         VersionMenu(widget: widget)
         Button(L("Keep as my own widget")) { editor.keep(widget) }
         Button(L("Share…")) { DispatchQueue.main.async { Sharing.share(widget, theme: store.document.theme) } }
@@ -471,7 +473,7 @@ private struct DesktopPreview: View {
                     VeliekoClockView(screen: screen, k: k)
                     VeliekoClockHandle(screen: screen, k: k, guides: $guides)
                 }
-                let here = Desktop.present(store.document.widgets).filter { NSScreen.with(key: $0.screen)?.key == screen?.key }
+                let here = Layers.order(Desktop.present(store.document.widgets)).filter { NSScreen.with(key: $0.screen)?.key == screen?.key }
                 ForEach(here) { widget in
                     let frame = Desktop.frame(of: widget)
                     WidgetView(widget: widget, theme: store.document.theme, k: widget.scale * k, stage: .canvas, sky: wallpaper.sky(for: widget, k), isPlaced: true).allowsHitTesting(false)

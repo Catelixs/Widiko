@@ -15,7 +15,7 @@ extension Widget {
     /// Another widget in the same place, with the same player.
     func exchanged(for other: Widget) -> Widget {
         var new = other.copied()
-        (new.id, new.centerX, new.centerY, new.screen, new.scale, new.visible, new.isBehind, new.rotation) = (id, centerX, centerY, screen, scale, visible, isBehind, rotation)
+        (new.id, new.centerX, new.centerY, new.screen, new.scale, new.visible, new.isBehind, new.rotation, new.isLifted) = (id, centerX, centerY, screen, scale, visible, isBehind, rotation, isLifted)
         if let player = elements.first(where: { $0.kind == .music })?.player { for index in new.elements.indices where new.elements[index].kind == .music { new.elements[index].player = player } }
         return new
     }

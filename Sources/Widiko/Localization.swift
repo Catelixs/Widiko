@@ -674,6 +674,8 @@ enum Translations {
         "Seconds": "Seconden",
         "Select all": "Selecteer alles",
         "Send backward": "Naar achteren",
+        "“%@” lies on top. Where they overlap, a click goes to that one.": "“%@” ligt bovenop. Waar ze overlappen, gaat een klik naar die widget.",
+        "Overlaps another widget": "Overlapt een andere widget",
         "Settings": "Instellingen",
         "Shadow": "Schaduw",
         "Shape": "Vorm",

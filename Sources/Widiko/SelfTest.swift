@@ -241,7 +241,7 @@ enum SelfTest {
         (part.more, part.interval, part.shuffles, part.fades, part.turnsOnClick, part.speed) = (["a.jpg"], 60, true, false, true, 2)
         (part.coverFills, part.coverShade, part.coverColours, part.song, part.coverLook, part.spins) = (true, 0.6, .dark, .waves, .record, false)
         (part.buttonLook, part.buttonSet, part.endIcons, part.showsKnob, part.waveLook, part.waveCount) = (.ring, .five, true, false, .bars, 9)
-        full.isBehind = true
+        (full.isBehind, full.isLifted) = (true, true)
         (full.elements, full.opacity, full.click, full.theme) = ([part], 0.5, Click(.website, "example.com"), Theme.all[2])
         (full.backdrop.corners, full.backdrop.image, full.backdrop.imageBlur, full.backdrop.imageDim) = ([true, false, true, false], "x.jpg", 3, 0.4)
         (full.backdrop.shadowColor, full.backdrop.shape, full.backdrop.angle, full.backdrop.shadowSize, full.backdrop.shadowStrength, full.backdrop.edge) = (Tint(.accent), .cut, 9, 9, 0.9, 0.3)
