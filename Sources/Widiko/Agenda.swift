@@ -27,6 +27,9 @@ final class Agenda: ObservableObject {
     /// Ticked a moment ago: still in sight, so a click by accident can be taken back.
     @Published private(set) var ticked: Set<String> = []
     static let patience: TimeInterval = 2.5
+    private var waits: [String: DispatchWorkItem] = [:]
+    /// Tests wait by themselves.
+    var wait: (DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + Agenda.patience, execute: $0) }
     /// Tells the Reminders app. Tests put something else here.
     lazy var complete: (String) throws -> Void = { [weak self] id in
         guard let store = self?.store, let reminder = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
@@ -47,6 +50,8 @@ final class Agenda: ObservableObject {
     private var store: EKEventStore?
     private var active: Set<EKEntityType> = []
     private var timer: Timer?
+    /// macOS answers in its own time: how many questions were asked, and the newest one that was answered.
+    private var asked: [EKEntityType: Int] = [:], answered: [EKEntityType: Int] = [:]
 
     static var sample: [Item] {
         let day = Calendar.current.startOfDay(for: Date())
@@ -124,6 +129,7 @@ final class Agenda: ObservableObject {
                 store?.reset()
             case false?:
                 if !refused.contains(type) { refused.insert(type) }
+                forget(type)
                 if type == .event { if !events.isEmpty { events = [] } } else if !reminders.isEmpty { reminders = [] }
             default: break
             }
@@ -137,16 +143,22 @@ final class Agenda: ObservableObject {
 
     func tick(_ id: String) {
         guard !id.isEmpty else { return }
+        // Ticked again later, it gets the whole time again.
+        waits.removeValue(forKey: id)?.cancel()
         if ticked.remove(id) != nil { return }
         ticked.insert(id)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.patience) { [weak self] in self?.finish(id) }
+        let work = DispatchWorkItem { [weak self] in self?.finish(id) }
+        waits[id] = work
+        wait(work)
     }
 
     private func finish(_ id: String) {
+        waits.removeValue(forKey: id)?.cancel()
         guard ticked.contains(id) else { return }
         do {
             try complete(id)
             reminders.removeAll { $0.id == id }
+            forget(.reminder)
         } catch { Store.shared.message = L("This reminder could not be ticked off: %@", error.localizedDescription) }
         ticked.remove(id)
         refresh()
@@ -154,6 +166,22 @@ final class Agenda: ObservableObject {
 
     /// Widiko stops: do not wait any longer.
     func finishNow() { ticked.forEach(finish) }
+
+    /// The number of a new question.
+    func question(_ type: EKEntityType) -> Int {
+        asked[type, default: 0] += 1
+        return asked[type]!
+    }
+
+    /// An answer that is older than what is shown does not count any more.
+    func answer(_ number: Int, _ type: EKEntityType, _ items: [Item]) {
+        guard number > answered[type, default: 0] else { return }
+        answered[type] = number
+        if type == .event { if events != items { events = items } } else if reminders != items { reminders = items }
+    }
+
+    /// What was asked before this moment is out of date.
+    private func forget(_ type: EKEntityType) { answered[type] = asked[type, default: 0] }
 
     #if DEBUG
     func pretend(_ items: [Item]) { reminders = items }
@@ -166,22 +194,24 @@ final class Agenda: ObservableObject {
             .flatMap { type, isReminders in store.calendars(for: type).map { Source(id: $0.calendarIdentifier, title: $0.title, isReminders: isReminders) } }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         if found != sources { sources = found }
         if active.contains(.event), !refused.contains(.event) {
+            let number = question(.event)
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let now = Date(), end = now.addingTimeInterval(14 * 86400)
                 let found = store.events(matching: store.predicateForEvents(withStart: now, end: end, calendars: nil))
                     .filter { $0.endDate > now && $0.status != .canceled }.sorted { $0.startDate < $1.startDate }.prefix(100)
                     .map { Item(title: $0.title ?? "", date: $0.startDate, isAllDay: $0.isAllDay, colour: $0.calendar?.color.hex ?? "#4F9DFF", end: $0.endDate, calendar: $0.calendar?.calendarIdentifier ?? "") }
-                DispatchQueue.main.async { if self?.events != Array(found) { self?.events = Array(found) } }
+                DispatchQueue.main.async { self?.answer(number, .event, Array(found)) }
             }
         }
         if active.contains(.reminder), !refused.contains(.reminder) {
+            let number = question(.reminder)
             store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { [weak self] all in
                 let found = (all ?? []).map { reminder in
                     Item(title: reminder.title ?? "", date: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) },
                          isAllDay: reminder.dueDateComponents?.hour == nil, colour: reminder.calendar?.color.hex ?? "#4F9DFF", id: reminder.calendarItemIdentifier, calendar: reminder.calendar?.calendarIdentifier ?? "")
                 }
                 .sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }.prefix(100)
-                DispatchQueue.main.async { if self?.reminders != Array(found) { self?.reminders = Array(found) } }
+                DispatchQueue.main.async { self?.answer(number, .reminder, Array(found)) }
             }
         }
     }

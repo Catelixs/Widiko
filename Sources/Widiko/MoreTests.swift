@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import EventKit
 import SwiftUI
 import ImageIO
 
@@ -201,11 +202,38 @@ extension SelfTest {
         check("ticked, and one taken back", agenda.ticked == ["1"] && agenda.reminders.count == 3 && done.isEmpty)
         agenda.finishNow()
         check("then only that one is done", done == ["1"] && agenda.reminders.map(\.id) == ["2", "3"] && agenda.ticked.isEmpty)
+        // On, off and on again: the first wait must not end the second one.
+        let wait = agenda.wait
+        var pending: [DispatchWorkItem] = []
+        agenda.wait = { pending.append($0) }
+        for _ in 0..<3 { agenda.tick("2") }
+        pending.first?.perform()
+        let early = done.contains("2") || agenda.ticked != ["2"]
+        pending.last?.perform()
+        check("ticked again, a reminder waits the whole time again", pending.count == 2 && !early && done == ["1", "2"] && agenda.ticked.isEmpty)
+        agenda.wait = wait
+        // Answers of macOS that come in another order than they were asked.
+        let old = Agenda.Item(title: "Old", colour: "", id: "2"), new = Agenda.Item(title: "C", colour: "", id: "3")
+        for type in [EKEntityType.event, .reminder] {
+            func shown() -> [Agenda.Item] { type == .event ? agenda.events : agenda.reminders }
+            let one = agenda.question(type), two = agenda.question(type), three = agenda.question(type)
+            agenda.answer(two, type, [new])
+            agenda.answer(one, type, [old, new])
+            let stays = shown() == [new]
+            agenda.answer(three, type, [])
+            check("an older answer never replaces a newer one", stays && shown().isEmpty)
+        }
+        agenda.pretend([old, new])
+        let slow = agenda.question(.reminder)
+        agenda.tick("2")
+        agenda.finishNow()
+        agenda.answer(slow, .reminder, [old, new])
+        check("what was just done does not come back for a moment", agenda.reminders == [new])
         let message = Store.shared.message
         agenda.complete = { _ in throw CocoaError(.fileWriteNoPermission) }
         agenda.tick("3")
         agenda.finishNow()
-        check("one that cannot be changed stays, and says so", agenda.reminders.map(\.id) == ["2", "3"] && agenda.ticked.isEmpty && Store.shared.message != message)
+        check("one that cannot be changed stays, and says so", agenda.reminders.map(\.id) == ["3"] && agenda.ticked.isEmpty && Store.shared.message != message)
         Store.shared.message = message
         agenda.complete = real
         agenda.pretend([])
