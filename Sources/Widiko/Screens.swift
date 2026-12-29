@@ -29,7 +29,7 @@ extension Widget {
         guard name == other.name, elements.count == other.elements.count else { return false }
         func bare(_ widget: Widget) -> Widget {
             var new = widget
-            (new.id, new.screen, new.centerX, new.centerY, new.scale, new.isBehind) = (id, "", 0, 0, 1, false)
+            (new.id, new.screen, new.centerX, new.centerY, new.scale, new.isBehind, new.stack, new.folder) = (id, "", 0, 0, 1, false, nil, nil)
             for index in new.elements.indices { new.elements[index].id = elements[index].id }
             return new
         }
@@ -56,9 +56,19 @@ struct Guests: Equatable {
 
 extension Desktop {
     /// The visible widgets as they are on the desktop right now.
-    static func present(_ widgets: [Widget]) -> [Widget] { widgets.filter(\.visible).compactMap(present) }
+    static func present(_ widgets: [Widget]) -> [Widget] { Bundles.shown(widgets).compactMap(present) }
 
     static func present(_ widget: Widget) -> Widget? {
+        guard let widget = placed(widget), widget.folder != nil, let screen = NSScreen.with(key: widget.screen) else { return placed(widget) }
+        // A folder at the edge of the screen: what comes out of it can still be seen.
+        let frame = frame(of: widget), whole = inside(frame, screen)
+        guard whole != frame else { return widget }
+        var new = widget
+        place(&new, at: whole)
+        return new
+    }
+
+    private static func placed(_ widget: Widget) -> Widget? {
         let guests = shared.guests
         guard guests != Guests(), widget.isAway else { return widget }
         if guests.hidden.contains(widget.id) { return nil }
@@ -70,7 +80,7 @@ extension Desktop {
 
     /// Finds a free place for the widgets of an unplugged screen. Those that belong here never move for them.
     static func findGuests(_ widgets: [Widget], before: Guests, shows: Bool) -> Guests {
-        let visible = widgets.filter(\.visible), away = visible.filter(\.isAway), home = visible.filter { !$0.isAway }
+        let visible = Bundles.shown(widgets), away = visible.filter(\.isAway), home = visible.filter { !$0.isAway }
         guard !away.isEmpty, let screen = NSScreen.screens.first else { return Guests() }
         var guests = Guests()
         guard shows else {
@@ -148,8 +158,8 @@ extension Editor {
             alert.addButton(withTitle: L("Cancel"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        let copies = originals.map { original -> Widget in
-            var copy = original.copied().carried(from: old.frame.size, to: new.frame.size)
+        let copies = zip(originals, originals.copiedTogether()).map { original, twin -> Widget in
+            var copy = twin.carried(from: old.frame.size, to: new.frame.size)
             copy.screen = key
             for (a, b) in zip(original.elements, copy.elements) { Live.shared.copy(a.id, to: b.id) }
             return copy

@@ -126,12 +126,15 @@ final class Editor: ObservableObject {
 
     /// Selects a widget from the list, and shows the screen it is on.
     func choose(_ widget: Widget) {
+        Bundles.shared.reveal(widget)
         widgetID = widget.id
         if let key = NSScreen.with(key: widget.screen)?.key { screenKey = key }
     }
 
     func duplicate(_ id: UUID) {
         guard let original = store.widget(id).map({ Desktop.present($0) ?? $0 }) else { return }
+        // With everything in it.
+        if original.isFolder { return duplicate([id]) }
         var copy = original.copied()
         for (old, new) in zip(original.elements, copy.elements) { Live.shared.copy(old.id, to: new.id) }
         copy.centerX = min(copy.centerX + 0.03, 0.95)

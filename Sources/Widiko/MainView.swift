@@ -192,6 +192,12 @@ private struct DesktopPage: View {
                 ForEach(store.document.widgets) { widget in
                     Card(title: widget.name, isSelected: editor.isChosenWidget(widget.id), about: widget, onRemove: { editor.remove(widget.id) }, choose: { editor.clickWidget(widget.id) }) {
                         Thumbnail(widget: widget, theme: store.document.theme, stage: .picture).opacity(widget.visible ? 1 : 0.4)
+                            .overlay(alignment: .bottomLeading) {
+                                if widget.stack != nil || widget.folder != nil {
+                                    Image(systemName: widget.stack != nil ? "square.stack" : "folder").font(.system(size: 10, weight: .semibold)).foregroundColor(.white)
+                                        .frame(width: 20, height: 20).background(Circle().fill(Color.black.opacity(0.6))).padding(5)
+                                }
+                            }
                     }
                     .frame(width: 104)
                     .contextMenu { WidgetMenu(widget: widget, store: store, editor: editor) }
@@ -226,6 +232,7 @@ private struct DesktopPage: View {
                 }
                 ScreenChoice(widget: widget, editor: editor)
                 VeliekoNotice(widget: widget)
+                BundlePanel(widget: widget, store: store, editor: editor)
                 if let photo = widget.elements.first(where: { $0.kind == .image }) {
                     PhotoList(element: photo, widget: widget, editor: editor)
                     AlbumSettings(element: photo, widget: widget, standard: widget.original(of: photo, in: widget.reference))
@@ -394,6 +401,11 @@ private struct WidgetMenu: View {
         Button(L("Duplicate")) { editor.duplicate(widget.id) }
         TurnMenu(widget: widget)
         LayerMenu(widget: widget)
+        if widget.folder != nil { Button(L("Take out of the folder")) { editor.leaveFolder(widget.id) } }
+        if let stack = widget.stack {
+            Button(L("Take out of the stack")) { editor.leaveStack(widget.id) }
+            Button(L("Take the stack apart")) { editor.takeApart(stack.id) }
+        }
         VersionMenu(widget: widget)
         Button(L("Keep as my own widget")) { editor.keep(widget) }
         Button(L("Share…")) { DispatchQueue.main.async { Sharing.share(widget, theme: store.document.theme) } }
@@ -454,6 +466,7 @@ private struct DesktopPreview: View {
     @ObservedObject var editor: Editor
     @ObservedObject private var wallpaper = Wallpaper.shared
     @ObservedObject private var desktop = Desktop.shared
+    @ObservedObject private var bundles = Bundles.shared
     @Environment(\.style) private var style
     @Local private var drag: (frame: CGRect, scale: Double, name: String)?
     @Local private var guides: (x: Double?, y: Double?) = (nil, nil)
@@ -481,7 +494,7 @@ private struct DesktopPreview: View {
                         .offset(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k)
                 }
                 // Always there, only not always visible: adding or removing a view would end a drag.
-                let all = editor.chosenWidgets, several = all.count > 1, chosen = several ? nil : editor.widget.flatMap { $0.visible ? Desktop.present($0) : nil }.flatMap { NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
+                let all = editor.chosenWidgets, several = all.count > 1, chosen = several ? nil : editor.widget.flatMap { widget in here.first { $0.id == widget.id } }.flatMap { NSScreen.with(key: $0.screen)?.key == screen?.key ? $0 : nil }
                 let group = here.filter { several && editor.isChosenWidget($0.id) }.map(Desktop.frame), frame = chosen.map(Desktop.frame) ?? group.dropFirst().reduce(group.first ?? .zero) { $0.union($1) }, shows = (chosen != nil || !group.isEmpty) && drag == nil && box == nil
                 let spot = { (frame: CGRect) in CGRect(x: (frame.minX - area.minX) * k, y: (area.maxY - frame.maxY) * k, width: frame.width * k, height: frame.height * k) }
                 // Off the buttons to turn and resize: those stick out below, or at any side of a turned widget.
@@ -514,7 +527,7 @@ private struct DesktopPreview: View {
             .overlay { if selected { RoundedRectangle(cornerRadius: 4).stroke(style.accentColor, lineWidth: 1.5).padding(-3) } }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("desktop"))
-                .onChanged { move(widget, $0.translation, k, area) }.onEnded { _ in end() })
+                .onChanged { move(widget, $0.translation, k, area) }.onEnded { _ in end(moved: true) })
             .onTapGesture { editor.clickWidget(widget.id) }
             .simultaneousGesture(TapGesture(count: 2).onEnded { if Editor.addsToChoice { return }; editor.widgetID = widget.id; editor.isEditing = true })
             .contextMenu { WidgetMenu(widget: widget, store: store, editor: editor) }
@@ -589,7 +602,8 @@ private struct DesktopPreview: View {
         store.changeWidget(widget.id, group: start.name, within: .infinity) { $0.scale = scale; Desktop.place(&$0, at: frame) }
     }
 
-    private func end() {
+    private func end(moved: Bool = false) {
+        if moved, together == nil, let id = editor.widgetID { editor.dropped(id) }
         (drag, together) = (nil, nil)
         isTurning = false
         guides = (nil, nil)
@@ -672,7 +686,7 @@ struct AddPart: View {
         ("Time and date", [.time, .date, .analogClock, .calendar, .countdown, .agenda]),
         ("Weather and Mac", [.weather, .moon, .stat, .music]),
         ("Text and pictures", [.text, .phrase, .image, .symbol, .shape, .gradient]),
-        ("To click on", [.button, .note, .timer, .habit, .wheel, .palette]),
+        ("To click on", [.button, .folder, .note, .timer, .habit, .wheel, .palette]),
         ("Close at hand and for fun", [.files, .clipboard, .plant, .pet, .game])
     ]
     static var all: [ElementKind] { groups.flatMap(\.1) }

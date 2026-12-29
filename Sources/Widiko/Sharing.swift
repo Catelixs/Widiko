@@ -117,8 +117,8 @@ struct SharedFile: Codable {
         let here = screens.first?.size ?? .zero, factor = width > 0 && height > 0 && here.width > 0 ? min(max(min(here.width / width, here.height / height), 0.4), 1.6) : 1
         var new = SavedDesktop(name: name)
         (new.theme, new.followsWallpaper) = (theme, followsWallpaper)
-        new.widgets = widgets.map { old in
-            var widget = old.copied()
+        new.widgets = widgets.copiedTogether().map { old in
+            var widget = old
             for index in widget.elements.indices { widget.elements[index].photos = widget.elements[index].photos.compactMap { names[$0] } }
             widget.backdrop.image = names[widget.backdrop.image] ?? ""
             if !isWidget { widget.scale = min(max(widget.scale * factor, Widget.scales.lowerBound), Widget.scales.upperBound) }

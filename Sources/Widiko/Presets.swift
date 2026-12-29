@@ -42,7 +42,7 @@ enum Category: String, CaseIterable {
             case .stat: found.insert(element.stat.isClock ? .calendar : .system)
             case .image, .gradient: found.insert(.photo)
             case .button: found.formUnion(MusicPlayer.sites.contains { $0.address == element.target } ? [.tools, .music] : [.tools])
-            case .timer, .habit, .wheel, .palette, .files, .clipboard: found.insert(.tools)
+            case .timer, .habit, .wheel, .palette, .files, .clipboard, .folder: found.insert(.tools)
             case .music: found.insert(.music)
             case .plant, .pet, .game: found.insert(.fun)
             case .note: found.formUnion([.tools, .text])
@@ -401,6 +401,9 @@ enum Presets {
         let apps = ["Mail", "Calendar", "Notes", "Photos", "Music", "Reminders", "Calculator", "System Settings"].map { "/System/Applications/\($0).app" }
         let folders = [("~/Downloads", L("Downloads"), "arrow.down.circle.fill"), ("~/Documents", L("Documents"), "doc.fill"), ("~/Desktop", L("Desktop"), "menubar.dock.rectangle"), ("~", L("Home folder"), "house.fill")]
         return [
+            preset("Folder", .tools, "group stack open close launcher map groep stapel openen sluiten uitklappen bundel", small, small, [
+                element(.folder, 28, 16, 114, 114) { $0.symbol = "folder.fill"; $0.color2 = Tint(.accent) }, label(L("Folder"), 12, 137, 146, 14, .center, .text)
+            ]),
             preset("Files at hand", .tools, "shelf drop files folders stash bestanden mappen neerzetten slepen plank snel", wide, small, [element(.files, 18, 18, 320, 136) { $0.fontSize = 11 }]),
             preset("Copied texts", .tools, "clipboard history copy paste klembord geschiedenis kopieren plakken knippen", wide, small, [element(.clipboard, 20, 14, 316, 142) { $0.fontSize = 14 }]),
             preset("My apps", .tools, "launcher dock shortcut open start buttons programma knoppen snelkoppeling openen hub", wide, small,
@@ -599,7 +602,7 @@ enum Presets {
             .time: (150, 50), .date: (170, 30), .analogClock: (110, 110), .calendar: (180, 170), .stat: (80, 80), .weather: (110, 50), .agenda: (200, 120),
             .countdown: (140, 36), .moon: (80, 80), .phrase: (200, 60), .text: (140, 36), .image: (120, 90), .symbol: (44, 44), .shape: (90, 60),
             .gradient: (120, 80), .button: (72, 76), .note: (160, 110), .timer: (130, 130), .habit: (260, 32), .wheel: (170, 170), .palette: (190, 110),
-            .music: (300, 110), .files: (200, 130), .clipboard: (220, 130), .plant: (100, 120), .pet: (110, 110), .game: (140, 160)
+            .music: (300, 110), .files: (200, 130), .clipboard: (220, 130), .plant: (100, 120), .pet: (110, 110), .game: (140, 160), .folder: (130, 130)
         ]
         let wish = sizes[kind] ?? (100, 40)
         let width = min(wish.0, widget.width), height = min(wish.1, widget.height)
@@ -626,6 +629,7 @@ enum Presets {
             case .plant: ($0.color, $0.color2) = (Tint(hex: "#FF8FA3FF"), Tint(hex: "#5FB36BFF"))
             case .pet: ($0.color, $0.color2) = (Tint(hex: "#F2A65AFF"), Tint(.accent))
             case .game: $0.fontSize = 14
+            case .folder: $0.symbol = "folder.fill"; $0.color2 = Tint(.accent)
             default: break
             }
         }

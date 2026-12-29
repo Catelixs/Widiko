@@ -34,8 +34,9 @@ final class Desktop: ObservableObject {
     /// From the lowest to the highest.
     private(set) var stacked: [UUID] = []
     private var needsStack = false
+    private var changes: CGVector?
     private var subscriptions = Set<AnyCancellable>()
-    private var screenSleeps = false
+    private(set) var screenSleeps = false
     /// The preview in the window shows the widgets as well.
     var isWindowOpen = false { didSet { if isWindowOpen != oldValue { updateStats(Store.shared.document) } } }
 
@@ -78,21 +79,30 @@ final class Desktop: ObservableObject {
         }
     }
 
+    /// Another one of a stack, or a folder that opens: they appear and disappear calmly.
+    func refresh(from way: CGVector) {
+        changes = way
+        show(Store.shared.document)
+        changes = nil
+    }
+
     private func show(_ document: Document) {
         let new = Self.findGuests(document.widgets, before: guests, shows: AppSettings.shared.values.showsGuests)
         if new != guests { guests = new }
         let shown = document.showsWidgets || isArranging ? Self.present(document.widgets) : []
         for (id, panel) in panels where !shown.contains(where: { $0.id == id }) {
-            panel.orderOut(nil)
+            if let changes { panel.vanish(to: changes) } else { panel.orderOut(nil) }
             panels[id] = nil
         }
         picked.formIntersection(shown.map(\.id))
         let raised = Layers.raised(shown)
         for widget in shown {
-            let panel = panels[widget.id] ?? WidgetPanel(desktop: self)
+            let isNew = panels[widget.id] == nil, panel = panels[widget.id] ?? WidgetPanel(desktop: self)
             panels[widget.id] = panel
             panel.isRaised = raised.contains(widget.id)
+            panel.dots.show(widget, in: document.widgets)
             panel.show(widget, document.theme, arranging: isArranging)
+            if isNew, let changes { panel.appear(from: changes) }
         }
         let order = Layers.order(shown).map(\.id)
         if order != stacked { stacked = order; stack() }
@@ -116,6 +126,7 @@ final class Desktop: ObservableObject {
     func redraw() { panels.values.forEach { $0.redraw() } }
 
     private func updateStats(_ document: Document) {
+        Bundles.shared.plan(document, sleeps: screenSleeps)
         let parts = screenSleeps || !document.showsWidgets ? [] : Self.present(document.widgets).flatMap(\.elements)
         // The window shows them all, also what is hidden or behind it.
         let seen = screenSleeps ? [] : document.widgets.filter { isWindowOpen || document.showsWidgets && $0.visible && panels[$0.id]?.isCovered == false }.flatMap(\.elements)
@@ -124,9 +135,9 @@ final class Desktop: ObservableObject {
         let all = document.showsWidgets ? document.widgets.filter(\.visible).flatMap(\.elements) : []
         Music.shared.setActive(all.contains { $0.kind == .music }, covers: all.contains(where: \.wantsCover), details: all.contains(where: \.wantsDetails))
         Clipboard.shared.setActive(all.contains { $0.kind == .clipboard }, sleeps: screenSleeps)
-        Weather.shared.setActive(parts.contains { $0.kind == .weather })
+        Weather.shared.setActive(!screenSleeps && all.contains { $0.kind == .weather })
         Reach.shared.setActive(!screenSleeps && !isArranging && document.showsWidgets && panels.values.contains { !$0.isPaused })
-        Agenda.shared.setActive(Set(parts.filter { $0.kind == .agenda }.map { $0.reminders ? .reminder : .event }))
+        Agenda.shared.setActive(screenSleeps ? [] : Set(all.filter { $0.kind == .agenda }.map { $0.reminders ? .reminder : .event }))
     }
 
     func setArranging(_ on: Bool) {
@@ -294,6 +305,7 @@ final class WidgetPanel: NSPanel {
     private var sky: SkyMask?
     private let hosting: NSHostingView<WidgetView>
     private let grip: GripView
+    let dots = DotsView()
 
     init(desktop: Desktop) {
         hosting = ClickHostingView(rootView: WidgetView(widget: Widget(name: ""), theme: Theme(), k: 1))
@@ -311,6 +323,7 @@ final class WidgetPanel: NSPanel {
         hosting.sizingOptions = []
         let content = PanelView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         content.addSubview(hosting)
+        content.addSubview(dots)
         content.addSubview(grip)
         grip.autoresizingMask = [.width, .height]
         grip.frame = content.bounds
@@ -331,8 +344,44 @@ final class WidgetPanel: NSPanel {
             guard !event.modifierFlags.contains(.shift) else { return Desktop.shared.togglePick(widget.id) }
             Desktop.shared.letGo()
         }
+        if event.type == .scrollWheel, grip.isHidden, let stack = widget?.stack, !scrolls(event) {
+            return Bundles.shared.scroll(stack.id, x: event.scrollingDeltaX, y: event.scrollingDeltaY, starts: event.phase == .began || event.phase == .mayBegin,
+                                         ends: event.phase == .ended || event.phase == .cancelled, glides: !event.momentumPhase.isEmpty, isPrecise: event.hasPreciseScrollingDeltas)
+        }
         if event.type == .leftMouseDown || event.type == .leftMouseUp { Desktop.shared.stackSoon() }
         super.sendEvent(event)
+    }
+
+    /// A long note or list below the mouse keeps the wheel for itself.
+    private func scrolls(_ event: NSEvent) -> Bool {
+        guard let list = contentView?.hitTest(event.locationInWindow)?.enclosingScrollView, let inside = list.documentView else { return false }
+        return inside.frame.height > list.contentView.bounds.height + 1
+    }
+
+    private var isCalm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    func appear(from way: CGVector) {
+        let place = frame
+        alphaValue = 0
+        if !isCalm { setFrameOrigin(NSPoint(x: place.minX + way.dx, y: place.minY + way.dy)) }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.22
+            animator().alphaValue = 1
+            if !isCalm { animator().setFrame(place, display: true) }
+        } completionHandler: { [weak self] in
+            // It may have been moved in the meantime.
+            if let self, let widget = self.widget, !self.isBusy { self.put(Desktop.frame(of: widget)) }
+        }
+    }
+
+    func vanish(to way: CGVector) {
+        ignoresMouseEvents = true
+        if isKeyWindow { resignKey() }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            animator().alphaValue = 0
+            if !isCalm { animator().setFrame(frame.offsetBy(dx: -way.dx, dy: -way.dy), display: true) }
+        } completionHandler: { self.orderOut(nil) }
     }
 
     /// The menus belong to the widgets themselves; here these keys are for the text of the note.
@@ -397,6 +446,7 @@ final class WidgetPanel: NSPanel {
         if frame != self.frame { setFrame(frame, display: true) }
         let inner = CGRect(x: Desktop.margin, y: Desktop.margin, width: place.width, height: place.height)
         if hosting.frame != inner { hosting.frame = inner }
+        dots.put(below: inner)
         grip.needsDisplay = true
     }
 }
@@ -510,6 +560,8 @@ private final class GripView: NSView {
         added = adds
         if adds { if desktop.picked.contains(id) { leaves = true } else { desktop.togglePick(id) } } else if !desktop.picked.contains(id) { desktop.letGo() }
         if desktop.isInGroup(id) { together = (Cluster(desktop.picked), nil) }
+        // An open folder takes along what came out of it.
+        if together == nil, panel?.widget?.isFolder == true, Bundles.shared.open.contains(id) { together = (Cluster(Bundles.whole([id], in: Store.shared.document.widgets)), nil) }
     }
 
     override func mouseDragged(with event: NSEvent) { drag(to: NSEvent.mouseLocation, event.modifierFlags) }
@@ -567,6 +619,7 @@ private final class GripView: NSView {
     #endif
 
     private func drop() {
+        let moved = start?.hold == .move
         start = nil
         if let together {
             self.together = nil
@@ -591,6 +644,7 @@ private final class GripView: NSView {
         // While its corner was dragged it had no foreground of the wallpaper.
         panel?.redraw()
         window?.invalidateCursorRects(for: self)
+        if moved { Editor.shared.dropped(id) }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { makeMenu() }
@@ -615,6 +669,8 @@ private final class GripView: NSView {
             menu.addItem(lines)
             add(L("Duplicate"), #selector(duplicate))
             add(L("Hide"), #selector(hide))
+            add(L("Make a stack"), #selector(makeStack))
+            add(L("Put in a folder"), #selector(putInFolder))
             menu.addItem(.separator())
             add(L("Remove"), #selector(remove))
             return menu
@@ -638,6 +694,8 @@ private final class GripView: NSView {
                 menu.addItem(item)
             }
         }
+        if panel?.widget?.folder != nil { add(L("Take out of the folder"), #selector(leaveFolder)) }
+        if panel?.widget?.stack != nil { add(L("Take out of the stack"), #selector(leaveStack)) }
         let versions = panel?.widget?.versions ?? []
         if !versions.isEmpty {
             let list = NSMenu()
@@ -670,6 +728,10 @@ private final class GripView: NSView {
     }
 
     @objc private func lineUp(_ item: NSMenuItem) { LineUp.allCases[item.tag].use(desktop.picked) }
+    @objc private func makeStack() { Editor.shared.makeStack(desktop.picked) }
+    @objc private func putInFolder() { Editor.shared.putInFolder(desktop.picked) }
+    @objc private func leaveFolder() { if let id = panel?.widget?.id { Editor.shared.leaveFolder(id) } }
+    @objc private func leaveStack() { if let id = panel?.widget?.id { Editor.shared.leaveStack(id) } }
     @objc private func forward() { if let id = panel?.widget?.id { Layers.move(id, up: true) } }
     @objc private func backward() { if let id = panel?.widget?.id { Layers.move(id, up: false) } }
     @objc private func edit() { if let id = panel?.widget?.id { desktop.onEdit?(id) } }

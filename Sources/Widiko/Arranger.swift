@@ -422,7 +422,7 @@ final class Planner: ObservableObject {
         // The colours are looked for elsewhere, and this is called again when they are there.
         guard wallpaper.source(on: key) == nil || wallpaper.looked.contains(key) else { return isLooking = true }
         isLooking = false
-        let kept = keepsOwn && goal != .own ? Self.here(screen) : [], own = goal == .own ? Self.here(screen) : []
+        let kept = keepsOwn && goal != .own ? Self.here(screen) : [], own = goal == .own ? Self.here(screen).filter { $0.folder == nil } : []
         if goal == .own, own.isEmpty { return ideas = [] }
         ideas = Arranger(key: key, frame: screen.frame, visible: screen.visibleFrame, clock: Neighbour.shared.clockAreas(on: screen), taken: kept.map(Desktop.frame), hasClock: kept.contains { $0.elements.contains { $0.kind == .time || $0.kind == .analogClock } }, present: Set(kept.map(\.preset)),
                          scene: wallpaper.scenes[key], focus: found[key]?.focus, own: own).ideas(goal, amount)
@@ -446,7 +446,7 @@ final class Planner: ObservableObject {
             Wallpaper.shared.knowsChange(asksAgain: true)
             return Editor.shared.isPlanning = false
         }
-        let old = keepsOwn ? [] : Set(Self.here(screen).filter { Store.shared.widget($0.id)?.isAway == false }.map(\.id))
+        let old = keepsOwn ? [] : Bundles.whole(Set(Self.here(screen).filter { Store.shared.widget($0.id)?.isAway == false }.map(\.id)), in: Store.shared.document.widgets)
         Store.shared.change { document in
             document.widgets.removeAll { old.contains($0.id) }
             var new = idea.widgets.map { $0.copied() }

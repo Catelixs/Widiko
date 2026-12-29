@@ -15,7 +15,7 @@ extension Widget {
     /// Another widget in the same place, with the same player.
     func exchanged(for other: Widget) -> Widget {
         var new = other.copied()
-        (new.id, new.centerX, new.centerY, new.screen, new.scale, new.visible, new.isBehind, new.rotation, new.isLifted) = (id, centerX, centerY, screen, scale, visible, isBehind, rotation, isLifted)
+        (new.id, new.centerX, new.centerY, new.screen, new.scale, new.visible, new.isBehind, new.rotation, new.isLifted, new.stack, new.folder) = (id, centerX, centerY, screen, scale, visible, isBehind, rotation, isLifted, stack, folder)
         if let player = elements.first(where: { $0.kind == .music })?.player { for index in new.elements.indices where new.elements[index].kind == .music { new.elements[index].player = player } }
         return new
     }
@@ -95,6 +95,8 @@ struct DesktopMenu: ViewModifier {
                 TurnMenu(widget: widget)
                 VersionMenu(widget: widget)
                 Button(L("Keep as my own widget")) { Editor.shared.keep(widget) }
+                if widget.folder != nil { Button(L("Take out of the folder")) { Editor.shared.leaveFolder(widget.id) } }
+                if widget.stack != nil { Button(L("Take out of the stack")) { Editor.shared.leaveStack(widget.id) } }
             }
         } else { content }
     }

@@ -111,7 +111,7 @@ struct Theme: Codable, Hashable {
 // MARK: - Widgets
 
 enum ElementKind: String, Codable, CaseIterable {
-    case time, date, analogClock, calendar, weather, agenda, countdown, stat, moon, text, phrase, image, symbol, shape, gradient, button, note, timer, habit, wheel, palette, music, files, clipboard, plant, pet, game
+    case time, date, analogClock, calendar, weather, agenda, countdown, stat, moon, text, phrase, image, symbol, shape, gradient, button, note, timer, habit, wheel, palette, music, files, clipboard, plant, pet, game, folder
 
     var title: String {
         switch self {
@@ -142,6 +142,7 @@ enum ElementKind: String, Codable, CaseIterable {
         case .plant: return L("Plant")
         case .pet: return L("Pet")
         case .game: return L("Three in a row")
+        case .folder: return L("Folder")
         }
     }
 
@@ -174,6 +175,7 @@ enum ElementKind: String, Codable, CaseIterable {
         case .plant: return "leaf"
         case .pet: return "pawprint"
         case .game: return "gamecontroller"
+        case .folder: return "folder"
         }
     }
 
@@ -196,9 +198,9 @@ enum ElementKind: String, Codable, CaseIterable {
         }
     }
 
-    var usesFont: Bool { ![.analogClock, .image, .symbol, .shape, .gradient, .plant, .pet].contains(self) }
+    var usesFont: Bool { ![.analogClock, .image, .symbol, .shape, .gradient, .plant, .pet, .folder].contains(self) }
     /// Does something when it is clicked on the desktop.
-    var isInteractive: Bool { [.button, .note, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .pet, .game].contains(self) }
+    var isInteractive: Bool { [.button, .note, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .pet, .game, .folder].contains(self) }
 }
 
 enum StatKind: String, Codable, CaseIterable {
@@ -546,6 +548,7 @@ struct Element: Codable, Hashable, Identifiable {
     var showsKnob = true
     var waveLook = WaveLook.middle, waveCount = 24
     var pet = PetKind.cat
+    var folderLook = FolderLook.four
     /// How the meter is really drawn: not everything can be a ring, a bar or a graph.
     var drawn: StatStyle { stat.closed.contains(statStyle) ? .text : statStyle }
 
@@ -592,7 +595,7 @@ struct Element: Codable, Hashable, Identifiable {
         origin = c.value(.origin, origin)
         more = Array(c.value(.more, more).prefix(Images.most - 1)); interval = min(max(1, c.value(.interval, interval)), 86_400)
         shuffles = c.value(.shuffles, shuffles); fades = c.value(.fades, fades); turnsOnClick = c.value(.turnsOnClick, turnsOnClick)
-        speed = min(max(0.1, c.value(.speed, speed)), 10); player = c.value(.player, player); pet = c.value(.pet, pet)
+        speed = min(max(0.1, c.value(.speed, speed)), 10); player = c.value(.player, player); pet = c.value(.pet, pet); folderLook = c.value(.folderLook, folderLook)
         coverFills = c.value(.coverFills, coverFills); coverGlow = min(max(0, c.value(.coverGlow, coverGlow)), 1); coverShade = min(max(0, c.value(.coverShade, coverShade)), 0.9)
         coverColours = c.value(.coverColours, coverColours); song = c.value(.song, song); coverLook = c.value(.coverLook, coverLook); spins = c.value(.spins, spins)
         buttonLook = c.value(.buttonLook, buttonLook); buttonSet = c.value(.buttonSet, buttonSet); endIcons = c.value(.endIcons, endIcons); showsKnob = c.value(.showsKnob, showsKnob)
@@ -679,6 +682,9 @@ struct Widget: Codable, Hashable, Identifiable {
     var isBehind = false
     /// Brought forward, above widgets that can be clicked, see `Layers.swift`.
     var isLifted = false
+    /// Shares its place with others, or lies in the folder with this id, see `Stacks.swift`.
+    var stack: Stack?
+    var folder: UUID?
 
     /// The screen it belongs to, and its centre there from 0 to 1, so it keeps its
     /// place when the resolution changes or a screen is away for a while.
@@ -688,7 +694,7 @@ struct Widget: Codable, Hashable, Identifiable {
     var rotation = 0.0
 
     static let scales = 0.3...4.0
-    var isInteractive: Bool { opensOnClick || elements.contains { $0.kind.isInteractive || $0.kind == .agenda && $0.reminders || $0.kind == .image && $0.turnsOnClick && $0.photos.count > 1 } }
+    var isInteractive: Bool { stack != nil || opensOnClick || elements.contains { $0.kind.isInteractive || $0.kind == .agenda && $0.reminders || $0.kind == .image && $0.turnsOnClick && $0.photos.count > 1 } }
 
     init(name: String) { self.name = name }
 
@@ -702,7 +708,7 @@ struct Widget: Codable, Hashable, Identifiable {
         elements = try c.decodeIfPresent([Lenient<Element>].self, forKey: .elements)?.compactMap(\.value) ?? []
         visible = c.value(.visible, visible)
         theme = c.value(.theme, theme); preset = c.value(.preset, preset)
-        opacity = c.value(.opacity, opacity); click = c.value(.click, click); isBehind = c.value(.isBehind, isBehind); isLifted = c.value(.isLifted, isLifted); inset = min(max(0.5, c.value(.inset, inset)), 1)
+        opacity = c.value(.opacity, opacity); click = c.value(.click, click); isBehind = c.value(.isBehind, isBehind); isLifted = c.value(.isLifted, isLifted); stack = c.value(.stack, stack); folder = c.value(.folder, folder); inset = min(max(0.5, c.value(.inset, inset)), 1)
         screen = c.value(.screen, screen); centerX = c.value(.centerX, centerX); centerY = c.value(.centerY, centerY)
         rotation = Self.direction(c.value(.rotation, rotation))
         self = withPlainNumbers()
@@ -725,7 +731,7 @@ struct Widget: Codable, Hashable, Identifiable {
     /// A copy that can live next to the original.
     func copied() -> Widget {
         var copy = self
-        copy.id = UUID()
+        (copy.id, copy.stack, copy.folder) = (UUID(), nil, nil)
         for index in copy.elements.indices { copy.elements[index].id = UUID() }
         return copy
     }

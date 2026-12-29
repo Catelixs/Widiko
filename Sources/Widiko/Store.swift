@@ -55,6 +55,7 @@ final class Store: ObservableObject {
             else if Document.skipped > 0, Saver.keepCopy(of: file) { saver.soon() }
             if Document.skipped > 0 { message = L("A part of your widgets could not be read and was left out. A copy of the file was kept.") }
             document.schema = Document.currentSchema
+            Bundles.tidy(&document.widgets, from: [])
         } catch {
             NSLog("Widgets could not be read: %@ %d", (error as NSError).domain, (error as NSError).code)
             if Saver.keepCopy(of: file) { saver.soon() }
@@ -68,6 +69,7 @@ final class Store: ObservableObject {
     func change(group: String? = nil, within seconds: TimeInterval = 1, _ body: (inout Document) -> Void) {
         var new = document
         body(&new)
+        Bundles.tidy(&new.widgets, from: document.widgets)
         guard new != document else { return }
         let continues = group != nil && group == lastGroup && Date().timeIntervalSince(lastChange) < seconds
         if !continues {
@@ -85,6 +87,7 @@ final class Store: ObservableObject {
     func adapt(_ body: (inout Document) -> Void) {
         var new = document
         body(&new)
+        Bundles.tidy(&new.widgets, from: document.widgets)
         guard new != document else { return }
         document = new
         saver.soon()

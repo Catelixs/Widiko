@@ -84,14 +84,16 @@ extension Editor {
 
     func duplicate(_ ids: Set<UUID>) {
         var copies: [Widget] = []
-        for original in Desktop.present(store.document.widgets) where ids.contains(original.id) {
-            var copy = original.copied()
+        let all = store.document.widgets, shown = Set(Bundles.shown(all).map(\.id).filter(ids.contains)), inside = Bundles.whole(Set(all.filter { shown.contains($0.id) && $0.isFolder }.map(\.id)), in: all)
+        let originals = all.filter { shown.contains($0.id) || inside.contains($0.id) }.map { widget in inside.contains(widget.id) ? widget : Desktop.present(widget) ?? widget }
+        for (original, twin) in zip(originals, originals.copiedTogether(stays: true)) {
+            var copy = twin
             for (old, new) in zip(original.elements, copy.elements) { Live.shared.copy(old.id, to: new.id) }
             (copy.centerX, copy.centerY) = (min(copy.centerX + 0.03, 0.95), max(copy.centerY - 0.04, 0.05))
             copies.append(copy)
         }
         store.change { $0.widgets += copies }
-        pickWidgets(Set(copies.map(\.id)))
+        pickWidgets(Set(copies.filter { copy in !copies.contains { $0.id == copy.folder } }.map(\.id)))
     }
 
     /// Per screen: widgets on two screens cannot be in line with each other.
@@ -189,6 +191,7 @@ struct SeveralMenu: View {
         Menu(L("In line with each other")) { ForEach(LineUp.allCases, id: \.self) { way in Button(way.title) { way.use(ids) }.disabled(way.needsThree && ids.count < 3) } }
         Button(L("Duplicate")) { editor.duplicate(ids) }
         Button(L("Hide")) { editor.store.changeWidgets(ids) { $0.visible = false } }
+        BundleButtons(ids: ids, editor: editor)
         Divider()
         Button(L("Remove")) { editor.remove(ids) }
     }
@@ -219,6 +222,11 @@ struct SeveralWidgets: View {
                     .blocked(shown > 2 ? nil : L("Choose three or more widgets for this."))
             }
             .disabled(shown < 2)
+            VStack(alignment: .leading, spacing: 8) {
+                Heading(L("In one place"))
+                Note(L("In a stack you scroll through them. A folder opens and closes with a click."))
+                Lines(gap: 8) { BundleButtons(ids: ids, editor: editor) }
+            }
             Row(L("Size")) {
                 HStack(spacing: 4) {
                     Button { editor.scale(ids, by: 1 / 1.08) } label: { Image(systemName: "minus").frame(width: 22, height: 14) }.accessibilityLabel(L("%@: less", L("Size")))

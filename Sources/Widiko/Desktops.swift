@@ -190,8 +190,7 @@ final class Desktops: ObservableObject {
         var new = SavedDesktop(name: freeName(""))
         if copy {
             new.take(from: store.document)
-            new.widgets = new.widgets.map { old in
-                let copy = old.copied()
+            new.widgets = zip(new.widgets, new.widgets.copiedTogether()).map { old, copy in
                 if store === Store.shared { for (a, b) in zip(old.elements, copy.elements) { Live.shared.copy(a.id, to: b.id) } }
                 return copy
             }

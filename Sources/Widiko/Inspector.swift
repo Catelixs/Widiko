@@ -43,7 +43,7 @@ extension Element {
     var canFade: Bool { [.time, .date, .text, .symbol, .shape, .countdown, .phrase].contains(kind) || kind == .weather && !natural && weather != .sunPath || isSongText || song == .waves }
     var usesSecondColour: Bool {
         if isSong { return gradient && canFade || [.progress, .buttons, .volume].contains(song) }
-        return gradient && canFade || [.analogClock, .calendar, .stat, .moon, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game].contains(kind) || reminders || kind == .button || kind == .weather && [.forecast, .sunPath].contains(weather)
+        return gradient && canFade || [.analogClock, .calendar, .stat, .moon, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game, .folder].contains(kind) || reminders || kind == .button || kind == .weather && [.forecast, .sunPath].contains(weather)
     }
 }
 
@@ -577,6 +577,9 @@ private struct ElementSettings: View {
         case .pet:
             MenuRow(L("Animal"), bind(\.pet), PetKind.allCases.map { ($0, $0.title) }, reset: back(\.pet))
             Text(L("Click it on your desktop to stroke it. It sleeps from ten in the evening until seven.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        case .folder:
+            MenuRow(L("Shows"), bind(\.folderLook), FolderLook.allCases.map { ($0, $0.title) }, reset: back(\.folderLook))
+            if element.folderLook == .symbol { symbols }
         case .game:
             SwitchRow(L("Score"), bind(\.showsTitle), reset: back(\.showsTitle))
         case .habit:

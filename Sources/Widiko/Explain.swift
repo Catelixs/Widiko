@@ -35,6 +35,7 @@ extension ElementKind {
         case .clipboard: return L("The texts you copied last. Click one to copy it again.")
         case .plant: return L("Grows when you tick off your habits, and hangs its head when you forget them.")
         case .pet: return L("Looks around, sleeps at night, and likes to be stroked with a click.")
+        case .folder: return L("Keeps other widgets close by. Click it to show them, and again to put them away.")
         case .game: return L("Three in a row against your Mac. Click a square to play.")
         }
     }

@@ -292,6 +292,7 @@ struct InteractiveView: View {
         case .files: ShelfView(live: .shared, element: element, color: color, color2: color2, k: k, stage: stage).allowsHitTesting(live)
         case .clipboard: ClipboardView(clipboard: .shared, element: element, color: color, color2: color2, soft: color3 ?? color.opacity(0.65), k: k, sample: sample).allowsHitTesting(live)
         case .pet: PetView(element: element, color: color, color2: color2, k: k, sample: sample).allowsHitTesting(live)
+        case .folder: FolderView(store: .shared, bundles: .shared, element: element, color: color, color2: color2, k: k, stage: stage).allowsHitTesting(live)
         case .game: GameView(element: element, color: color, color2: color2, soft: color3 ?? color.opacity(0.65), k: k, sample: sample).allowsHitTesting(live)
         default: EmptyView()
         }

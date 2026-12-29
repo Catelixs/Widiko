@@ -241,7 +241,10 @@ enum SelfTest {
         (part.more, part.interval, part.shuffles, part.fades, part.turnsOnClick, part.speed) = (["a.jpg"], 60, true, false, true, 2)
         (part.coverFills, part.coverShade, part.coverColours, part.song, part.coverLook, part.spins) = (true, 0.6, .dark, .waves, .record, false)
         (part.buttonLook, part.buttonSet, part.endIcons, part.showsKnob, part.waveLook, part.waveCount) = (.ring, .five, true, false, .bars, 9)
-        (full.isBehind, full.isLifted) = (true, true)
+        (full.isBehind, full.isLifted, full.folder, full.stack) = (true, true, UUID(), Stack())
+        full.stack?.every = 30
+        full.stack?.showsDots = false
+        part.folderLook = .nine
         (full.elements, full.opacity, full.click, full.theme) = ([part], 0.5, Click(.website, "example.com"), Theme.all[2])
         (full.backdrop.corners, full.backdrop.image, full.backdrop.imageBlur, full.backdrop.imageDim) = ([true, false, true, false], "x.jpg", 3, 0.4)
         (full.backdrop.shadowColor, full.backdrop.shape, full.backdrop.angle, full.backdrop.shadowSize, full.backdrop.shadowStrength, full.backdrop.edge) = (Tint(.accent), .cut, 9, 9, 0.9, 0.3)
@@ -1007,6 +1010,25 @@ enum MouseTest {
             ({ onDesktop(0, 86, 96); onDesktop(1, 85, 85) }, {
                 for (index, name) in ["game", "pet"].enumerated() { Snapshots.capture(Desktop.shared.panel(store.document.widgets[index].id)?.contentView, AppInfo.support.appendingPathComponent(name + ".png")) }
             }),
+            // A stack turns with the wheel and with its dots, a folder opens with a click.
+            ({
+                store.change { $0.widgets = ["Moon", "Clock with hands", "Battery"].map { Presets.widget($0).copied() }; $0.widgets[0].centerX = 0.3 }
+                before = store.document
+                editor.widgetID = before.widgets[0].id
+                editor.makeStack([before.widgets[0].id, before.widgets[1].id])
+            }, {
+                let ids = before.widgets.map(\.id), first = Desktop.shared.panel(ids[0])
+                check("a stack shows one widget, which hears the mouse", first?.isVisible == true && first?.ignoresMouseEvents == false && first?.dots.isHidden == false && Desktop.shared.panel(ids[1]) == nil)
+                if let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0).flatMap(NSEvent.init(cgEvent:)) { first?.sendEvent(wheel) }
+            }),
+            ({}, { check("the wheel brings the next one", Desktop.shared.panel(before.widgets[0].id) == nil && Desktop.shared.panel(before.widgets[1].id)?.alphaValue == 1) }),
+            ({
+                guard let panel = Desktop.shared.panel(before.widgets[1].id) else { return }
+                click(panel.dots.frame.midX - 6, panel.frame.height - panel.dots.frame.midY, panel)
+            }, { check("a click on a dot brings that one", Desktop.shared.panel(before.widgets[0].id)?.isVisible == true && Desktop.shared.panel(before.widgets[1].id) == nil) }),
+            ({ editor.chooseNothing(); editor.putInFolder([before.widgets[2].id]) }, { check("in a closed folder", Desktop.shared.panel(before.widgets[2].id) == nil && store.document.widgets.last?.isFolder == true) }),
+            ({ onDesktop(3, 85, 70) }, { check("a click opens the folder", Desktop.shared.panel(before.widgets[2].id)?.isVisible == true) }),
+            ({ onDesktop(3, 85, 70) }, { check("another click closes it", Desktop.shared.panel(before.widgets[2].id) == nil) }),
             // Hold Option above a widget on the desktop. The key and the place of the mouse are told by the test.
             ({ store.change { $0.widgets = ["Clock with date", "Cat"].map { Presets.widget($0).copied() }; $0.widgets[0].centerX = 0.3; $0.widgets[1].centerX = 0.7 } }, {
                 let reach = Reach.shared, all = store.document.widgets, places = all.map(Desktop.frame).map { CGPoint(x: $0.midX, y: $0.midY) }

@@ -613,6 +613,93 @@ extension SelfTest {
         check("dragged off it, it is below the desktop icons again", Layers.raised(away) == [song.id])
     }
 
+    private static func stacks() {
+        func at(_ name: String, _ x: Double, _ y: Double = 0.5) -> Widget { var new = Presets.widget(name).copied(); (new.centerX, new.centerY) = (x, y); return new }
+        let store = Store.shared, editor = Editor.shared, bundles = Bundles.shared, kept = store.document, chosen = editor.widgetID
+        defer { store.change { $0 = kept }; editor.chooseNothing(); editor.widgetID = chosen }
+        func now(_ id: UUID) -> Widget { store.widget(id)! }
+        func shown() -> Set<UUID> { Set(Desktop.present(store.document.widgets).map(\.id)) }
+        let clock = at("Clock", 0.3), moon = at("Moon", 0.5), song = at("Music", 0.7), photo = at("Photo", 0.6, 0.2)
+        store.change { $0.widgets = [clock, moon, song, photo] }
+
+        editor.widgetID = moon.id
+        editor.makeStack([clock.id, moon.id, song.id])
+        let stack = now(moon.id).stack!
+        check("a stack is on the place of the chosen one, which shows", shown() == [moon.id, photo.id] && [clock, song].allSatisfy { now($0.id).centerX == now(moon.id).centerX && now($0.id).stack == stack } && now(clock.id).isInteractive)
+        bundles.step(stack.id, by: 1)
+        check("the next one shows", shown() == [song.id, photo.id])
+        bundles.step(stack.id, by: 1)
+        check("after the last comes the first", shown() == [clock.id, photo.id])
+        bundles.scroll(stack.id, x: 0, y: -10, starts: true, ends: false, glides: false, isPrecise: true)
+        let small = shown()
+        for _ in 0..<9 { bundles.scroll(stack.id, x: 0, y: -20, starts: false, ends: false, glides: false, isPrecise: true) }
+        bundles.scroll(stack.id, x: 0, y: 0, starts: false, ends: true, glides: false, isPrecise: true)
+        for _ in 0..<9 { bundles.scroll(stack.id, x: 0, y: -40, starts: false, ends: false, glides: true, isPrecise: true) }
+        check("one swipe is one widget, and gliding on is none", small == [clock.id, photo.id] && shown() == [moon.id, photo.id])
+        let date = Date()
+        for step in 0..<4 { bundles.scroll(stack.id, x: 0, y: 1, starts: false, ends: false, glides: false, isPrecise: false, now: date.addingTimeInterval(Double(step) * 0.05)) }
+        check("a fast wheel does not run through them, and up goes back", shown() == [clock.id, photo.id])
+        store.changeWidget(clock.id) { $0.centerX = 0.4; $0.stack?.every = 30 }
+        check("a stack moves and changes as one", [clock, moon, song].allSatisfy { now($0.id).centerX == 0.4 && now($0.id).stack?.every == 30 })
+        let reread = (try? JSONEncoder().encode(store.document)).flatMap { try? JSONDecoder().decode(Document.self, from: $0) }
+        check("a stack is saved", reread?.widgets == store.document.widgets)
+        store.changeWidget(clock.id) { $0.visible = false }
+        check("hidden as one", shown() == [photo.id])
+        store.undo()
+        let copies = store.document.widgets.copiedTogether()
+        check("a copied desktop has a stack of its own", Set(copies.compactMap { $0.stack?.id }).count == 1 && copies[0].stack?.id != stack.id && copies.filter { $0.stack != nil }.count == 3 && now(clock.id).copied().stack == nil)
+        editor.leaveStack(clock.id)
+        check("taken out, it lies next to the stack", now(clock.id).stack == nil && !Desktop.frame(of: now(clock.id)).intersects(Desktop.frame(of: Bundles.top(of: stack.id, in: store.document.widgets)!)))
+        editor.remove(moon.id)
+        check("one is not a stack", now(song.id).stack == nil && shown() == [clock.id, song.id, photo.id])
+        store.undo()
+
+        // A stack and a photo in a folder.
+        editor.chooseNothing()
+        editor.putInFolder([Bundles.top(of: stack.id, in: store.document.widgets)!.id, photo.id])
+        let tile = store.document.widgets.first(where: \.isFolder)!
+        check("a closed folder hides what is in it", shown() == [clock.id, tile.id] && Bundles.content(of: tile.id, in: store.document.widgets).count == 2 && store.document.widgets.filter { $0.folder == tile.id }.count == 3)
+        bundles.toggle(tile.id)
+        let open = Desktop.present(store.document.widgets), out = open.filter { $0.folder != nil }
+        check("a click shows them next to it, on top of the rest", out.count == 2 && Set(Layers.order(open).suffix(2).map(\.id)) == Set(out.map(\.id)) && out.allSatisfy { !Desktop.frame(of: $0).intersects(Desktop.frame(of: tile)) }
+              && !Desktop.frame(of: out[0]).intersects(Desktop.frame(of: out[1])) && out.allSatisfy { NSScreen.with(key: $0.screen)?.frame.contains(Desktop.frame(of: $0)) != false })
+        let before = now(photo.id).centerX, from = now(tile.id).centerX
+        store.changeWidget(tile.id) { $0.centerX += 0.1 }
+        check("they go along with the folder", abs(now(photo.id).centerX - before - (now(tile.id).centerX - from)) < 0.0001)
+        store.changeWidget(tile.id) { $0.centerX = 0.99 }
+        check("at the edge they can still be seen", Desktop.present(store.document.widgets).filter { $0.folder != nil }.allSatisfy { NSScreen.with(key: $0.screen)?.frame.insetBy(dx: -1, dy: -1).contains(Desktop.frame(of: $0)) != false })
+        store.changeWidget(tile.id) { $0.centerX = from }
+        check("and back they are where they were", abs(now(photo.id).centerX - before) < 0.0001)
+        editor.duplicate(tile.id)
+        let twin = store.document.widgets.last(where: \.isFolder)!
+        check("a copied folder has copies in it", twin.id != tile.id && store.document.widgets.filter { $0.folder == twin.id }.count == 3 && store.document.widgets.filter { $0.folder == tile.id }.count == 3)
+        store.undo()
+        let elsewhere = Presets.widget("Clock with date"), mine = now(photo.id).exchanged(for: elsewhere)
+        check("another widget in its place stays in the folder", mine.folder == tile.id)
+        editor.leaveFolder(photo.id)
+        check("taken out of the folder", now(photo.id).folder == nil && Bundles.content(of: tile.id, in: store.document.widgets).count == 1)
+        store.changeWidget(photo.id) { ($0.centerX, $0.centerY, $0.screen) = (now(tile.id).centerX, now(tile.id).centerY, now(tile.id).screen) }
+        editor.dropped(photo.id)
+        check("let go on the folder, it goes in", now(photo.id).folder == tile.id)
+        editor.putInFolder([clock.id, tile.id])
+        check("a folder goes in no folder", now(clock.id).folder == tile.id && now(tile.id).folder == nil && store.document.widgets.filter(\.isFolder).count == 1)
+        bundles.toggle(tile.id)
+        check("closed again", shown() == [tile.id])
+        editor.remove(tile.id)
+        check("without the folder nothing is lost", store.document.widgets.count == 4 && store.document.widgets.allSatisfy { $0.folder == nil })
+        var lost = photo
+        (lost.folder, lost.stack) = (UUID(), Stack())
+        store.change { $0.widgets = [lost, clock] }
+        check("what belongs to nothing is just a widget", shown() == [lost.id, clock.id] && now(lost.id).stack == nil && now(lost.id).folder == nil)
+
+        let area = CGRect(x: 20, y: 20, width: 1400, height: 830), sizes = [CGSize(width: 356, height: 170), CGSize(width: 170, height: 170), CGSize(width: 420, height: 180), CGSize(width: 170, height: 170), CGSize(width: 230, height: 346)]
+        for place in [CGPoint(x: 20, y: 680), CGPoint(x: 1250, y: 680), CGPoint(x: 20, y: 20), CGPoint(x: 1250, y: 20), CGPoint(x: 600, y: 400)] {
+            let tile = CGRect(x: place.x, y: place.y, width: 170, height: 170), rows = Bundles.rows(sizes, next: tile, in: area)
+            let free = rows.indices.allSatisfy { a in area.insetBy(dx: -1, dy: -1).contains(rows[a]) && !rows[a].intersects(tile) && rows.indices.allSatisfy { a == $0 || !rows[a].intersects(rows[$0]) } }
+            check("rows next to a folder at \(Int(place.x)), \(Int(place.y))", free)
+        }
+    }
+
     private static func looseSong() {
         let music = Music(), start = Date()
         func hear(_ facts: [AnyHashable: Any], _ player: MusicPlayer = .spotify) { music.hear(["Name": "A", "Artist": "B", "Player State": "Playing"].merging(facts) { $1 }, player) }
@@ -648,6 +735,7 @@ extension SelfTest {
             }
         }
         layers()
+        stacks()
         let link = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
         check("a song of Spotify is shared as a link", Music.shared(.init(title: "A", artist: "B", id: link)).first as? URL == URL(string: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"))
         check("another song as its name, also with a strange number", ["", "spotify:local:x", link + "/../x", link + "\n"].allSatisfy { Music.shared(.init(title: "A", artist: "B", id: $0)).first as? String == "A – B" } && Music.shared(.init(title: "A")).first as? String == "A")

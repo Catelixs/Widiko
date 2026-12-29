@@ -361,7 +361,7 @@ private struct ElementView: View {
             Watch(Music.shared) { words($0.text(element, stage), lines: max(1, min(4, Int(element.height / (element.fontSize * 1.15)))), least: 0.65) }
         case .music where element.song != .all:
             SongPartView(music: .shared, element: element, color: color, color2: color2, empty: color3 ?? color2, shape: rounded, border: border, k: k, stage: stage).allowsHitTesting(stage == .desktop)
-        case .button, .note, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .pet, .game:
+        case .button, .note, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .pet, .game, .folder:
             InteractiveView(element: element, color: color, color2: color2, color3: color3, k: k, stage: stage)
         }
     }
