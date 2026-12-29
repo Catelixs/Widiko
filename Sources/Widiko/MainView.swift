@@ -243,7 +243,7 @@ private struct DesktopPage: View {
                        range: widget.scaleRange, percent: true)
                 RotationAmount(widget: widget)
                 LayerButtons(widget: widget, store: store)
-                WidgetClick(widget: widget, store: store)
+                if !widget.isFolder { WidgetClick(widget: widget, store: store) }
                 if wallpaper.canHide(on: widget.screen) {
                     SwitchRow(L("Behind mountains or people"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
                         .help(L("The mountains, trees or person on your wallpaper cover a part of the widget."))

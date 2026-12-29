@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 // Several widgets in one place. In a stack one of them shows at a time: scroll, click a dot, or let it change by itself.
@@ -422,16 +423,18 @@ final class DotsView: NSView {
 
 /// The tile of a folder: small pictures of what is in it.
 struct FolderView: View {
-    @ObservedObject var store: Store
+    let store: Store
     @ObservedObject var bundles: Bundles
     let element: Element
     let color: Color, color2: Color
     let k: Double
     let stage: Stage
+    /// The desktop draws a new widget just before the store has it, so what the store tells afterwards counts.
+    @Local private var known: [Widget]?
 
     var body: some View {
-        let tile = stage == .sample ? nil : store.document.widgets.first { $0.elements.contains { $0.id == element.id } }
-        let all = tile.map { Bundles.content(of: $0.id, in: store.document.widgets) } ?? [], isOpen = tile.map { bundles.open.contains($0.id) } == true && stage != .picture
+        let widgets = known ?? store.document.widgets, tile = stage == .sample ? nil : widgets.first { $0.elements.contains { $0.id == element.id } }
+        let all = tile.map { Bundles.content(of: $0.id, in: widgets) } ?? [], isOpen = tile.map { bundles.open.contains($0.id) } == true && stage != .picture
         Button { if let tile { bundles.click(tile.id) } } label: {
             GeometryReader { space in
                 let side = min(space.size.width, space.size.height)
@@ -445,6 +448,7 @@ struct FolderView: View {
             }
         }
         .buttonStyle(Pressed()).accessibilityLabel(isOpen ? L("Close the folder") : L("Open the folder"))
+        .onReceive(store.$document.map(\.widgets).removeDuplicates().receive(on: DispatchQueue.main)) { known = $0 }
     }
 
     private func cell(_ side: Double) -> some View { RoundedRectangle(cornerRadius: side * 0.2, style: .continuous).fill(color2.opacity(0.2)) }

@@ -1028,7 +1028,7 @@ enum MouseTest {
             }, { check("a click on a dot brings that one", Desktop.shared.panel(before.widgets[0].id)?.isVisible == true && Desktop.shared.panel(before.widgets[1].id) == nil) }),
             ({ editor.chooseNothing(); editor.putInFolder([before.widgets[2].id]) }, { check("in a closed folder", Desktop.shared.panel(before.widgets[2].id) == nil && store.document.widgets.last?.isFolder == true) }),
             ({ onDesktop(3, 85, 70) }, { check("a click opens the folder", Desktop.shared.panel(before.widgets[2].id)?.isVisible == true) }),
-            ({ onDesktop(3, 85, 70) }, { check("another click closes it", Desktop.shared.panel(before.widgets[2].id) == nil) }),
+            ({ onDesktop(3, 85, 150) }, { check("a click on its name closes it", Desktop.shared.panel(before.widgets[2].id) == nil) }),
             // Hold Option above a widget on the desktop. The key and the place of the mouse are told by the test.
             ({ store.change { $0.widgets = ["Clock with date", "Cat"].map { Presets.widget($0).copied() }; $0.widgets[0].centerX = 0.3; $0.widgets[1].centerX = 0.7 } }, {
                 let reach = Reach.shared, all = store.document.widgets, places = all.map(Desktop.frame).map { CGPoint(x: $0.midX, y: $0.midY) }

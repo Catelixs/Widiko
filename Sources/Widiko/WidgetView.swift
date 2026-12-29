@@ -73,7 +73,7 @@ struct WidgetView: View {
         .contentShape(Rectangle())
         .modifier(DesktopMenu(widget: widget, isOn: stage == .desktop))
         // Buttons and notes in the widget go first.
-        .gesture(TapGesture().onEnded { widget.open() }, including: stage == .desktop && widget.opensOnClick ? .all : .subviews)
+        .gesture(TapGesture().onEnded { if widget.isFolder { Bundles.shared.click(widget.id) } else { widget.open() } }, including: stage == .desktop && (widget.opensOnClick || widget.isFolder) ? .all : .subviews)
         .modifier(Turned(widget: widget, theme: own, k: k, stage: stage, degrees: degrees, sky: sky))
     }
 }
