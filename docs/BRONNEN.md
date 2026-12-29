@@ -20,7 +20,7 @@ Uitgezocht in december 2026. Dit is geen juridisch advies; controleer de voorwaa
 | Spreuken | Traditionele spreekwoorden | Van niemand |
 | Symbolen | SF Symbols van Apple | Alleen in apps voor Apple-apparaten, niet in een logo of app-icoon ([Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf), artikel 2.10). Het app-icoon van Widiko is zelf getekend |
 | Iconen op appknoppen | De apps op de Mac zelf | Widiko levert er geen mee, het toont alleen wat er al staat |
-| Foto op de schermafbeelding in de README | [Sunrise at Swiftcurrent Lake](https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm), Glacier National Park (NPS) | Publiek domein. De parkdienst heeft niets met Widiko te maken |
+| Foto op de schermafbeelding `venster.png` | [Sunrise at Swiftcurrent Lake](https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm), Glacier National Park (NPS) | Publiek domein. De parkdienst heeft niets met Widiko te maken |
 | Lettertypen | Die op de Mac staan | Widiko levert er geen mee |
 
 De naam Open-Meteo.com staat op de kant-en-klare weerwidgets en een klik op zo'n widget opent de site. Alle links staan ook bij de instellingen van het weer.
