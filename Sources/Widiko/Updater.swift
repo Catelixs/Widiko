@@ -12,8 +12,19 @@ enum Updater {
         let digest: String
     }
     enum Result { case newer(Release), upToDate, failed }
-    struct Problem: Error { let text: String }
+    struct Problem: Error, Equatable {
+        let text: String
+        /// Not signed by the maker of Widiko.
+        static let stranger = Problem(text: "signature")
+    }
     private static let lastCheckKey = "lastUpdateCheck"
+
+    /// Only updates that the maker signed, with the certificate of `Scripts/build-app.sh`. Someone who takes over the GitHub account does not have it.
+    /// To move to another certificate: first a version, signed with this one, that also accepts the new one ("… or certificate leaf = H…").
+    static let maker = "identifier \"\(AppInfo.bundleID)\" and certificate leaf = H\"e3d12cf853b529a214309ec7a9113d3fb3a7d3b7\""
+
+    /// Complete, unchanged, and from the maker.
+    static func isGenuine(_ app: URL) -> Bool { (try? run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "--all-architectures", "-R=\(maker)", app.path])) != nil }
 
     private static var latest: URL {
         #if DEBUG
@@ -99,7 +110,7 @@ enum Updater {
         // The app itself, not a link to something else on this Mac.
         guard try disk.appendingPathComponent("Widiko.app").resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]).isSymbolicLink != true else { throw Problem(text: "link") }
         try run("/usr/bin/ditto", [disk.appendingPathComponent("Widiko.app").path, new.path])
-        try run("/usr/bin/codesign", ["--verify", "--deep", "--strict", new.path])
+        guard isGenuine(new) else { throw Problem.stranger }
         let info = NSDictionary(contentsOf: new.appendingPathComponent("Contents/Info.plist"))
         guard info?["CFBundleIdentifier"] as? String == AppInfo.bundleID,
               info?["CFBundleShortVersionString"] as? String == release.version else { throw Problem(text: "contents") }
@@ -187,19 +198,21 @@ final class Updates: ObservableObject {
         guard Updater.canInstall else { NSWorkspace.shared.open(AppInfo.releasesPage); return }
         state = .installing
         Task.detached(priority: .userInitiated) { [weak self] in
-            var worked = true
+            var problem: Error?
             do { try await Updater.install(release) } catch {
                 // Without paths: they contain the name of the user.
                 NSLog("Update failed: %@", (error as? Updater.Problem)?.text ?? "\((error as NSError).domain) \((error as NSError).code)")
-                worked = false
+                problem = error
             }
-            await self?.installed(release, worked)
+            await self?.installed(release, problem)
         }
     }
 
-    @MainActor private func installed(_ release: Updater.Release, _ worked: Bool) {
-        guard worked else {
+    @MainActor private func installed(_ release: Updater.Release, _ problem: Error?) {
+        if let problem {
             state = .available(release)
+            // Then downloading it by hand is just as unsafe: do not send anyone there.
+            if problem as? Updater.Problem == .stranger { return Store.shared.message = L("This update is not signed by the maker of Widiko, so it was not installed.") }
             // The settings say why, and a website would not open either.
             guard NuvikoOnline.shared.isOnline else { return }
             Store.shared.message = L("The update did not work; you can download it yourself.")

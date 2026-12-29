@@ -211,6 +211,7 @@ enum Translations {
         "Check now": "Nu zoeken",
         "Check once a day": "Eén keer per dag zoeken",
         "Widiko then asks GitHub for the newest version. Nothing about you or your widgets is sent.": "Widiko vraagt dan bij GitHub naar de nieuwste versie. Er wordt niets over jou of je widgets verstuurd.",
+        "This update is not signed by the maker of Widiko, so it was not installed.": "Deze update is niet ondertekend door de maker van Widiko en is daarom niet geïnstalleerd.",
         "The update did not work; you can download it yourself.": "Het bijwerken lukte niet; je kunt de nieuwe versie zelf downloaden.",
         "Tip: drag Widiko to Applications, so everything keeps working.": "Tip: sleep Widiko naar Apps (Applications), dan blijft alles werken.",
         "Behind mountains or people": "Achter bergen of personen",

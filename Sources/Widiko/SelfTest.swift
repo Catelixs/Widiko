@@ -232,6 +232,16 @@ enum SelfTest {
         check("only a complete and safe update is accepted", offer(ours, "sha256:ab")?.version == "0.2.0" && offer(ours.replacingOccurrences(of: "https", with: "http"), "sha256:ab") == nil && offer(ours, "") == nil)
         check("an update only comes from Widiko itself", ["https://x/a.dmg", "https://github.com/other/Widiko/releases/download/v9/Widiko.dmg", "https://github.com.evil.com/catelixs/Widiko/releases/download/a/Widiko.dmg", "https://github.com/catelixs/Widiko/releases/download/../../../../x/Widiko.dmg", "https://a@github.com/catelixs/Widiko/releases/download/a/Widiko.dmg"].allSatisfy { offer($0, "sha256:ab") == nil })
         check("no update that is too large or has a strange number", offer(ours, "sha256:ab", size: 1 << 30) == nil && offer(ours, "sha256:ab", "v9 <b>") == nil && offer(ours, "sha256:ab", "") == nil)
+        // Signed by someone else, or by nobody: with the right name it is still not an update.
+        let stranger = folder.appendingPathComponent("Stranger.app"), calculator = URL(fileURLWithPath: "/System/Applications/Calculator.app"), sign = Process()
+        try? FileManager.default.copyItem(at: calculator, to: stranger)
+        sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        sign.arguments = ["--force", "--deep", "--sign", "-", "--identifier", AppInfo.bundleID, stranger.path]
+        sign.standardError = FileHandle.nullDevice
+        try? sign.run()
+        sign.waitUntilExit()
+        check("an update signed by someone else is refused", sign.terminationStatus == 0 && !Updater.isGenuine(stranger) && !Updater.isGenuine(calculator))
+        try? FileManager.default.removeItem(at: stranger)
         let rest = folder.appendingPathComponent("rest", isDirectory: true), files = FileManager.default
         try? files.createDirectory(at: rest.appendingPathComponent("Widiko-Update-1/disk"), withIntermediateDirectories: true)
         for name in ["widiko-\(UUID()).image", "widiko-\(UUID()).gif", "widiko-cover-1", "widgets.json.sb-0b8a9423-2XX5QG", "widgets.json", "widiko-notes.txt", "other.image"] { try? Data("x".utf8).write(to: rest.appendingPathComponent(name)) }
