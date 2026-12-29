@@ -133,9 +133,11 @@ extension SelfTest {
             let place = canvas.convert(CGPoint(x: (size.width - w) / 2 + x * w, y: (size.height - h) / 2 + y * h), to: nil)
             return NSEvent.mouseEvent(with: kind, location: place, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         }
+        var searches = 0, early = 0
         func click(_ x: Double, _ y: Double, right: Bool = false, _ keys: NSEvent.ModifierFlags = []) {
             window.sendEvent(event(right ? .rightMouseDown : .leftMouseDown, x, y, keys))
             window.sendEvent(event(right ? .rightMouseUp : .leftMouseUp, x, y, keys))
+            if painting.isBusy { searches += 1; if painting.canFinish { early += 1 } }
             _ = wait(until: { !painting.isBusy })
         }
         func drag(_ from: CGPoint, _ to: CGPoint) {
@@ -227,6 +229,7 @@ extension SelfTest {
             check("without an object it says so", painting.note != nil && !painting.canUndo, painting.status)
         }
         shoot("6 no object")
+        check("Done waits for the wand and the object", searches > 0 && early == 0 && painting.canFinish, "(\(searches) searches)")
 
         // Analyse, keep, and what the widget does.
         while painting.canUndo { painting.undo() }

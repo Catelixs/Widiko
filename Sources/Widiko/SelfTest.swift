@@ -175,6 +175,11 @@ enum SelfTest {
         count.yearly = true
         check("days until, every year", Countdown.days(count, now: moment(2026, 12, 21, 23), calendar: calendar) == 4 && Countdown.days(count, now: moment(2026, 12, 26), calendar: calendar) == 364)
         check("zero on the day itself", Countdown.days(count, now: moment(2026, 12, 25, 18), calendar: calendar) == 0)
+        count.moment = moment(2020, 12, 25, 9)
+        count.countStyle = .full
+        func left(_ day: Int, _ hour: Int) -> String { Countdown.text(count, now: moment(2026, 12, day, hour), calendar: calendar) }
+        check("on the day itself it counts to the moment, then stays at zero", left(24, 8) == L("%lldd %lldh %lldm", 1, 1, 0) && left(25, 0) == L("%lldd %lldh %lldm", 0, 9, 0) && left(25, 8) == L("%lldd %lldh %lldm", 0, 1, 0) && [9, 10, 23].allSatisfy { left(25, $0) == L("%lldd %lldh %lldm", 0, 0, 0) })
+        check("and is zero days all that day", [0, 8, 9, 23].allSatisfy { Countdown.days(count, now: moment(2026, 12, 25, $0), calendar: calendar) == 0 })
         check("half of the year", abs((StatKind.year.passed(moment(2026, 7, 2, 12), calendar: calendar) ?? 0) - 0.5) < 0.001)
         // Known full moon: 21 January 2000 (04:41 GMT); new moon: 12 August 2026 (17:37 GMT, solar eclipse).
         check("the moon", abs(Moon(moment(2000, 1, 21, 5)).phase - 0.5) < 0.03 && Moon(moment(2026, 8, 12, 18)).light < 0.02)
@@ -451,6 +456,16 @@ enum SelfTest {
         }
         print("      measured:", stats.values.map { "\($0.key.rawValue) \(Int($0.value * 100))%" }.sorted().joined(separator: ", "))
         check("meters give sensible values", [StatKind.cpu, .memory, .disk].allSatisfy { (0...1).contains(stats.values[$0] ?? -1) })
+
+        // Two seconds apart: full and over again, plugged in again, gone, and back with other numbers.
+        stats.setActive([])
+        var speeds: [Double] = []
+        for (index, ports) in [["en0": 4_294_900_000], ["en0": 1_932_704], ["en0": 1_000_000_000], ["en0": 5000], ["en0": 2_005_000], [:], ["en0": 900_000_000], ["en0": 902_000_000]].enumerated() as EnumeratedSequence<[[String: UInt32]]> {
+            stats.count(ports.mapValues { ($0, $0) }, at: Double(index) * 2 + 1)
+            speeds.append(index == 0 ? 0 : stats.rates[.download] ?? -1)
+        }
+        check("a counter that starts over never gives an impossible speed", speeds == [0, 1_000_000, 499_000_000, 0, 1_000_000, 0, 0, 1_000_000] && stats.rates[.upload] == 1_000_000)
+        stats.setActive([])
 
         stats.setActive([.cpu], graphs: [.cpu])
         for _ in 0..<70 { stats.measure() }

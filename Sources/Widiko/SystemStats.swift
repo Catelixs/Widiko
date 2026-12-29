@@ -54,24 +54,40 @@ final class SystemStats: ObservableObject {
         return minutes >= 1440 ? L("%lldd %lldh", minutes / 1440, minutes / 60 % 24) : L("%lldh %lldm", minutes / 60, minutes % 60)
     }
 
-    /// Adds what every network port has moved since the last time. The counters are small and start over.
+    /// What a port moved since the last time. Its counter is small and starts over when it is full, but also when the port is
+    /// plugged in again: then it seems to have moved more than a port can, and this moment is skipped.
+    static func moved(_ old: UInt32, _ new: UInt32, _ seconds: TimeInterval) -> UInt64 {
+        let moved = new &- old
+        // The fastest port of a Mac moves 1.25 GB a second.
+        return new >= old || Double(moved) <= min(1_250_000_000 * seconds, Double(UInt32.max / 2)) ? UInt64(moved) : 0
+    }
+
+    /// Reads the counters of every network port.
     private func traffic() {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return }
         defer { freeifaddrs(list) }
-        var down: UInt64 = 0, up: UInt64 = 0, port = list
+        var counters: [String: (UInt32, UInt32)] = [:], port = list
         while let current = port?.pointee {
             defer { port = current.ifa_next }
             let name = String(cString: current.ifa_name)
             // Wi-Fi and cables; a VPN would count everything twice.
             guard name.hasPrefix("en"), current.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), let data = current.ifa_data?.assumingMemoryBound(to: if_data.self).pointee else { continue }
-            if let last = lastCounters[name] {
-                down += UInt64(data.ifi_ibytes &- last.0)
-                up += UInt64(data.ifi_obytes &- last.1)
-            }
-            lastCounters[name] = (data.ifi_ibytes, data.ifi_obytes)
+            counters[name] = (data.ifi_ibytes, data.ifi_obytes)
         }
-        let now = ProcessInfo.processInfo.systemUptime
+        count(counters, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Adds what all ports moved. A port that is gone is forgotten.
+    func count(_ counters: [String: (UInt32, UInt32)], at now: TimeInterval) {
+        var down: UInt64 = 0, up: UInt64 = 0
+        let seconds = now - (lastTraffic ?? now)
+        for (name, new) in counters {
+            guard let last = lastCounters[name] else { continue }
+            down += Self.moved(last.0, new.0, seconds)
+            up += Self.moved(last.1, new.1, seconds)
+        }
+        lastCounters = counters
         if let last = lastTraffic, now > last {
             let new: [StatKind: Double] = [.download: Self.shown(Double(down) / (now - last)), .upload: Self.shown(Double(up) / (now - last))]
             rates = new

@@ -271,7 +271,10 @@ enum Countdown {
     static func target(_ element: Element, now: Date, calendar: Calendar = .current) -> Date {
         guard element.yearly else { return element.moment }
         let wish = calendar.dateComponents([.month, .day, .hour, .minute], from: element.moment)
-        if calendar.component(.month, from: now) == wish.month, calendar.component(.day, from: now) == wish.day { return calendar.startOfDay(for: now) }
+        if calendar.component(.month, from: now) == wish.month, calendar.component(.day, from: now) == wish.day {
+            // Until the moment itself, and then nothing is left for the rest of the day.
+            return max(now, calendar.date(bySettingHour: wish.hour ?? 0, minute: wish.minute ?? 0, second: 0, of: now) ?? now)
+        }
         return calendar.nextDate(after: now, matching: wish, matchingPolicy: .nextTime) ?? element.moment
     }
 
@@ -279,14 +282,14 @@ enum Countdown {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: target(element, now: now, calendar: calendar))).day ?? 0
     }
 
-    static func text(_ element: Element, now: Date) -> String {
-        let days = abs(days(element, now: now))
+    static func text(_ element: Element, now: Date, calendar: Calendar = .current) -> String {
+        let days = abs(days(element, now: now, calendar: calendar))
         switch element.countStyle {
         case .number: return "\(days)"
         case .unit: return days == 1 ? L("day") : L("days")
         case .days: return days == 1 ? L("1 day") : L("%lld days", days)
         case .full:
-            let seconds = Int(abs(target(element, now: now).timeIntervalSince(now)))
+            let seconds = Int(abs(target(element, now: now, calendar: calendar).timeIntervalSince(now)))
             return L("%lldd %lldh %lldm", seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60)
         }
     }

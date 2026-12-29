@@ -55,6 +55,8 @@ final class FrontPainting: ObservableObject {
     @Published private(set) var version = 0
     /// The wand or the search for an object is busy.
     @Published private(set) var isBusy = false
+    /// What is still being looked for would be lost.
+    var canFinish: Bool { isReady && !isBusy }
 
     fileprivate weak var canvas: FrontCanvas?
     private(set) var picture: CGImage?
@@ -370,7 +372,7 @@ struct FrontFooter: View {
         Button { painting.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!painting.canUndo).help(L("Undo")).accessibilityLabel(L("Undo"))
         Button { painting.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!painting.canRedo).help(L("Redo")).accessibilityLabel(L("Redo"))
         Button(L("Cancel")) { editor.cancelFront() }
-        Button(L("Done")) { editor.finishFront() }.buttonStyle(.borderedProminent).disabled(!painting.isReady)
+        Button(L("Done")) { editor.finishFront() }.buttonStyle(.borderedProminent).disabled(!painting.canFinish)
     }
 }
 
