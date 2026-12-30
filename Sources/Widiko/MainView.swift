@@ -249,9 +249,12 @@ private struct DesktopPage: View {
                 }
                 Button { editor.isEditing = true } label: { Label(L("Edit widget"), systemImage: "slider.horizontal.3").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
-                Amount(title: L("Size on desktop"), value: Binding(get: { widget.scale }, set: { new in store.changeWidget(widget.id, group: "scale\(widget.id)") { $0.scale = new } }),
-                       range: widget.scaleRange, percent: true)
-                RotationAmount(widget: widget)
+                LockRow(widget: widget)
+                Together(why: widget.isLocked ? L("This widget is locked in place.") : nil) {
+                    Amount(title: L("Size on desktop"), value: Binding(get: { widget.scale }, set: { new in store.changeWidget(widget.id, group: "scale\(widget.id)") { $0.scale = new } }),
+                           range: widget.scaleRange, percent: true)
+                    RotationAmount(widget: widget)
+                }
                 LayerButtons(widget: widget, store: store)
                 if !widget.isFolder { WidgetClick(widget: widget, store: store) }
                 if wallpaper.canHide(on: widget.screen) {
@@ -409,7 +412,8 @@ private struct WidgetMenu: View {
         Button(L("Edit…")) { editor.widgetID = widget.id; editor.isEditing = true }
         Button(widget.visible ? L("Hide") : L("Show")) { store.changeWidget(widget.id) { $0.visible.toggle() } }
         Button(L("Duplicate")) { editor.duplicate(widget.id) }
-        TurnMenu(widget: widget)
+        if !widget.isLocked { TurnMenu(widget: widget) }
+        LockMenu(widget: widget)
         LayerMenu(widget: widget)
         if widget.folder != nil { Button(L("Take out of the folder")) { editor.leaveFolder(widget.id) } }
         if let stack = widget.stack {
@@ -532,15 +536,16 @@ private struct DesktopPreview: View {
     }
 
     private func handle(_ widget: Widget, _ k: Double, _ area: CGRect) -> some View {
-        let selected = editor.isChosenWidget(widget.id), alone = selected && editor.chosenWidgets.count == 1
+        let selected = editor.isChosenWidget(widget.id), alone = selected && !widget.isLocked && editor.chosenWidgets.count == 1
         return Rectangle().fill(Color.white.opacity(0.001)).frame(width: widget.size.width * k, height: widget.size.height * k)
             .overlay { if selected { RoundedRectangle(cornerRadius: 4).stroke(style.accentColor, lineWidth: 1.5).padding(-3) } }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("desktop"))
-                .onChanged { move(widget, $0.translation, k, area) }.onEnded { _ in end(moved: true) })
+                .onChanged { if !widget.isLocked { move(widget, $0.translation, k, area) } }.onEnded { _ in if !widget.isLocked { end(moved: true) } })
             .onTapGesture { editor.clickWidget(widget.id) }
             .simultaneousGesture(TapGesture(count: 2).onEnded { if Editor.addsToChoice { return }; editor.widgetID = widget.id; editor.isEditing = true })
             .contextMenu { WidgetMenu(widget: widget, store: store, editor: editor) }
+            .overlay(alignment: .bottomTrailing) { if selected, widget.isLocked { LockBadge().offset(x: 9, y: 9) } }
             .overlay(alignment: .bottomTrailing) {
                 if alone {
                     Circle().fill(Color.white).overlay(Circle().stroke(style.accentColor, lineWidth: 1.5)).frame(width: 10, height: 10)
@@ -696,7 +701,7 @@ struct AddPart: View {
         ("Time and date", [.time, .date, .analogClock, .calendar, .countdown, .agenda]),
         ("Weather and Mac", [.weather, .moon, .stat, .music]),
         ("Text and pictures", [.text, .phrase, .image, .symbol, .shape, .gradient]),
-        ("To click on", [.button, .folder, .note, .timer, .habit, .wheel, .palette]),
+        ("To click on", [.button, .folder, .note, .timer, .habit, .todo, .wheel, .palette]),
         ("Close at hand and for fun", [.files, .clipboard, .plant, .pet, .game])
     ]
     static var all: [ElementKind] { groups.flatMap(\.1) }
@@ -916,6 +921,7 @@ private struct SettingsPage: View {
                 }
                 SettingsGroup(L("Weather")) { PlacePicker() }
                 SettingsGroup("Velieko") { VeliekoStatus() }
+                BackupSettings()
                 SettingsGroup(L("About")) {
                     Row(L("How it works")) {
                         Button(L("Show me around")) { Tour.shared.start() }

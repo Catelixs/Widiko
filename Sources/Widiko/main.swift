@@ -19,6 +19,9 @@ if CommandLine.arguments.contains("--break-test") { exit(BreakTest.run() ? 0 : 1
 if CommandLine.arguments.contains("--mouse-test") { MouseTest.useOwnWallpaper() }
 #endif
 
+// A backup that was chosen takes its place before anything is read, and never below another Widiko that still runs.
+if Hook.value("WIDIKO_HOME") != nil || NSRunningApplication.runningApplications(withBundleIdentifier: AppInfo.bundleID).allSatisfy({ $0 == .current }) { Backup.finish() }
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

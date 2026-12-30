@@ -361,7 +361,7 @@ private struct ElementView: View {
             Watch(Music.shared) { words($0.text(element, stage), lines: max(1, min(4, Int(element.height / (element.fontSize * 1.15)))), least: 0.65) }
         case .music where element.song != .all:
             SongPartView(music: .shared, element: element, color: color, color2: color2, empty: color3 ?? color2, shape: rounded, border: border, k: k, stage: stage).allowsHitTesting(stage == .desktop)
-        case .button, .note, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .pet, .game, .folder:
+        case .button, .note, .timer, .habit, .todo, .wheel, .palette, .music, .files, .clipboard, .pet, .game, .folder:
             InteractiveView(element: element, color: color, color2: color2, color3: color3, k: k, stage: stage)
         }
     }
@@ -683,7 +683,10 @@ private struct AgendaView: View {
         let items = sample ? (element.reminders ? Agenda.sampleReminders : Agenda.sample) : Agenda.shown(element.reminders ? agenda.reminders : agenda.events, now: now, without: element.hiddenCalendars)
         let size = element.fontSize * k, row = size * (element.reminders || !element.showsWhen ? 1.75 : 2.7) * element.rowSpace, room = max(1, Int(element.height * k / row))
         VStack(alignment: .leading, spacing: 0) {
-            if refused || items.isEmpty {
+            if element.reminders, !refused, element.canAdd || live {
+                TickList(items: items, row: row, live: live, newest: agenda.newest, adder: element.canAdd ? AddLine(title: L("Add a reminder"), start: 0.85, element: element, color: color, color2: color2, k: k, live: live) { agenda.add($0, to: element.newList, without: element.hiddenCalendars) } : nil) { line($0, size) }
+                    .overlay(alignment: .topLeading) { if items.isEmpty, !element.canAdd { Text(L("Nothing to do")).font(Fonts.font(element, k)).foregroundColor(soft) } }
+            } else if refused || items.isEmpty {
                 Text(refused ? L("No access yet. Click this part in the editor.") : element.reminders ? L("Nothing to do") : L("No appointments"))
                     .font(Fonts.font(element, k)).foregroundColor(soft)
             } else {

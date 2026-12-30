@@ -42,7 +42,7 @@ enum Category: String, CaseIterable {
             case .stat: found.insert(element.stat.isClock ? .calendar : .system)
             case .image, .gradient: found.insert(.photo)
             case .button: found.formUnion(MusicPlayer.sites.contains { $0.address == element.target } ? [.tools, .music] : [.tools])
-            case .timer, .habit, .wheel, .palette, .files, .clipboard, .folder: found.insert(.tools)
+            case .timer, .habit, .todo, .wheel, .palette, .files, .clipboard, .folder: found.insert(.tools)
             case .music: found.insert(.music)
             case .plant, .pet, .game: found.insert(.fun)
             case .note: found.formUnion([.tools, .text])
@@ -418,6 +418,10 @@ enum Presets {
             preset("Note", .tools, "sticky memo remember write quick text notitie briefje memo onthouden schrijven", 200, 200, [
                 element(.note, 14, 16, 172, 168) { $0.fontSize = 17; $0.align = .leading; $0.color = Tint(hex: "#3B3420FF") }
             ]) { $0.fill = Tint(hex: "#FFE27AFF"); $0.opacity = 1; $0.glass = false; $0.edge = 0; $0.cornerRadius = 6 },
+            preset("To-do list", .tools, "todo tasks checklist shopping list taken takenlijst afvinken boodschappen lijstje", wide, 230, [
+                label(L("To do"), 20, 14, 300, 15, .leading, .accent, weight: 6),
+                element(.todo, 20, 42, 316, 174) { $0.fontSize = 16; $0.color2 = Tint(.accent) }
+            ]),
             preset("Focus timer", .tools, "pomodoro concentrate work break stopwatch concentreren werken pauze wekker", small, small, [
                 element(.timer, 14, 14, 142, 142) { $0.fontSize = 34; $0.weight = 6; $0.lineWidth = 9 }
             ]),
@@ -601,7 +605,7 @@ enum Presets {
         let sizes: [ElementKind: (Double, Double)] = [
             .time: (150, 50), .date: (170, 30), .analogClock: (110, 110), .calendar: (180, 170), .stat: (80, 80), .weather: (110, 50), .agenda: (200, 120),
             .countdown: (140, 36), .moon: (80, 80), .phrase: (200, 60), .text: (140, 36), .image: (120, 90), .symbol: (44, 44), .shape: (90, 60),
-            .gradient: (120, 80), .button: (72, 76), .note: (160, 110), .timer: (130, 130), .habit: (260, 32), .wheel: (170, 170), .palette: (190, 110),
+            .gradient: (120, 80), .button: (72, 76), .note: (160, 110), .timer: (130, 130), .habit: (260, 32), .todo: (240, 130), .wheel: (170, 170), .palette: (190, 110),
             .music: (300, 110), .files: (200, 130), .clipboard: (220, 130), .plant: (100, 120), .pet: (110, 110), .game: (140, 160), .folder: (130, 130)
         ]
         let wish = sizes[kind] ?? (100, 40)
@@ -623,6 +627,7 @@ enum Presets {
             case .timer: $0.fontSize = 30; $0.weight = 6
             case .habit: $0.text = L("Drink water"); $0.fontSize = 15
             case .wheel: $0.text = [L("Yes"), L("No"), L("Maybe")].joined(separator: "\n"); $0.fontSize = 15
+            case .todo: $0.fontSize = 15; $0.color2 = Tint(.accent)
             case .palette, .clipboard: $0.fontSize = 14
             case .music: $0.fontSize = 15
             case .files: $0.fontSize = 11

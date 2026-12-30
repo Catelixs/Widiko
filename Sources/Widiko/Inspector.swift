@@ -43,7 +43,7 @@ extension Element {
     var canFade: Bool { [.time, .date, .text, .symbol, .shape, .countdown, .phrase].contains(kind) || kind == .weather && !natural && weather != .sunPath || isSongText || song == .waves }
     var usesSecondColour: Bool {
         if isSong { return gradient && canFade || [.progress, .buttons, .volume].contains(song) }
-        return gradient && canFade || [.analogClock, .calendar, .stat, .moon, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game, .folder].contains(kind) || reminders || kind == .button || kind == .weather && [.forecast, .sunPath].contains(weather)
+        return gradient && canFade || [.analogClock, .calendar, .stat, .moon, .gradient, .timer, .habit, .todo, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game, .folder].contains(kind) || reminders || kind == .button || kind == .weather && [.forecast, .sunPath].contains(weather)
     }
 }
 
@@ -137,8 +137,8 @@ private struct WidgetSettings: View {
 
     @ViewBuilder private var style: some View {
         LookPicker(widget: widget, store: store)
-        Panel { Amount(title: L("Size on desktop"), value: bind(\.scale), range: widget.scaleRange, percent: true, reset: back(\.scale), atMaximum: L("Larger does not fit on this screen."))
-            RotationAmount(widget: widget) }
+        Panel { Together(why: widget.isLocked ? L("This widget is locked in place.") : nil) { Amount(title: L("Size on desktop"), value: bind(\.scale), range: widget.scaleRange, percent: true, reset: back(\.scale), atMaximum: L("Larger does not fit on this screen."))
+            RotationAmount(widget: widget) } }
         SettingsGroup(L("Colours")) {
             SwitchRow(L("Colours of its own"), Binding(get: { widget.theme != nil }, set: { on in store.changeWidget(widget.id) { $0.theme = on ? store.document.theme : nil } }))
             let used = widget.roles(theme)
@@ -497,6 +497,7 @@ private struct ElementSettings: View {
             MenuRow(L("Shows"), bind(\.reminders), [(false, L("Appointments")), (true, L("Reminders"))], reset: back(\.reminders))
             SwitchRow(L("Day and time"), bind(\.showsWhen), reset: back(\.showsWhen)).blocked(why(\.showsWhen))
             Amount(title: L("Space between the lines"), value: bind(\.rowSpace), range: limits.rowSpace, percent: true, reset: back(\.rowSpace))
+            if element.reminders { SwitchRow(L("Line to add a new one"), bind(\.canAdd), reset: back(\.canAdd)) }
             if element.reminders { Text(L("Click a reminder on your desktop to tick it off. Another click right after takes it back.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
             Watch(Agenda.shared) { agenda in
                 let sources = agenda.sources.filter { $0.isReminders == element.reminders }
@@ -507,6 +508,10 @@ private struct ElementSettings: View {
                             editor.changeElement(element.id) { $0.hiddenCalendars = $0.hiddenCalendars.filter { $0 != source.id } + (on ? [] : [source.id]) }
                         }))
                     }
+                }
+                if element.reminders, element.canAdd {
+                    let lists = agenda.sources.filter { $0.isReminders && $0.canWrite }
+                    if lists.count > 1 { MenuRow(L("New ones go to"), bind(\.newList), [("", L("The usual list of your Mac"))] + lists.map { ($0.id, $0.title) }, reset: back(\.newList)) }
                 }
                 if agenda.refused.contains(element.reminders ? .reminder : .event) {
                     Text(L("macOS does not let Widiko read these yet.")).foregroundColor(.secondary)
@@ -591,15 +596,19 @@ private struct ElementSettings: View {
             SwitchRow(L("Score"), bind(\.showsTitle), reset: back(\.showsTitle))
         case .habit:
             Row(L("Name")) { TextField(L("Name"), text: bind(\.text)).textFieldStyle(.roundedBorder).frame(maxWidth: 170) }
-            Row(L("Tick"), reset: back(\.tick)) {
-                Picker(L("Tick"), selection: bind(\.tick)) {
-                    ForEach(["checkmark.circle.fill", "checkmark.square.fill", "star.fill", "heart.fill", "drop.fill", "flame.fill", "leaf.fill", "moon.fill"], id: \.self) { Image(systemName: $0).tag($0) }
-                }
-                .fixedSize()
-            }
+            ticks
             Text(L("Every day starts empty again. A new day begins at four in the morning, so a late evening still counts.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             SwitchRow(L("Last seven days"), bind(\.showsDays), reset: back(\.showsDays))
             SwitchRow(L("Days in a row"), bind(\.showsStreak), reset: back(\.showsStreak))
+        case .todo:
+            Text(L("Type below the list on your desktop and press Enter. Click a task to tick it off. With the right mouse button you change, move or remove it.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            MenuRow(L("Finished"), bind(\.doneStyle), DoneStyle.allCases.map { ($0, $0.title) }, reset: back(\.doneStyle))
+            Watch(Live.shared) { live in
+                Button(L("Remove finished tasks")) { live.removeDone(element.id) }.disabled(!live.tasks(element.id).contains(where: \.isDone))
+            }
+            SwitchRow(L("Line to add a new one"), bind(\.canAdd), reset: back(\.canAdd))
+            ticks
+            Amount(title: L("Space between the lines"), value: bind(\.rowSpace), range: limits.rowSpace, percent: true, reset: back(\.rowSpace))
         case .wheel:
             Text(L("One choice per line")).foregroundColor(.secondary)
             TextField(L("Choices"), text: bind(\.text), axis: .vertical).lineLimit(3...12).textFieldStyle(.roundedBorder)
@@ -609,6 +618,15 @@ private struct ElementSettings: View {
                 Amount(title: L("Size of the colours"), value: bind(\.swatchSize), range: limits.swatch, percent: true, reset: back(\.swatchSize))
                 SwitchRow(L("Round"), bind(\.ellipse), reset: back(\.ellipse))
             }
+        }
+    }
+
+    private var ticks: some View {
+        Row(L("Tick"), reset: back(\.tick)) {
+            Picker(L("Tick"), selection: bind(\.tick)) {
+                ForEach(["checkmark.circle.fill", "checkmark.square.fill", "star.fill", "heart.fill", "drop.fill", "flame.fill", "leaf.fill", "moon.fill"], id: \.self) { Image(systemName: $0).tag($0) }
+            }
+            .fixedSize()
         }
     }
 
@@ -776,7 +794,7 @@ private struct ElementSettings: View {
                 Amount(title: L("Size"), value: bind(\.fontSize), range: limits.fontSize, reset: back(\.fontSize), atMaximum: L("Want it larger? Make this part larger first.")).blocked(only(\.fontSize))
                 Amount(title: L("Letter thickness"), value: Binding(get: { Double(bind(\.weight).wrappedValue) }, set: { bind(\.weight).wrappedValue = Int($0.rounded()) }),
                        range: limits.weight, reset: back(\.weight), atMinimum: limits.weight.lowerBound > 0 ? L("Thinner cannot be read at this size.") : "").blocked(only(\.weight))
-                if ![.calendar, .agenda, .button, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .game, .analogClock].contains(element.kind) || element.isSongText, element.kind != .stat || element.drawn == .text {
+                if ![.calendar, .agenda, .button, .timer, .habit, .todo, .wheel, .palette, .music, .files, .clipboard, .game, .analogClock].contains(element.kind) || element.isSongText, element.kind != .stat || element.drawn == .text {
                     Row(L("Alignment"), reset: back(\.align)) {
                         Picker(L("Alignment"), selection: bind(\.align)) { ForEach(Side.allCases, id: \.self) { Image(systemName: $0.icon).tag($0) } }
                             .pickerStyle(.segmented).fixedSize()
@@ -785,7 +803,7 @@ private struct ElementSettings: View {
                 }
                 More("font", L("More about the letters")) {
                     SwitchRow(L("Italic"), bind(\.italic), reset: back(\.italic))
-                    if ![.stat, .agenda, .note, .timer, .wheel, .palette, .music, .files, .clipboard, .game, .analogClock].contains(element.kind) || element.isSongText { SwitchRow(L("Capitals"), bind(\.uppercase), reset: back(\.uppercase)).blocked(only(\.uppercase)) }
+                    if ![.stat, .agenda, .note, .timer, .todo, .wheel, .palette, .music, .files, .clipboard, .game, .analogClock].contains(element.kind) || element.isSongText { SwitchRow(L("Capitals"), bind(\.uppercase), reset: back(\.uppercase)).blocked(only(\.uppercase)) }
                     if [.time, .date, .text, .countdown, .phrase].contains(element.kind) || element.isSongText { Amount(title: L("Letter spacing"), value: bind(\.spacing), range: limits.spacing, reset: back(\.spacing)).blocked(only(\.spacing)) }
                     if [.text, .phrase].contains(element.kind) { Amount(title: L("Line spacing"), value: bind(\.lineSpacing), range: limits.lineSpacing, reset: back(\.lineSpacing)).blocked(only(\.lineSpacing)) }
                 }

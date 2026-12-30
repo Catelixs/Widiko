@@ -25,6 +25,7 @@ final class Live: ObservableObject {
         var timers: [String: Session] = [:]
         var palettes: [String: [String]] = [:]
         var files: [String: [ShelfItem]] = [:]
+        var tasks: [String: [TaskItem]] = [:]
 
         init() {}
 
@@ -32,6 +33,7 @@ final class Live: ObservableObject {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             notes = c.value(.notes, notes); habits = c.value(.habits, habits)
             timers = c.value(.timers, timers); palettes = c.value(.palettes, palettes); files = c.value(.files, files)
+            tasks = c.value(.tasks, [String: [Lenient<TaskItem>]]()).mapValues { Array($0.compactMap(\.value).prefix(TaskItem.most)) }
         }
     }
 
@@ -62,6 +64,7 @@ final class Live: ObservableObject {
         new.timers = new.timers.filter { ids.contains($0.key) }
         new.palettes = new.palettes.filter { ids.contains($0.key) }
         new.files = new.files.filter { ids.contains($0.key) }
+        new.tasks = new.tasks.filter { ids.contains($0.key) }
         contents = new
         setAlarm()
     }
@@ -75,12 +78,22 @@ final class Live: ObservableObject {
         if let days = contents.habits[old] { contents.habits[new] = days }
         if let colours = contents.palettes[old] { contents.palettes[new] = colours }
         if let files = contents.files[old] { contents.files[new] = files }
+        if let tasks = contents.tasks[old] { contents.tasks[new] = tasks }
     }
+
+    func changeTasks(_ id: UUID, _ body: (inout [TaskItem]) -> Void) {
+        var all = tasks(id)
+        body(&all)
+        contents.tasks[id.uuidString] = all.isEmpty ? nil : all
+    }
+
+    /// Tests wait by themselves.
+    var later: (@escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + Agenda.patience, execute: $0) }
 
     func setFiles(_ files: [ShelfItem], _ id: UUID) { contents.files[id.uuidString] = files }
 
     func isSame(_ a: UUID, _ b: UUID) -> Bool {
-        note(a) == note(b) && days(a) == days(b) && contents.palettes[a.uuidString] == contents.palettes[b.uuidString] && files(a) == files(b) && session(a) == session(b)
+        note(a) == note(b) && days(a) == days(b) && contents.palettes[a.uuidString] == contents.palettes[b.uuidString] && files(a) == files(b) && tasks(a) == tasks(b) && session(a) == session(b)
     }
 
     // MARK: Notes
@@ -286,6 +299,7 @@ struct InteractiveView: View {
         case .note: NoteView(live: .shared, element: element, color: color, k: k, edits: live, sample: sample)
         case .timer: TimerView(live: .shared, element: element, color: color, color2: color2, empty: color3 ?? color2, k: k, sample: sample).allowsHitTesting(live)
         case .habit: HabitView(live: .shared, element: element, color: color, color2: color2, empty: color3?.opacity(0.35) ?? color.opacity(0.16), k: k, sample: sample).allowsHitTesting(live)
+        case .todo: TasksView(live: .shared, element: element, color: color, color2: color2, k: k, stage: stage).allowsHitTesting(live)
         case .wheel: WheelView(element: element, color: color, color2: color2, color3: color3, k: k).allowsHitTesting(live)
         case .palette: PaletteView(live: .shared, element: element, color: color, color2: color2, k: k, sample: sample).allowsHitTesting(live)
         case .music: MusicView(music: .shared, element: element, color: color, color2: color2, soft: color3 ?? color.opacity(element.coverFills ? 0.85 : 0.65), k: k, stage: stage).allowsHitTesting(live)
@@ -414,7 +428,7 @@ private struct HabitView: View {
             let done = days.contains(Live.day(now)), streak = Live.streak(days, now: now), size = element.fontSize * k
             HStack(spacing: size * 0.5) {
                 Button { live.toggle(Live.day(now), element.id) } label: {
-                    Image(systemName: done ? element.tick : element.tick.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: "checkmark.", with: "")).font(.system(size: size * 1.35)).foregroundColor(done ? color2 : color.opacity(0.5))
+                    Image(systemName: element.tickSymbol(done)).font(.system(size: size * 1.35)).foregroundColor(done ? color2 : color.opacity(0.5))
                 }
                 .buttonStyle(Pressed()).accessibilityLabel(element.text).accessibilityAddTraits(done ? .isSelected : [])
                 Text(element.uppercase ? element.text.uppercased() : element.text).font(Fonts.font(element, k)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6)

@@ -40,7 +40,7 @@ final class SavedSteps: ObservableObject {
     /// The widget as it was kept, in the place where it is now.
     func kept(of widget: Widget) -> Widget? {
         guard var old = all[widget.id]?.widget else { return nil }
-        (old.id, old.centerX, old.centerY, old.screen, old.visible, old.isBehind, old.isLifted, old.stack, old.folder) = (widget.id, widget.centerX, widget.centerY, widget.screen, widget.visible, widget.isBehind, widget.isLifted, widget.stack, widget.folder)
+        (old.id, old.centerX, old.centerY, old.screen, old.visible, old.isBehind, old.isLifted, old.stack, old.folder, old.isLocked) = (widget.id, widget.centerX, widget.centerY, widget.screen, widget.visible, widget.isBehind, widget.isLifted, widget.stack, widget.folder, widget.isLocked)
         // It may be on a smaller screen now.
         old.scale = min(old.scale, max(old.scaleRange.upperBound, widget.scale))
         return old

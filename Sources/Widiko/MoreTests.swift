@@ -700,6 +700,179 @@ extension SelfTest {
         }
     }
 
+    private static func locking() {
+        let store = Store.shared, editor = Editor.shared, kept = store.document, chosen = editor.widgetID
+        defer { store.change { $0 = kept }; editor.chooseNothing(); editor.widgetID = chosen }
+        func at(_ name: String, _ x: Double, _ y: Double = 0.5) -> Widget { var new = Presets.widget(name).copied(); (new.centerX, new.centerY) = (x, y); return new }
+        func now(_ id: UUID) -> Widget { store.widget(id)! }
+        let a = at("Clock", 0.3), b = at("Moon", 0.5, 0.6), c = at("Photo", 0.7, 0.3)
+        store.change { $0.widgets = [a, b, c] }
+        let ids: Set<UUID> = [a.id, b.id, c.id]
+        editor.lock([a.id], true)
+        let locked = now(a.id)
+        Cluster(ids).moved(80, 40).store()
+        check("a locked widget stays when the others move", now(a.id) == locked && now(b.id).centerX > 0.5 && now(c.id).centerX > 0.7)
+        editor.line(ids, y: 0)
+        editor.spread(ids, vertical: false)
+        editor.scale(ids, by: 1.2)
+        check("lining up, spreading and resizing leave it alone", now(a.id) == locked && now(b.id).scale > 1.1)
+        if let panel = Desktop.shared.panel(a.id) {
+            let middle = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+            panel.pull(middle, [CGPoint(x: middle.x + 90, y: middle.y + 60)])
+            check("dragging it on the desktop does nothing", now(a.id) == locked)
+        }
+        let copy = locked.copied()
+        check("a copy is loose, and someone else gets it loose", !copy.isLocked && !locked.withSafeButtons().isLocked && ![locked].copiedTogether(stays: true)[0].isLocked && [locked].copiedTogether()[0].isLocked)
+        check("another version and an earlier step keep it locked", locked.exchanged(for: Presets.widget("Moon")).isLocked)
+        let read = (try? JSONEncoder().encode(locked)).flatMap { try? JSONDecoder().decode(Widget.self, from: $0) }
+        check("locked is saved", read?.isLocked == true)
+        editor.pickWidgets([b.id, c.id]); editor.makeStack([b.id, c.id])
+        editor.lock([b.id], true)
+        check("a stack is locked as a whole", now(b.id).isLocked && now(c.id).isLocked)
+        editor.lock([c.id], false)
+        check("and loose as a whole", !now(b.id).isLocked && !now(c.id).isLocked)
+        editor.lock([a.id], false)
+        Cluster([a.id]).moved(60, 0).store()
+        check("unlocked it moves again", now(a.id).centerX > locked.centerX)
+    }
+
+    private static func tasks() {
+        let live = Live.shared, id = UUID(), later = live.later
+        var waiting: [() -> Void] = []
+        live.later = { waiting.append($0) }
+        defer { live.later = later; live.changeTasks(id) { $0 = [] } }
+        func names(_ style: DoneStyle = .stays) -> [String] { TaskItem.ordered(live.tasks(id), style).map(\.text) }
+        func task(_ name: String) -> UUID { live.tasks(id).first { $0.text == name }!.id }
+        check("nothing typed adds nothing", live.addTasks("  \n ", id) == nil && live.tasks(id).isEmpty)
+        let last = live.addTasks("Brood", id)
+        live.addTasks(" Melk \n\nKaas\r\nThee", id)
+        check("every line is a task, without spaces around it", names() == ["Brood", "Melk", "Kaas", "Thee"] && last == task("Brood"))
+        live.toggleTask(task("Brood"), id, .bottom)
+        check("done goes to the bottom, or stays", names(.bottom) == ["Melk", "Kaas", "Thee", "Brood"] && names() == ["Brood", "Melk", "Kaas", "Thee"])
+        live.moveTask(task("Melk"), by: -1, id, .bottom)
+        check("moving does not go past what is done", names(.bottom) == ["Melk", "Kaas", "Thee", "Brood"])
+        live.moveTask(task("Thee"), by: -1, id, .bottom)
+        live.moveTask(task("Melk"), by: 1, id, .bottom)
+        check("up and down", names(.bottom) == ["Thee", "Melk", "Kaas", "Brood"])
+        live.rename(task("Kaas"), "Oude kaas", id); live.rename(task("Melk"), "  ", id)
+        check("change the words, never to nothing", names(.bottom) == ["Thee", "Melk", "Oude kaas", "Brood"])
+        live.toggleTask(task("Thee"), id, .leaves)
+        check("still there for a moment", names().contains("Thee") && waiting.count == 1)
+        live.toggleTask(task("Thee"), id, .leaves)
+        waiting.removeFirst()()
+        check("taken back in time it stays", names().contains("Thee"))
+        live.toggleTask(task("Thee"), id, .leaves)
+        waiting.removeFirst()()
+        check("and else it goes", !names().contains("Thee") && waiting.isEmpty)
+        live.removeDone(id)
+        check("remove what is done", names() == ["Melk", "Oude kaas"] || names() == ["Oude kaas", "Melk"])
+        live.addTasks((0..<500).map { "Taak \($0) " + String(repeating: "x", count: 900) }.joined(separator: "\n"), id)
+        check("there is an end to it", live.tasks(id).count == TaskItem.most && live.tasks(id).allSatisfy { $0.text.count <= TaskItem.longest } && live.addTasks("nog een", id) == nil)
+        let copy = UUID()
+        live.copy(id, to: copy)
+        check("a copy has the same tasks", live.tasks(copy) == live.tasks(id))
+        live.changeTasks(copy) { $0 = [] }
+        let odd = #"{"tasks":{"a":[{"text":"goed"},{"tekst":1},7]},"notes":{"b":"x"}}"#
+        let read = try? JSONDecoder().decode(Live.Contents.self, from: Data(odd.utf8))
+        check("a damaged task does not take the others along", read?.tasks["a"]?.map(\.text) == ["goed"] && read?.notes["b"] == "x")
+        let old = try? JSONDecoder().decode(Element.self, from: Data(#"{"kind":"agenda","reminders":true}"#.utf8)), new = try? JSONDecoder().decode(Element.self, from: Data(#"{"kind":"todo"}"#.utf8))
+        check("reminders from before get no line by themselves", old?.canAdd == false && new?.canAdd == true && Presets.widget("Reminders").elements.last?.canAdd == true)
+    }
+
+    /// Never the real reminders.
+    private static func addingReminders() {
+        let agenda = Agenda(), message = Store.shared.message
+        defer { Store.shared.message = message }
+        var made: [String] = []
+        agenda.create = { title, list, _ in made.append(title + list); return Agenda.Item(title: title, colour: "", id: "\(made.count)") }
+        check("type a reminder", agenda.add(" Brood ", to: "A", without: []) && made == ["BroodA"] && agenda.reminders.map(\.title) == ["Brood"] && agenda.newest == "1")
+        check("several lines are several", agenda.add("Melk\nKaas", to: "", without: []) && agenda.reminders.count == 3)
+        check("nothing typed adds nothing", agenda.add("  ", to: "", without: []) && made.count == 3)
+        Store.shared.message = nil
+        agenda.create = { _, _, _ in nil }
+        check("no list to put it in: told, and the words stay", !agenda.add("x", to: "", without: []) && Store.shared.message != nil && agenda.reminders.count == 3)
+        Store.shared.message = nil
+        agenda.create = { _, _, _ in throw CocoaError(.fileWriteNoPermission) }
+        check("not allowed: told as well", !agenda.add("x", to: "", without: []) && Store.shared.message != nil)
+    }
+
+    static func backups(_ folder: URL) {
+        let files = FileManager.default, home = folder.appendingPathComponent("backup-from"), other = folder.appendingPathComponent("backup-to"), file = folder.appendingPathComponent("een.widikobackup")
+        for one in [home, other] { try? files.createDirectory(at: one.appendingPathComponent("Images"), withIntermediateDirectories: true) }
+        let screen = UUID().uuidString, here = UUID().uuidString
+        func write(_ text: String, _ place: URL) { try? Data(text.utf8).write(to: place) }
+        func text(_ name: String, _ place: URL) -> String? { try? String(contentsOf: place.appendingPathComponent(name), encoding: .utf8) }
+        func names(_ place: URL) -> Set<String> { Set((try? files.contentsOfDirectory(atPath: place.path)) ?? []) }
+        write(#"{"schema":1,"widgets":[],"where":"\#(screen)"}"#, home.appendingPathComponent("widgets.json"))
+        write(#"{"notes":{"a":"geheim"}}"#, home.appendingPathComponent("contents.json"))
+        write("{}", home.appendingPathComponent("widgets-damaged-1.json"))
+        var bytes = [UInt8](repeating: 7, count: 9_000_000)
+        for index in bytes.indices { bytes[index] = UInt8(truncatingIfNeeded: index &* 31) }
+        let photo = Data(bytes)
+        try? photo.write(to: home.appendingPathComponent("Images/foto.jpg"))
+        write("weg", home.appendingPathComponent("Images/.verborgen"))
+        try? files.createSymbolicLink(at: home.appendingPathComponent("Images/link.jpg"), withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+        func make() -> Bool { (try? Backup.make(from: home, to: file, screens: [screen], widgets: 2, profiles: 1)) != nil }
+        let made = make(), contents = try? Backup.read(file), names1: Set<String> = Set(contents?.files.map(\.name) ?? [])
+        check("a backup of everything, and of nothing else", made && names1 == ["widgets.json", "contents.json", "Images/foto.jpg"] && contents?.pictures == 1 && contents?.widgets == 2)
+        check("again over the same file", make())
+
+        func start(_ place: URL) { write(#"{"widgets":[],"old":1}"#, place.appendingPathComponent("widgets.json")); write(#"{"desktops":[]}"#, place.appendingPathComponent("desktops.json")); write("oud", place.appendingPathComponent("Images/oud.jpg")) }
+        func isOld(_ place: URL) -> Bool { text("widgets.json", place)?.contains("old") == true && text("desktops.json", place) != nil && text("contents.json", place) == nil && names(place.appendingPathComponent("Images")) == ["oud.jpg"] }
+        func isNew(_ place: URL) -> Bool { text("contents.json", place)?.contains("geheim") == true && text("desktops.json", place) == nil && (try? Data(contentsOf: place.appendingPathComponent("Images/foto.jpg"))) == photo && names(place.appendingPathComponent("Images")) == ["foto.jpg"] }
+        start(other)
+        check("nothing waits: nothing happens", Backup.finish(in: other) == nil && isOld(other) && !Backup.canGoBack(other))
+        check("choosing one changes nothing yet", (try? Backup.prepare(file, in: other, screens: [here])) != nil && isOld(other))
+        check("the next start puts it back, all of it", Backup.finish(in: other) == true && isNew(other) && Backup.canGoBack(other))
+        check("on another Mac it comes on the screen that is here", text("widgets.json", other)?.contains(here) == true && text("widgets.json", other)?.contains(screen) == false)
+        func back() -> Bool { (try? Backup.goBack(in: other)) != nil && Backup.finish(in: other) == true }
+        let first = back() && isOld(other), second = back() && isNew(other)
+        check("and back to before, and again", first && second)
+        func later(_ days: Double) -> Bool { Backup.finish(in: other, now: Date().addingTimeInterval(days * 86_400)) == nil && Backup.canGoBack(other) }
+        let month = later(29), more = later(31)
+        check("what was there is kept for thirty days", month && !more && isNew(other))
+        check("on the same Mac screens stay", (try? Backup.prepare(file, in: home, screens: [here])) != nil && Backup.finish(in: home) == true && text("widgets.json", home)?.contains(screen) == true)
+
+        // Stopped halfway, at every step.
+        var problems: [Int] = []
+        for step in 0...7 {
+            let place = folder.appendingPathComponent("backup-stop-\(step)")
+            try? files.createDirectory(at: place.appendingPathComponent("Images"), withIntermediateDirectories: true)
+            start(place)
+            try? Backup.prepare(file, in: place, screens: [screen])
+            func move(_ a: String, _ b: String) { try? files.moveItem(at: place.appendingPathComponent(a), to: place.appendingPathComponent(b)) }
+            if step > 0 { try? files.createDirectory(at: place.appendingPathComponent("Replacing"), withIntermediateDirectories: true) }
+            if step > 1 { move("widgets.json", "Replacing/widgets.json") }
+            if step > 2 { move("desktops.json", "Replacing/desktops.json"); move("Images", "Replacing/Images") }
+            if step > 3 { move("Restore", "Restoring") }
+            if step > 4 { move("Restoring/widgets.json", "widgets.json") }
+            if step > 5 { move("Restoring/contents.json", "contents.json"); move("Restoring/Images", "Images"); move("Restoring/Fronts", "Fronts") }
+            if step > 6 { try? files.removeItem(at: place.appendingPathComponent("Restoring")) }
+            if step < 7 { if Backup.finish(in: place) != true || !isNew(place) || !Backup.canGoBack(place) { problems.append(step) } } else if !isNew(place) { problems.append(step) }
+        }
+        check("stopped halfway, the next start finishes it \(problems)", problems.isEmpty)
+
+        // What is not right never changes anything.
+        guard let good = try? Data(contentsOf: file) else { return check("read the backup", false) }
+        let bad = folder.appendingPathComponent("slecht.widikobackup"), safe = folder.appendingPathComponent("backup-safe")
+        try? files.createDirectory(at: safe.appendingPathComponent("Images"), withIntermediateDirectories: true)
+        start(safe)
+        func refuses(_ data: Data) -> Bool { try? data.write(to: bad); return (try? Backup.prepare(bad, in: safe, screens: [here])) == nil && isOld(safe) && names(safe).isDisjoint(with: ["Restore", "Unpacking"]) }
+        var flipped = good; flipped[good.count - 5_000_000] ^= 1
+        func renamed(_ from: String, _ to: String) -> Data { var new = good; if let place = new.range(of: Data(from.utf8)) { new.replaceSubrange(place, with: Data(to.utf8)) }; return new }
+        let odd: [Data] = [Data(good.dropLast(10)), good + Data([1]), flipped, Data(), Data("hallo".utf8), Data(good.prefix(16))]
+        check("cut off, longer, damaged, empty or something else", odd.allSatisfy(refuses))
+        // The slash is written as \\/ in the list; same length, so only the name is wrong.
+        check("no file outside its folder", [renamed("foto.jpg", "..\\/x.j"), renamed("contents.json", "contentz.json"), renamed("foto.jpg", ".oto.jpg")].allSatisfy(refuses))
+        try? renamed("\"format\":1", "\"format\":9").write(to: bad)
+        var problem: Backup.Problem?
+        do { _ = try Backup.read(bad) } catch { problem = error as? Backup.Problem }
+        check("made by a newer Widiko", problem == .newer)
+        let wrong = ["", "/etc/passwd", "../widgets.json", "Images/../x", "Images/", "Images/.x", "Images/a/b", "x.json", "Images", "this-mac", "Images/a\nb"]
+        check("only its own names", ["widgets.json", "Images/a.jpg", "Fronts/b.png"].allSatisfy(Backup.isAllowed) && !wrong.contains(where: Backup.isAllowed))
+        for one in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where one.lastPathComponent.hasPrefix("backup-") || one.pathExtension == "widikobackup" { try? files.removeItem(at: one) }
+    }
+
     private static func finding() {
         let store = Store.shared, editor = Editor.shared, finder = Finder.shared, kept = store.document, chosen = editor.widgetID
         defer { store.change { $0 = kept }; editor.isEditing = false; editor.opened = []; editor.tab = .widgets; editor.widgetID = chosen }
@@ -784,6 +957,9 @@ extension SelfTest {
         layers()
         stacks()
         finding()
+        locking()
+        tasks()
+        addingReminders()
         let link = "spotify:track:4uLU6hMCjMI75M1A2tKUQC"
         check("a song of Spotify is shared as a link", Music.shared(.init(title: "A", artist: "B", id: link)).first as? URL == URL(string: "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"))
         check("another song as its name, also with a strange number", ["", "spotify:local:x", link + "/../x", link + "\n"].allSatisfy { Music.shared(.init(title: "A", artist: "B", id: $0)).first as? String == "A – B" } && Music.shared(.init(title: "A")).first as? String == "A")

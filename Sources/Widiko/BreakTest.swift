@@ -5,9 +5,10 @@ import SwiftUI
 /// `Widiko --break-test [first]`: tries to stop Widiko with what others can give it. Every number in every kind of widget gets
 /// a value that makes no sense, through a shared file and through the file with widgets, and is drawn. When Widiko
 /// stops halfway, the last line tells at what; the number in front of it plus one goes on after it.
+/// `--break-test 2/4` does the second of four parts, so that they can run next to each other.
 enum BreakTest {
     static let numbers: [Double] = [0, -1, 1e-300, 1e300, -1e300, 1e19]
-    private static var count = 0, first = 0, failures = 0
+    private static var count = 0, first = 0, failures = 0, drawn = 0, part = 0, parts = 1
 
     static func check(_ name: String, _ ok: Bool) {
         print(ok ? "ok    " : "FAILED", name)
@@ -16,9 +17,12 @@ enum BreakTest {
 
     static func run() -> Bool {
         setvbuf(stdout, nil, _IOLBF, 0)
-        if let index = CommandLine.arguments.firstIndex(of: "--break-test"), CommandLine.arguments.count > index + 1 { first = Int(CommandLine.arguments[index + 1]) ?? 0 }
+        if let index = CommandLine.arguments.firstIndex(of: "--break-test"), CommandLine.arguments.count > index + 1 {
+            let numbers = CommandLine.arguments[index + 1].split(separator: "/").compactMap { Int($0) }
+            if numbers.count == 2, numbers[1] > 0, (1...numbers[1]).contains(numbers[0]) { (part, parts) = (numbers[0] - 1, numbers[1]) } else { first = numbers.first ?? 0 }
+        }
         _ = NSApplication.shared
-        if first == 0 { others() }
+        if first == 0, part == 0 { others() }
         for kind in ElementKind.allCases {
             var widget = Widget(name: "x")
             var element = Element(kind)
@@ -30,7 +34,7 @@ enum BreakTest {
         }
         // Every way a part can look has its own calculations.
         for preset in Presets.all.map(\.id) { attack(Presets.widget(preset), preset, [1e300, 0]) }
-        print("drawn:", count)
+        print("drawn:", drawn, "of", count)
         print(failures == 0 ? "All good" : "\(failures) failed")
         return failures == 0
     }
@@ -41,7 +45,8 @@ enum BreakTest {
         for path in paths(json) {
             for value in values {
                 count += 1
-                guard count > first else { continue }
+                guard count > first, count % parts == part else { continue }
+                drawn += 1
                 let changed = set(json, path[...], value)
                 print(count, name, path.map { "\($0)" }.joined(separator: "."), value)
                 autoreleasepool {

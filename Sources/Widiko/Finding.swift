@@ -248,7 +248,10 @@ final class Finder: ObservableObject {
         "Effect": "stars snow animation sterren sneeuw bewegen",
         "Start with a theme": "dark light mode style donker licht stijl kleuren",
         "Background": "wallpaper colour window achtergrond kleur venster",
-        "Your widgets and images": "backup files folder data finder reservekopie bestanden map",
+        "Your widgets and images": "files folder data finder bestanden map",
+        "Everything in one file": "backup export save copy new mac reservekopie back-up bewaren exporteren nieuwe mac overzetten",
+        "Put a backup back": "restore import recover new mac terugzetten herstellen importeren reservekopie back-up nieuwe mac",
+        "Lock in place": "pin fix move accident slot vergrendelen vastzetten verschuiven",
         "How it works": "help tour explanation uitleg hulp rondleiding"
     ]
     private static var words: [String: String] { Dictionary(otherWords.map { (L($0.key), $0.value) }) { "\($0) \($1)" } }

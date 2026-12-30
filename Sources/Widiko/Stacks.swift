@@ -54,6 +54,8 @@ extension Array where Element == Widget {
         for widget in self { if let id = widget.stack?.id, stacks[id] == nil { stacks[id] = UUID() } }
         var all = zip(self, copies).map { old, copy in
             var copy = copy
+            // A copy next to the original has to find its own place.
+            copy.isLocked = old.isLocked && !stays
             copy.folder = old.folder.flatMap { new[$0] ?? (stays ? $0 : nil) }
             if var stack = old.stack { stack.id = stacks[stack.id] ?? UUID(); copy.stack = stack }
             return copy
@@ -135,12 +137,12 @@ final class Bundles: ObservableObject {
             let known = some.filter { before[widgets[$0].id]?.stack?.id == id }
             let changed = known.first { index in
                 guard let was = before[widgets[index].id] else { return false }
-                return !was.isAt(widgets[index]) || (was.visible, was.folder, was.stack) != (widgets[index].visible, widgets[index].folder, widgets[index].stack)
+                return !was.isAt(widgets[index]) || (was.visible, was.folder, was.stack, was.isLocked) != (widgets[index].visible, widgets[index].folder, widgets[index].stack, widgets[index].isLocked)
             }
             let leader = widgets[changed ?? known.first ?? some[0]]
             for index in some {
                 (widgets[index].centerX, widgets[index].centerY, widgets[index].screen) = (leader.centerX, leader.centerY, leader.screen)
-                (widgets[index].visible, widgets[index].folder, widgets[index].stack) = (leader.visible, leader.folder, leader.stack)
+                (widgets[index].visible, widgets[index].folder, widgets[index].stack, widgets[index].isLocked) = (leader.visible, leader.folder, leader.stack, leader.isLocked)
             }
         }
     }

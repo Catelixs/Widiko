@@ -46,7 +46,7 @@ extension Element {
         switch kind {
         case .music where isSongText || song == .waves: if gradient { all.append(color2) }
         case .music where song == .share: break
-        case .analogClock, .calendar, .gradient, .timer, .habit, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game, .folder: all.append(color2)
+        case .analogClock, .calendar, .gradient, .timer, .habit, .todo, .wheel, .palette, .music, .files, .clipboard, .plant, .pet, .game, .folder: all.append(color2)
         case .stat where isRing, .moon where moon == .picture, .agenda where reminders, .button where !showsOwnIcon, .weather where weather == .forecast && !natural || weather == .sunPath: all.append(color2)
         default: if gradient { all.append(color2) }
         }

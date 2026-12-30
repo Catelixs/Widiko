@@ -6,7 +6,7 @@ import EventKit
 final class Agenda: ObservableObject {
     static let shared = Agenda()
 
-    struct Item: Equatable, Hashable {
+    struct Item: Equatable, Hashable, Identifiable {
         var title: String
         var date: Date?
         var isAllDay = false
@@ -20,6 +20,7 @@ final class Agenda: ObservableObject {
 
     struct Source: Equatable, Identifiable {
         let id: String, title: String, isReminders: Bool
+        var canWrite = true
     }
 
     /// The calendars and the lists with reminders of this Mac, to leave some out.
@@ -35,6 +36,41 @@ final class Agenda: ObservableObject {
         guard let store = self?.store, let reminder = store.calendarItem(withIdentifier: id) as? EKReminder else { return }
         reminder.isCompleted = true
         try store.save(reminder, commit: true)
+    }
+
+    /// Added a moment ago, to scroll to.
+    @Published private(set) var newest: String?
+    /// Makes it in the Reminders app and tells what it is there. Tests put something else here.
+    lazy var create: (String, String, [String]) throws -> Item? = { [weak self] title, list, hidden in
+        guard let store = self?.store else { return nil }
+        let all = store.calendars(for: .reminder).filter(\.allowsContentModifications), usual = store.defaultCalendarForNewReminders()
+        // Never in a list this widget does not show: it would be gone at once.
+        guard let place = all.first(where: { $0.calendarIdentifier == list && !hidden.contains(list) }) ?? all.first(where: { $0.calendarIdentifier == usual?.calendarIdentifier && !hidden.contains($0.calendarIdentifier) })
+            ?? all.first(where: { !hidden.contains($0.calendarIdentifier) }) else { return nil }
+        let reminder = EKReminder(eventStore: store)
+        (reminder.title, reminder.calendar) = (title, place)
+        try store.save(reminder, commit: true)
+        return Item(title: title, isAllDay: true, colour: place.color.hex, id: reminder.calendarItemIdentifier, calendar: place.calendarIdentifier)
+    }
+
+    /// Every line is one. False when it did not work.
+    func add(_ text: String, to list: String, without hidden: [String]) -> Bool {
+        for line in TaskItem.lines(text).prefix(50) {
+            do {
+                guard let item = try create(line, list, hidden) else {
+                    Store.shared.message = L("There is no list for new reminders. Make one in the Reminders app.")
+                    return false
+                }
+                if !reminders.contains(where: { $0.id == item.id }) { reminders.append(item) }
+                newest = item.id
+                forget(.reminder)
+            } catch {
+                Store.shared.message = L("This reminder could not be added: %@", error.localizedDescription)
+                return false
+            }
+        }
+        refresh()
+        return true
     }
 
     @Published private(set) var events: [Item] = []
@@ -64,7 +100,7 @@ final class Agenda: ObservableObject {
     }
 
     static var sampleReminders: [Item] {
-        [L("Buy groceries"), L("Water the plants"), L("Call the garage"), L("Plan the weekend")].map { Item(title: $0, colour: "#4F9DFF") }
+        [L("Buy groceries"), L("Water the plants"), L("Call the garage"), L("Plan the weekend")].map { Item(title: $0, colour: "#4F9DFF", id: $0) }
     }
 
     func setActive(_ types: Set<EKEntityType>) {
@@ -191,7 +227,7 @@ final class Agenda: ObservableObject {
         guard let store else { return }
         checkPermissions(active)
         let found = [(EKEntityType.event, false), (.reminder, true)].filter { active.contains($0.0) && !refused.contains($0.0) }
-            .flatMap { type, isReminders in store.calendars(for: type).map { Source(id: $0.calendarIdentifier, title: $0.title, isReminders: isReminders) } }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            .flatMap { type, isReminders in store.calendars(for: type).map { Source(id: $0.calendarIdentifier, title: $0.title, isReminders: isReminders, canWrite: $0.allowsContentModifications) } }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         if found != sources { sources = found }
         if active.contains(.event), !refused.contains(.event) {
             let number = question(.event)
@@ -206,12 +242,13 @@ final class Agenda: ObservableObject {
         if active.contains(.reminder), !refused.contains(.reminder) {
             let number = question(.reminder)
             store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { [weak self] all in
-                let found = (all ?? []).map { reminder in
+                // Without a date: the newest last, where it was typed.
+                let found = (all ?? []).sorted { ($0.creationDate ?? .distantPast) < ($1.creationDate ?? .distantPast) }.map { reminder in
                     Item(title: reminder.title ?? "", date: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) },
                          isAllDay: reminder.dueDateComponents?.hour == nil, colour: reminder.calendar?.color.hex ?? "#4F9DFF", id: reminder.calendarItemIdentifier, calendar: reminder.calendar?.calendarIdentifier ?? "")
                 }
-                .sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }.prefix(100)
-                DispatchQueue.main.async { self?.answer(number, .reminder, Array(found)) }
+                let dated = found.filter { $0.date != nil }.sorted { $0.date! < $1.date! }, rest = found.filter { $0.date == nil }
+                DispatchQueue.main.async { self?.answer(number, .reminder, Array(dated.prefix(300)) + rest.suffix(300)) }
             }
         }
     }

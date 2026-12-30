@@ -28,6 +28,7 @@ extension ElementKind {
         case .note: return L("Click it and type. Your text stays on your desktop.")
         case .timer: return L("Work for a while, then a break. Click to start or to pause.")
         case .habit: return L("Tick off what you want to do every day, and see how many days in a row you did it.")
+        case .todo: return L("Type what you have to do, and click a task to tick it off.")
         case .wheel: return L("Cannot choose? Fill in the choices and click to let it spin.")
         case .palette: return L("Picks a colour from anywhere on your screen. Click a colour to copy its code.")
         case .music: return L("What Apple Music or Spotify plays now, with buttons to pause or skip.")

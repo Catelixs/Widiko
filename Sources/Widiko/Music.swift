@@ -64,7 +64,7 @@ final class Music: ObservableObject {
     /// Tests put something else here, so they never touch a player.
     var readCover: (MusicPlayer, Track) -> Cover = Music.readCover
 
-    static let sample = Track(title: "Clair de lune", artist: "Claude Debussy", album: "Suite bergamasque", isPlaying: true)
+    static let sample = Track(title: "Clair de lune", artist: "Laor bidonanis IV", album: "Suite bergamasque", isPlaying: true)
 
     /// Which one a widget is about.
     func player(_ wish: MusicPlayer) -> MusicPlayer {

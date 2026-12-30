@@ -540,6 +540,7 @@ enum SelfTest {
         damage(folder)
         saving(folder)
         sharing(folder)
+        backups(folder)
         closeAtHand(folder)
         rearranging()
 
@@ -896,7 +897,7 @@ enum MouseTest {
             for letter in text.map(String.init) {
                 for kind in [NSEvent.EventType.keyDown, .keyUp] {
                     guard let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (target ?? window).windowNumber,
-                                                       context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: 0) else { continue }
+                                                       context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: letter == "\r" ? 36 : 0) else { continue }
                     NSApp.postEvent(event, atStart: false)
                 }
             }
@@ -985,6 +986,12 @@ enum MouseTest {
             }, {}),
             ({ onDesktop(0, 60, 85) }, { check("a click on the words ticks off a reminder", Agenda.shared.ticked == ["Twee"]) }),
             ({ onDesktop(0, 28, 85) }, { check("a click on the circle takes it back", Agenda.shared.ticked.isEmpty && Agenda.shared.reminders.count == 2) }),
+            // The line below it takes the keyboard; the made-up answer is no real reminder.
+            ({ Agenda.shared.create = { title, _, _ in Agenda.Item(title: title, colour: "", id: title) }; onDesktop(0, 120, 113) }, { type("Drie\r", Desktop.shared.panel(store.document.widgets[0].id)) }),
+            ({}, { check("type a reminder on the desktop", Agenda.shared.reminders.last?.title == "Drie") }),
+            ({ store.change { $0.widgets = [Presets.widget("To-do list").copied()] } }, {}),
+            ({ onDesktop(0, 120, 56) }, { type("Brood\r", Desktop.shared.panel(store.document.widgets[0].id)) }),
+            ({ onDesktop(0, 60, 56) }, { check("type a task and tick it off", Live.shared.tasks(store.document.widgets[0].elements[1].id).map(\.isDone) == [true]) }),
             ({ store.change { $0.widgets = ["Note", "Focus timer", "Habits", "Wheel of choices", "Month calendar"].map { Presets.widget($0).copied() } } }, {
                 check("widgets to click are above the desktop icons, others below", store.document.widgets.allSatisfy { widget in
                     guard let panel = Desktop.shared.panel(widget.id) else { return false }

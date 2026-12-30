@@ -317,7 +317,7 @@ final class WidgetPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
-        // Only a note takes the keyboard, and Widiko does not come to the front for it.
+        // Only what you type in takes the keyboard, and Widiko does not come to the front for it.
         becomesKeyOnlyIfNeeded = true
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         hosting.sizingOptions = []
@@ -331,7 +331,7 @@ final class WidgetPanel: NSPanel {
         grip.panel = self
     }
 
-    override var canBecomeKey: Bool { widget?.elements.contains { $0.kind == .note } == true && !ignoresMouseEvents }
+    override var canBecomeKey: Bool { widget?.elements.contains(where: \.takesKeys) == true && !ignoresMouseEvents }
 
     override func sendEvent(_ event: NSEvent) {
         // Escape: done writing.
@@ -498,6 +498,12 @@ private final class GripView: NSView {
             line.fill()
         }
         line.stroke()
+        if widget?.isLocked == true {
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(ovalIn: corner.insetBy(dx: -1, dy: -1)).fill()
+            Self.lock?.draw(in: corner.insetBy(dx: 4, dy: 3))
+            return context.restoreGState()
+        }
         // Together they can only be moved.
         guard !isInGroup else { return context.restoreGState() }
         let dot = NSBezierPath(ovalIn: corner.insetBy(dx: 2, dy: 2))
@@ -523,7 +529,10 @@ private final class GripView: NSView {
 
     private static let arrows = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 9, weight: .bold).applying(.init(paletteColors: [.white])))
 
+    private static let lock = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .bold).applying(.init(paletteColors: [.white])))
+
     override func resetCursorRects() {
+        guard widget?.isLocked != true else { return addCursorRect(bounds, cursor: .arrow) }
         addCursorRect(bounds.insetBy(dx: Desktop.margin - 3, dy: Desktop.margin - 3), cursor: .openHand)
         // Cursors only know upright rectangles.
         addCursorRect(corner.applying(turned), cursor: .crosshair)
@@ -531,7 +540,7 @@ private final class GripView: NSView {
     }
 
     private func hold(at place: NSPoint) -> Hold {
-        if isInGroup { return .move }
+        if isInGroup || widget?.isLocked == true { return .move }
         let point = place.applying(turned.inverted())
         if turner.insetBy(dx: -3, dy: -3).contains(point) { return .turn }
         return corner.insetBy(dx: -6, dy: -6).contains(point) ? .resize : .move
@@ -549,6 +558,8 @@ private final class GripView: NSView {
             return
         }
         if hold == .move { choose(widget.id, adds: adds) }
+        // Clicking chooses it, dragging does nothing.
+        if widget.isLocked { return start = nil }
         start = (NSEvent.mouseLocation, Desktop.frame(of: widget), widget, hold)
     }
 
@@ -612,7 +623,7 @@ private final class GripView: NSView {
         guard let window, let widget = panel?.widget else { return }
         (last, together, leaves) = (nil, nil, false)
         if hold(at: convert(window.convertPoint(fromScreen: from), from: nil)) == .move { choose(widget.id, adds: keys.contains(.shift)) }
-        start = (from, Desktop.frame(of: widget), widget, hold(at: convert(window.convertPoint(fromScreen: from), from: nil)))
+        start = widget.isLocked ? nil : (from, Desktop.frame(of: widget), widget, hold(at: convert(window.convertPoint(fromScreen: from), from: nil)))
         to.forEach { drag(to: $0, keys) }
         drop()
     }
@@ -671,6 +682,7 @@ private final class GripView: NSView {
             add(L("Hide"), #selector(hide))
             add(L("Make a stack"), #selector(makeStack))
             add(L("Put in a folder"), #selector(putInFolder))
+            add(areLocked ? L("Unlock") : L("Lock in place"), #selector(lockOrNot))
             menu.addItem(.separator())
             add(L("Remove"), #selector(remove))
             return menu
@@ -685,7 +697,8 @@ private final class GripView: NSView {
         }
         let turning = NSMenuItem(title: L("Rotate"), action: nil, keyEquivalent: "")
         turning.submenu = turns
-        menu.addItem(turning)
+        if panel?.widget?.isLocked != true { menu.addItem(turning) }
+        add(panel?.widget?.isLocked == true ? L("Unlock") : L("Lock in place"), #selector(lockOrNot))
         if let id = panel?.widget?.id {
             for (title, action, up) in [(L("Bring forward"), #selector(forward), true), (L("Send backward"), #selector(backward), false)] {
                 // Grey when there is nothing to pass.
@@ -728,6 +741,8 @@ private final class GripView: NSView {
     }
 
     @objc private func lineUp(_ item: NSMenuItem) { LineUp.allCases[item.tag].use(desktop.picked) }
+    private var areLocked: Bool { Store.shared.document.widgets.allSatisfy { !desktop.picked.contains($0.id) || $0.isLocked } }
+    @objc private func lockOrNot() { if isInGroup { Editor.shared.lock(desktop.picked, !areLocked) } else if let widget = panel?.widget { Editor.shared.lock([widget.id], !widget.isLocked) } }
     @objc private func makeStack() { Editor.shared.makeStack(desktop.picked) }
     @objc private func putInFolder() { Editor.shared.putInFolder(desktop.picked) }
     @objc private func leaveFolder() { if let id = panel?.widget?.id { Editor.shared.leaveFolder(id) } }

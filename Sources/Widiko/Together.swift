@@ -17,7 +17,7 @@ struct Cluster: Equatable {
     var whole: CGRect { places.values.dropFirst().reduce(places.values.first ?? .zero) { $0.union($1) } }
 
     init(_ ids: Set<UUID>) {
-        places = Dictionary(Desktop.present(Store.shared.document.widgets).filter { ids.contains($0.id) && $0.visible }.map { ($0.id, Desktop.frame(of: $0)) }) { first, _ in first }
+        places = Dictionary(Desktop.present(Store.shared.document.widgets).filter { ids.contains($0.id) && $0.visible && !$0.isLocked }.map { ($0.id, Desktop.frame(of: $0)) }) { first, _ in first }
     }
 
     init(places: [UUID: CGRect]) { self.places = places }
@@ -38,7 +38,7 @@ struct Cluster: Equatable {
         let shown = Dictionary(Desktop.present(Store.shared.document.widgets).map { ($0.id, $0.scale) }) { first, _ in first }
         Store.shared.change(group: group, within: group == nil ? 1 : .infinity) { document in
             for index in document.widgets.indices {
-                guard let place = places[document.widgets[index].id] else { continue }
+                guard !document.widgets[index].isLocked, let place = places[document.widgets[index].id] else { continue }
                 document.widgets[index].scale = shown[document.widgets[index].id] ?? document.widgets[index].scale
                 Desktop.place(&document.widgets[index], at: place)
             }
@@ -133,7 +133,7 @@ extension Editor {
 
     /// All of them a little larger or smaller, each around its own middle.
     func scale(_ ids: Set<UUID>, by factor: Double) {
-        store.changeWidgets(ids, group: "scale") { $0.scale = min(max($0.scale * factor, $0.scaleRange.lowerBound), max($0.scaleRange.lowerBound, $0.scaleRange.upperBound)) }
+        store.changeWidgets(ids.subtracting(store.document.widgets.filter(\.isLocked).map(\.id)), group: "scale") { $0.scale = min(max($0.scale * factor, $0.scaleRange.lowerBound), max($0.scaleRange.lowerBound, $0.scaleRange.upperBound)) }
     }
 }
 
@@ -192,6 +192,8 @@ struct SeveralMenu: View {
         Button(L("Duplicate")) { editor.duplicate(ids) }
         Button(L("Hide")) { editor.store.changeWidgets(ids) { $0.visible = false } }
         BundleButtons(ids: ids, editor: editor)
+        let isLocked = editor.store.document.widgets.allSatisfy { !ids.contains($0.id) || $0.isLocked }
+        Button(isLocked ? L("Unlock") : L("Lock in place")) { editor.lock(ids, !isLocked) }
         Divider()
         Button(L("Remove")) { editor.remove(ids) }
     }
@@ -211,6 +213,8 @@ struct SeveralWidgets: View {
                 Note(L("Drag one and they all move. Click with Shift to add one or to leave one out."))
             }
             SwitchRow(L("Show on desktop"), Binding(get: { shown == widgets.count }, set: { on in store.changeWidgets(ids) { $0.visible = on } }))
+            SwitchRow(L("Lock in place"), Binding(get: { widgets.allSatisfy(\.isLocked) }, set: { editor.lock(ids, $0) }))
+                .help(L("Then it cannot be moved, resized or rotated by accident. Clicking in it still works."))
             SettingsGroup(L("Position")) {
                 Text(L("In line with each other"))
                 HStack(spacing: 4) {
@@ -221,7 +225,7 @@ struct SeveralWidgets: View {
                 Row(L("Same space between")) { HStack(spacing: 4) { ForEach([LineUp.beside, .below], id: \.self) { button($0, ids) } } }
                     .blocked(shown > 2 ? nil : L("Choose three or more widgets for this."))
             }
-            .disabled(shown < 2)
+            .disabled(shown < 2).blocked(widgets.allSatisfy(\.isLocked) ? L("These widgets are locked in place.") : nil)
             VStack(alignment: .leading, spacing: 8) {
                 Heading(L("In one place"))
                 Note(L("In a stack you scroll through them. A folder opens and closes with a click."))
@@ -230,9 +234,9 @@ struct SeveralWidgets: View {
             Row(L("Size")) {
                 HStack(spacing: 4) {
                     Button { editor.scale(ids, by: 1 / 1.08) } label: { Image(systemName: "minus").frame(width: 22, height: 14) }.accessibilityLabel(L("%@: less", L("Size")))
-                        .disabled(widgets.allSatisfy { $0.scale <= $0.scaleRange.lowerBound })
+                        .disabled(widgets.allSatisfy { $0.isLocked || $0.scale <= $0.scaleRange.lowerBound })
                     Button { editor.scale(ids, by: 1.08) } label: { Image(systemName: "plus").frame(width: 22, height: 14) }.accessibilityLabel(L("%@: more", L("Size")))
-                        .disabled(widgets.allSatisfy { $0.scale >= $0.scaleRange.upperBound })
+                        .disabled(widgets.allSatisfy { $0.isLocked || $0.scale >= $0.scaleRange.upperBound })
                 }
             }
             VStack(alignment: .leading, spacing: 10) {

@@ -59,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // Never quietly: someone would think it was all gone.
         let damaged = [(Live.shared.isDamaged, L("your notes, habits and other contents")), (Desktops.shared.isDamaged, L("your profiles")), (SavedSteps.shared.isDamaged, L("your saved steps")), (settings.isDamaged, L("the settings of Widiko"))].filter(\.0).map(\.1)
         if !damaged.isEmpty, store.message == nil { store.message = L("Could not be read: %@. A copy of the file was kept.", damaged.joined(separator: ", ")) }
+        if let isBack = Backup.result, store.message == nil { store.message = isBack ? L("Your widgets were put back.") : L("The backup could not be put back. You have everything you had before.") }
         if settings.values.knowsBasics { Editor.shared.widgetID = store.document.widgets.first?.id }
         Desktop.shared.onEdit = { [weak self] id in
             Editor.shared.widgetID = id

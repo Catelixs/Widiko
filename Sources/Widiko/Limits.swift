@@ -211,6 +211,7 @@ struct Limits {
         case .agenda: high = min(e.height / 2 / (e.reminders || !e.showsWhen ? 1.75 : 2.7) / e.rowSpace, e.width / 11)
         case .note: high = min(e.height / 3.5, e.width / 7)
         case .button: high = min(e.height * (e.labelBeside ? 0.6 : 0.26), Self.fitting(e.text, e, CGSize(width: e.labelBeside ? max(10, e.width - e.height) : e.width, height: e.height), lines: 1))
+        case .todo: high = min(e.height / 2 / 1.75 / e.rowSpace, e.width / 11)
         case .habit: high = min(e.height / 1.5, e.width / 13)
         case .wheel: high = side * 0.11
         case .palette: high = min(e.height / 5, e.width / 9.5)

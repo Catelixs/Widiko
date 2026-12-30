@@ -15,7 +15,7 @@ extension Widget {
     /// Another widget in the same place, with the same player.
     func exchanged(for other: Widget) -> Widget {
         var new = other.copied()
-        (new.id, new.centerX, new.centerY, new.screen, new.scale, new.visible, new.isBehind, new.rotation, new.isLifted, new.stack, new.folder) = (id, centerX, centerY, screen, scale, visible, isBehind, rotation, isLifted, stack, folder)
+        (new.id, new.centerX, new.centerY, new.screen, new.scale, new.visible, new.isBehind, new.rotation, new.isLifted, new.stack, new.folder, new.isLocked) = (id, centerX, centerY, screen, scale, visible, isBehind, rotation, isLifted, stack, folder, isLocked)
         if let player = elements.first(where: { $0.kind == .music })?.player { for index in new.elements.indices where new.elements[index].kind == .music { new.elements[index].player = player } }
         return new
     }
@@ -92,7 +92,8 @@ struct DesktopMenu: ViewModifier {
                     (Editor.shared.widgetID, Editor.shared.tab, Editor.shared.isEditing) = (widget.id, .widgets, true)
                     (NSApp.delegate as? AppDelegate)?.openWindow()
                 }
-                TurnMenu(widget: widget)
+                if !widget.isLocked { TurnMenu(widget: widget) }
+                LockMenu(widget: widget)
                 VersionMenu(widget: widget)
                 Button(L("Keep as my own widget")) { Editor.shared.keep(widget) }
                 if widget.folder != nil { Button(L("Take out of the folder")) { Editor.shared.leaveFolder(widget.id) } }

@@ -422,9 +422,9 @@ final class Planner: ObservableObject {
         // The colours are looked for elsewhere, and this is called again when they are there.
         guard wallpaper.source(on: key) == nil || wallpaper.looked.contains(key) else { return isLooking = true }
         isLooking = false
-        let kept = keepsOwn && goal != .own ? Self.here(screen) : [], own = goal == .own ? Self.here(screen).filter { $0.folder == nil } : []
+        let kept = keepsOwn && goal != .own ? Self.here(screen) : [], own = goal == .own ? Self.here(screen).filter { $0.folder == nil && !$0.isLocked } : [], locked = goal == .own ? Self.here(screen).filter(\.isLocked) : []
         if goal == .own, own.isEmpty { return ideas = [] }
-        ideas = Arranger(key: key, frame: screen.frame, visible: screen.visibleFrame, clock: Neighbour.shared.clockAreas(on: screen), taken: kept.map(Desktop.frame), hasClock: kept.contains { $0.elements.contains { $0.kind == .time || $0.kind == .analogClock } }, present: Set(kept.map(\.preset)),
+        ideas = Arranger(key: key, frame: screen.frame, visible: screen.visibleFrame, clock: Neighbour.shared.clockAreas(on: screen), taken: (kept + locked).map(Desktop.frame), hasClock: kept.contains { $0.elements.contains { $0.kind == .time || $0.kind == .analogClock } }, present: Set(kept.map(\.preset)),
                          scene: wallpaper.scenes[key], focus: found[key]?.focus, own: own).ideas(goal, amount)
     }
 
