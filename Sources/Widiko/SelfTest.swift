@@ -801,6 +801,24 @@ enum Snapshots {
             ("9a-small-gallery", { editor.isEditing = false; editor.tab = .gallery }),
             ("9b-empty", { editor.tab = .widgets; window?.setContentSize(NSSize(width: 1120, height: 728));  look(.standard); Store.shared.change { $0.widgets = [] } })
         ]
+        // Several widgets in one place, the list of tasks, the search for settings and the backup.
+        let ids = { Store.shared.document.widgets.map(\.id) }, finder = Finder.shared
+        func find(_ words: String) { editor.tab = .widgets; finder.open(); finder.query = words }
+        let grouped: [(String, () -> Void)] = [
+            ("9c-stack", { editor.tab = .widgets; look(.standard); Store.shared.change { $0.widgets = [] }; for name in ["Clock with date", "Weather now", "To-do list", "Month calendar"] { editor.add(Presets.widget(name)) }; editor.isEditing = false; editor.makeStack(Set(ids().prefix(2))) }),
+            ("9c-stack-one", { editor.widgetID = ids()[0] }),
+            ("9c-folder", { editor.putInFolder(Set(ids().suffix(2))) }),
+            ("9c-folder-open", { if let tile = Store.shared.document.widgets.first(where: \.isFolder) { editor.widgetID = tile.id; if !Bundles.shared.open.contains(tile.id) { Bundles.shared.toggle(tile.id) } } }),
+            ("9c-todo-edit", { let id = Store.shared.document.widgets.first { $0.elements.contains { $0.kind == .todo } }?.id; editor.widgetID = id; editor.isEditing = true; if let part = editor.widget?.elements.first(where: { $0.kind == .todo }) { Live.shared.addTasks(L("Buy groceries") + "\n" + L("Water the plants"), part.id); editor.elementID = part.id } }),
+            ("9c-find", { editor.isEditing = false; find("") }),
+            ("9c-find-shadow", { find(L("Shadow")) }),
+            ("9c-find-nothing", { find("qqq") }),
+            ("9c-find-lock", { find("slot") }),
+            ("9c-find-backup", { find("backup") }),
+            ("9c-backup", { finder.goToChosen() }),
+            ("9c-backup-2", {})
+        ]
+        if ProcessInfo.processInfo.environment["WIDIKO_PAGES"] == "grouped" { steps = grouped } else { steps += grouped }
         func next() {
             guard !steps.isEmpty else { return NSApp.terminate(nil) }
             let (name, step) = steps.removeFirst()
@@ -808,7 +826,7 @@ enum Snapshots {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 capture(window?.contentView, folder.appendingPathComponent(name + ".png"))
                 // Also on the desktop itself: a GIF that moves, and what is behind the landscape.
-                if name.hasPrefix("1b-photos") || name == "1f-versions" || name.hasPrefix("1b-behind") || name.hasPrefix("3d-moving") || name.hasSuffix("-edit") && name.hasPrefix("1f"), let id = editor.widgetID { capture(Desktop.shared.panel(id)?.contentView, folder.appendingPathComponent(name + "-panel.png")) }
+                if name.hasPrefix("1b-photos") || name == "1f-versions" || name.hasPrefix("1b-behind") || name.hasPrefix("3d-moving") || name.hasSuffix("-edit") && name.hasPrefix("1f") || name.hasPrefix("9c-stack") || name.hasPrefix("9c-folder") || name.hasPrefix("9c-todo"), let id = editor.widgetID { capture(Desktop.shared.panel(id)?.contentView, folder.appendingPathComponent(name + "-panel.png")) }
                 // A list that is open is a window of its own.
                 if editor.isAdding { capture(popover?.contentView, folder.appendingPathComponent(name + "-list.png")) }
                 next()

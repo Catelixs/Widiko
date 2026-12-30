@@ -795,15 +795,29 @@ extension SelfTest {
         defer { Store.shared.message = message }
         var made: [String] = []
         agenda.create = { title, list, _ in made.append(title + list); return Agenda.Item(title: title, colour: "", id: "\(made.count)") }
-        check("type a reminder", agenda.add(" Brood ", to: "A", without: []) && made == ["BroodA"] && agenda.reminders.map(\.title) == ["Brood"] && agenda.newest == "1")
-        check("several lines are several", agenda.add("Melk\nKaas", to: "", without: []) && agenda.reminders.count == 3)
-        check("nothing typed adds nothing", agenda.add("  ", to: "", without: []) && made.count == 3)
+        check("type a reminder", agenda.add(" Brood ", to: "A", without: []).isEmpty && made == ["BroodA"] && agenda.reminders.map(\.title) == ["Brood"] && agenda.newest == "1")
+        check("several lines are several", agenda.add("Melk\nKaas", to: "", without: []).isEmpty && agenda.reminders.count == 3)
+        check("nothing typed adds nothing", agenda.add("  ", to: "", without: []).isEmpty && made.count == 3)
         Store.shared.message = nil
         agenda.create = { _, _, _ in nil }
-        check("no list to put it in: told, and the words stay", !agenda.add("x", to: "", without: []) && Store.shared.message != nil && agenda.reminders.count == 3)
+        check("no list to put it in: told, and the words stay", agenda.add("x", to: "", without: []) == "x" && Store.shared.message != nil && agenda.reminders.count == 3)
         Store.shared.message = nil
         agenda.create = { _, _, _ in throw CocoaError(.fileWriteNoPermission) }
-        check("not allowed: told as well", !agenda.add("x", to: "", without: []) && Store.shared.message != nil)
+        check("not allowed: told as well", agenda.add("x", to: "", without: []) == "x" && Store.shared.message != nil)
+        // One of several fails: entering what stays in the line again makes nothing twice.
+        var (list, isBroken) = ([String](), true)
+        agenda.create = { title, _, _ in
+            if title == "3", isBroken { throw CocoaError(.fileWriteUnknown) }
+            list.append(title)
+            return Agenda.Item(title: title, colour: "", id: "again" + title)
+        }
+        let stays = agenda.add("1\n2\n3\n4", to: "", without: [])
+        isBroken = false
+        let after = agenda.add(stays, to: "", without: [])
+        check("trying again makes no reminder twice \(list)", stays == "3\n4" && list == ["1", "2", "3", "4"] && after.isEmpty)
+        list = []
+        let many = agenda.add((1...60).map { "nr \($0)" }.joined(separator: "\n"), to: "", without: [])
+        check("more than fifty: the rest stays in the line", list.count == 50 && TaskItem.lines(many) == (51...60).map { "nr \($0)" })
     }
 
     static func backups(_ folder: URL) {
@@ -862,6 +876,31 @@ extension SelfTest {
         }
         check("stopped halfway, the next start finishes it \(problems)", problems.isEmpty)
 
+        // One file does not want to move: then it is as it was, and the next start does not try again.
+        var stuck: [String] = []
+        for name in ["Restore/widgets.json", "Restore/contents.json", "Restore/Images", "desktops.json"] {
+            let place = folder.appendingPathComponent("backup-stuck-" + name.replacingOccurrences(of: "/", with: "-"))
+            try? files.createDirectory(at: place.appendingPathComponent("Images"), withIntermediateDirectories: true)
+            start(place)
+            try? Backup.prepare(file, in: place, screens: [screen])
+            try? files.setAttributes([.immutable: true], ofItemAtPath: place.appendingPathComponent(name).path)
+            let result = Backup.finish(in: place), isBack = isOld(place), next = Backup.finish(in: place)
+            if result != false || !isBack || next != nil || !isOld(place) { stuck.append(name) }
+            for case let one as URL in files.enumerator(at: place, includingPropertiesForKeys: nil) ?? .init() { try? files.setAttributes([.immutable: false], ofItemAtPath: one.path) }
+        }
+        check("cannot be put back: everything is as it was \(stuck)", stuck.isEmpty)
+        // Not on and not back either, and Widiko made a new file meanwhile: the backup still comes back whole.
+        let half = folder.appendingPathComponent("backup-halfway")
+        try? files.createDirectory(at: half.appendingPathComponent("Images"), withIntermediateDirectories: true)
+        start(half)
+        try? Backup.prepare(file, in: half, screens: [screen])
+        try? files.moveItem(at: half.appendingPathComponent("Restore"), to: half.appendingPathComponent("Restoring"))
+        try? files.createDirectory(at: half.appendingPathComponent("Replacing"), withIntermediateDirectories: true)
+        for name in ["widgets.json", "desktops.json", "Images"] { try? files.moveItem(at: half.appendingPathComponent(name), to: half.appendingPathComponent("Replacing/" + name)) }
+        write(#"{"notes":{"b":"tussendoor"}}"#, half.appendingPathComponent("contents.json"))
+        let whole = Backup.finish(in: half) == true && isNew(half), kept = names(half.appendingPathComponent("Before restoring"))
+        check("a file made in between does not stay in the way, and is kept", whole && kept.contains { $0.hasSuffix(" contents.json") } && (try? Backup.goBack(in: half)) != nil && Backup.finish(in: half) == true && isOld(half))
+
         // What is not right never changes anything.
         guard let good = try? Data(contentsOf: file) else { return check("read the backup", false) }
         let bad = folder.appendingPathComponent("slecht.widikobackup"), safe = folder.appendingPathComponent("backup-safe")
@@ -898,7 +937,7 @@ extension SelfTest {
         let store = Store.shared, editor = Editor.shared, finder = Finder.shared, kept = store.document, chosen = editor.widgetID
         defer { store.change { $0 = kept }; editor.isEditing = false; editor.opened = []; editor.tab = .widgets; editor.widgetID = chosen }
         check("other words belong to titles that exist", Finder.otherWords.keys.allSatisfy { Translations.dutch[$0] != nil })
-        var slowest = (0.0, "")
+        var slowest = (0.0, ""), titles: Set<String> = []
         func all(_ widget: Widget?) -> [Finder.Item] {
             Finder.pages(for: widget).flatMap { page -> [Finder.Item] in
                 let start = Date(), items = Finder.items(on: page, of: widget), took = Date().timeIntervalSince(start)
@@ -912,6 +951,7 @@ extension SelfTest {
             store.change { $0.widgets = [widget] }
             editor.widgetID = widget.id
             let before = store.document, items = all(widget)
+            check("backup, back-up and lock are found (\(language))", ["backup", "back-up"].allSatisfy { Finder.results($0, in: items).count >= 2 } && Finder.results("slot", in: items).contains { $0.title == L("Lock in place") })
             check("looking changes nothing (\(language))", store.document == before && editor.opened.isEmpty && !editor.isEditing)
             check("every place is there once (\(language))", Set(items.map(\.id)).count == items.count && Set(items.map { "\($0.page) \($0.title) \($0.path)" }).count == items.count && items.count > 60)
             func first(_ query: String) -> Finder.Item? { Finder.results(query, in: items).first }
@@ -936,8 +976,11 @@ extension SelfTest {
         check("every kind of part has settings to find", ElementKind.allCases.allSatisfy { kind in
             var widget = Widget(name: "")
             widget.elements = [Presets.fresh(kind, in: widget)]
+            for page in Finder.pages(for: widget) { titles.formUnion(Finder.items(on: page, of: widget).map(\.title)) }
             return !Finder.items(on: .part(widget.elements[0].id, .place), of: widget).isEmpty && !Finder.items(on: .part(widget.elements[0].id, .look), of: widget).isEmpty
         })
+        let lost = Finder.otherWords.keys.filter { !titles.contains(L($0)) }.sorted()
+        check("everything with other words can be found \(lost)", lost.isEmpty)
         print("      slowest page to read:", Int(slowest.0 * 1000), "ms", slowest.1)
     }
 

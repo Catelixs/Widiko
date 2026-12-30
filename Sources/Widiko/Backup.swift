@@ -180,6 +180,8 @@ enum Backup {
     static let keptFor: TimeInterval = 30 * 86_400
     /// What the last start did, to tell it.
     private(set) static var result: Bool?
+    /// It could not go on and not go back either: the next start tries again.
+    private(set) static var isHalfway = false
 
     static func canGoBack(_ support: URL = AppInfo.support) -> Bool { FileManager.default.fileExists(atPath: support.appendingPathComponent(Place.before + "/widgets.json").path) }
 
@@ -207,7 +209,14 @@ enum Backup {
                 for name in all where exists(name) { try files.moveItem(at: place(name), to: old.appendingPathComponent(name)) }
                 try files.moveItem(at: place(Place.ready), to: place(Place.arriving))
             }
-            for name in all where exists(Place.arriving + "/" + name) && !exists(name) { try files.moveItem(at: place(Place.arriving + "/" + name), to: place(name)) }
+            for name in all where exists(Place.arriving + "/" + name) {
+                // Made after a start that could not finish this: it goes along with the old ones.
+                if exists(name) {
+                    try files.createDirectory(at: old, withIntermediateDirectories: true)
+                    try files.moveItem(at: place(name), to: old.appendingPathComponent("\(UUID().uuidString) \(name)"))
+                }
+                try files.moveItem(at: place(Place.arriving + "/" + name), to: place(name))
+            }
             try? files.removeItem(at: place(Place.arriving))
             if exists(Place.leaving) {
                 try? files.removeItem(at: place(Place.before))
@@ -217,10 +226,18 @@ enum Backup {
             result = true
         } catch {
             NSLog("Backup could not be put back: %@ %d", (error as NSError).domain, (error as NSError).code)
-            // Still on the way out: then all of it comes back.
-            if !exists(Place.arriving) {
+            // Already on the way in: what is new goes out again. Stopped here, the next start still knows where it was.
+            if exists(Place.arriving) {
+                for name in all where exists(name) && !exists(Place.arriving + "/" + name) { try? files.moveItem(at: place(name), to: place(Place.arriving + "/" + name)) }
+                if !all.contains(where: exists) { try? files.moveItem(at: place(Place.arriving), to: place(Place.ready)) }
+            }
+            isHalfway = exists(Place.arriving)
+            // All of the old comes back.
+            if !isHalfway {
                 for name in all where !exists(name) { try? files.moveItem(at: old.appendingPathComponent(name), to: place(name)) }
-                try? files.removeItem(at: place(Place.ready))
+                // Another name first: half of it must never be put back.
+                try? files.moveItem(at: place(Place.ready), to: place(Place.unpacking))
+                try? files.removeItem(at: place(Place.unpacking))
                 if ((try? files.contentsOfDirectory(atPath: old.path)) ?? []).isEmpty { try? files.removeItem(at: old) }
             }
             result = false

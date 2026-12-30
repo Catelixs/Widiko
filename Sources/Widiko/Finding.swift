@@ -166,7 +166,8 @@ final class Finder: ObservableObject {
         return ranked.sorted { ($0.rank, $0.index) < ($1.rank, $1.index) }.prefix(most).map(\.item)
     }
 
-    private static func plain(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+    /// Also "backup" and "back-up" are the same.
+    private static func plain(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "-", with: "") }
 
     // MARK: Going there
 
@@ -317,13 +318,12 @@ struct FinderPanel: View {
                             .background(RoundedRectangle(cornerRadius: 7).fill(isChosen ? style.accentColor : .clear)).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityLabel("\(item.title), \(item.path)").accessibilityAddTraits(isChosen ? .isSelected : [])
-                        .id(index)
                     }
                 }
                 .padding(6)
             }
             .frame(height: min(Double(results.count) * 44 + 12, 364))
-            .onChange(of: finder.chosen) { rows.scrollTo($0) }
+            .onChange(of: finder.chosen) { if results.indices.contains($0) { rows.scrollTo(results[$0].id) } }
         }
     }
 

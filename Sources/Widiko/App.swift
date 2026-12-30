@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // Never quietly: someone would think it was all gone.
         let damaged = [(Live.shared.isDamaged, L("your notes, habits and other contents")), (Desktops.shared.isDamaged, L("your profiles")), (SavedSteps.shared.isDamaged, L("your saved steps")), (settings.isDamaged, L("the settings of Widiko"))].filter(\.0).map(\.1)
         if !damaged.isEmpty, store.message == nil { store.message = L("Could not be read: %@. A copy of the file was kept.", damaged.joined(separator: ", ")) }
-        if let isBack = Backup.result, store.message == nil { store.message = isBack ? L("Your widgets were put back.") : L("The backup could not be put back. You have everything you had before.") }
+        if let isBack = Backup.result, store.message == nil { store.message = isBack ? L("Your widgets were put back.") : Backup.isHalfway ? L("The backup is not back completely yet. Quit Widiko and open it again.") : L("The backup could not be put back. You have everything you had before.") }
         if settings.values.knowsBasics { Editor.shared.widgetID = store.document.widgets.first?.id }
         Desktop.shared.onEdit = { [weak self] id in
             Editor.shared.widgetID = id
@@ -113,6 +113,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         #if DEBUG
         // `--fill "Clock with date,System"`: writes these widgets in WIDIKO_HOME and stops, to measure the release build with.
         if let index = CommandLine.arguments.firstIndex(of: "--fill"), CommandLine.arguments.count > index + 1, Hook.value("WIDIKO_HOME") != nil { fill(CommandLine.arguments[index + 1].components(separatedBy: ",")) }
+        // `--save-again`: writes everything in WIDIKO_HOME the way this version does and stops, to compare it with an older version.
+        if CommandLine.arguments.contains("--save-again"), Hook.value("WIDIKO_HOME") != nil {
+            store.change { $0.showsWidgets.toggle() }
+            store.change { $0.showsWidgets.toggle() }
+            Live.shared.write("again", UUID())
+            settings.change { $0.showsMenuIcon.toggle() }
+            settings.change { $0.showsMenuIcon.toggle() }
+            NSApp.terminate(nil)
+        }
         if PermissionTest.isOn, Hook.value("WIDIKO_HOME") != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { PermissionTest.run() } }
         if CommandLine.arguments.contains("--update-now") { Updater.check { if case let .newer(release) = $0 { Updates.shared.install(release) } else { print("no update") } } }
         if let index = CommandLine.arguments.firstIndex(of: "--plan-test") { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PlanTest.run(Array(CommandLine.arguments[(index + 1)...])) } }

@@ -30,7 +30,7 @@ struct MainView: View {
     var body: some View {
         let style = Style(settings.values, dark: colorScheme == .dark, mood: wallpaper.mood)
         VStack(spacing: 0) {
-            header(style).frame(height: 52)
+            header(style).frame(height: 52).zIndex(1)
             Group {
                 switch editor.tab {
                 case .widgets:
@@ -40,7 +40,8 @@ struct MainView: View {
                 case .settings: SettingsPage(settings: settings, store: store)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // A page that scrolls would go on below the tabs.
+            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             footer.padding(.horizontal, 20).frame(height: 56)
         }
         .accessibilityHidden(tour.step != nil || finder.isOpen)

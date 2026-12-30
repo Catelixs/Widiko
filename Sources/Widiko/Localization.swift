@@ -80,6 +80,7 @@ enum Translations {
         "Go back to how it was before?": "Terug naar hoe het was?",
         "What you have now is kept instead, so you can change your mind. Widiko opens again by itself.": "Wat je nu hebt blijft dan bewaard, dus je kunt je nog bedenken. Widiko gaat vanzelf weer open.",
         "Your widgets were put back.": "Je widgets zijn teruggezet.",
+        "The backup is not back completely yet. Quit Widiko and open it again.": "De back-up staat nog niet helemaal terug. Stop Widiko en open het opnieuw.",
         "The backup could not be put back. You have everything you had before.": "De back-up kon niet worden teruggezet. Je hebt alles nog zoals het was.",
         "Go to the bottom": "Gaan naar onderen",
         "Stay in their place": "Blijven staan",

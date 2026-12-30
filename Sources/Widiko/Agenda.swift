@@ -53,24 +53,26 @@ final class Agenda: ObservableObject {
         return Item(title: title, isAllDay: true, colour: place.color.hex, id: reminder.calendarItemIdentifier, calendar: place.calendarIdentifier)
     }
 
-    /// Every line is one. False when it did not work.
-    func add(_ text: String, to list: String, without hidden: [String]) -> Bool {
-        for line in TaskItem.lines(text).prefix(50) {
+    /// Every line is one. Tells which lines could not be added, or were too many for one time, to try those again.
+    func add(_ text: String, to list: String, without hidden: [String]) -> String {
+        let lines = TaskItem.lines(text)
+        defer { refresh() }
+        for (index, line) in lines.prefix(50).enumerated() {
+            let left = lines[index...].joined(separator: "\n")
             do {
                 guard let item = try create(line, list, hidden) else {
                     Store.shared.message = L("There is no list for new reminders. Make one in the Reminders app.")
-                    return false
+                    return left
                 }
                 if !reminders.contains(where: { $0.id == item.id }) { reminders.append(item) }
                 newest = item.id
                 forget(.reminder)
             } catch {
                 Store.shared.message = L("This reminder could not be added: %@", error.localizedDescription)
-                return false
+                return left
             }
         }
-        refresh()
-        return true
+        return lines.dropFirst(50).joined(separator: "\n")
     }
 
     @Published private(set) var events: [Item] = []

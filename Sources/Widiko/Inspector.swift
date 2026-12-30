@@ -169,6 +169,7 @@ private struct WidgetSettings: View {
                     .font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             FrontButton(widget: widget)
+            LockRow(widget: widget)
         }
         SettingsGroup(L("When you click")) {
             WidgetClick(widget: widget, store: store)

@@ -125,8 +125,8 @@ struct AddLine: View {
     let color: Color, color2: Color
     let k: Double
     let live: Bool
-    /// False when it did not work: then the words stay.
-    let add: (String) -> Bool
+    /// Tells what could not be added: those words stay.
+    let add: (String) -> String
     @Local private var text = ""
     @FocusState private var isTyping: Bool
 
@@ -147,7 +147,7 @@ struct AddLine: View {
 
     /// The next one can be typed right away.
     private func enter() {
-        if add(text) { text = "" }
+        text = add(text)
         DispatchQueue.main.async { isTyping = true }
     }
 }
@@ -168,9 +168,10 @@ struct TasksView: View {
         let shown = stage == .sample && element.doneStyle == .leaves ? all.filter { !$0.isDone } : all
         ZStack(alignment: .topLeading) {
             TickList(items: shown, row: size * 1.75 * element.rowSpace, live: stage == .desktop, newest: newest, adder: element.canAdd ? AddLine(title: L("Add a task"), element: element, color: color, color2: color2, k: k, live: stage == .desktop) { words in
-                guard TaskItem.lines(words).isEmpty || live.tasks(id).count < TaskItem.most else { NSSound.beep(); return false }
+                let left = TaskItem.lines(words).dropFirst(max(0, TaskItem.most - live.tasks(id).count))
+                if !left.isEmpty { NSSound.beep() }
                 if let new = live.addTasks(words, id) { newest = new }
-                return true
+                return left.joined(separator: "\n")
             } : nil) { line($0, size) }
             if shown.isEmpty, !element.canAdd { Text(L("Nothing to do")).font(Fonts.font(element, k)).foregroundColor(color.opacity(0.65)) }
         }
