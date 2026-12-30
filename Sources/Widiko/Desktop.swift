@@ -54,7 +54,7 @@ final class Desktop: ObservableObject {
         AppSettings.shared.$values.map(\.showsGuests).removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.show(Store.shared.document) }.store(in: &subscriptions)
         let wallpaper = Wallpaper.shared
-        wallpaper.$skies.map { _ in }.merge(with: wallpaper.$leaning.map { _ in }).receive(on: DispatchQueue.main)
+        wallpaper.$skies.map { _ in }.merge(with: wallpaper.$leaning.map { _ in }, wallpaper.$fits.map { _ in }).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.show(Store.shared.document) }.store(in: &subscriptions)
         // Completely behind other windows: nobody sees the meters and the seconds.
         NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification).sink { [weak self] note in

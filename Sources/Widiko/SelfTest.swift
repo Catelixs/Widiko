@@ -55,6 +55,49 @@ enum SelfTest {
         let sky = WallpaperSky(mask: NSImage(size: CGSize(width: 2000, height: 1000)))
         let place = sky.place(from: CGRect(x: 600, y: 700, width: 200, height: 100), on: CGRect(x: 500, y: 0, width: 1000, height: 1000), 0.5)
         check("the landscape is in the same place as the wallpaper", place.frame == CGRect(x: -300, y: -100, width: 1000, height: 500))
+        fits(sky)
+    }
+
+    /// Velieko can zoom in on a wallpaper and move it; then everything here has to look at the same part.
+    private static func fits(_ sky: WallpaperSky) {
+        let screen = CGRect(x: 500, y: 0, width: 1000, height: 1000), widget = CGRect(x: 600, y: 700, width: 200, height: 100), usual = WallpaperFit()
+        func near(_ a: CGRect, _ b: CGRect) -> Bool { abs(a.minX - b.minX) + abs(a.minY - b.minY) + abs(a.width - b.width) + abs(a.height - b.height) < 0.001 }
+        check("a wallpaper without zoom fills the screen from its middle", usual.isStandard && near(usual.seen(of: 2, on: 1), CGRect(x: 0.25, y: 0, width: 0.5, height: 1)) && near(usual.frame(of: 2, in: screen), CGRect(x: 0, y: 0, width: 2000, height: 1000)))
+        let corner = WallpaperFit(zoom: 2, x: 1, y: 1)
+        check("zoomed in on the upper right corner", near(corner.seen(of: 2, on: 1), CGRect(x: 0.75, y: 0.5, width: 0.25, height: 0.5)) && near(corner.frame(of: 2, in: screen), CGRect(x: -2500, y: -1000, width: 4000, height: 2000)))
+        // Next to nothing moved gives next to the same place: both ways of counting agree.
+        check("the landscape moves along with the wallpaper", near(sky.place(from: widget, on: screen, 0.5, WallpaperFit(zoom: 1, x: 0.5000001)).frame, sky.place(from: widget, on: screen, 0.5).frame)
+            && near(sky.place(from: widget, on: screen, 0.5, corner).frame, CGRect(x: -1550, y: -100, width: 2000, height: 1000))
+            && near(sky.place(from: widget, on: screen, 0.5, WallpaperFit(zoom: 2, x: 0, y: 0)).frame, CGRect(x: -50, y: -600, width: 2000, height: 1000)))
+        check("nothing breaks without a size", usual.seen(of: 0, on: 1).width == 1 && corner.frame(of: 2, in: .zero) == .zero && WallpaperFit(zoom: .nan, x: .infinity, y: -.infinity).isStandard)
+
+        // Left red, right green, and a blue strip along the top.
+        let context = Fronts.canvas(400, 200)!
+        for (colour, part) in [(NSColor.red, CGRect(x: 0, y: 0, width: 200, height: 200)), (.green, CGRect(x: 200, y: 0, width: 200, height: 200)), (.blue, CGRect(x: 0, y: 150, width: 400, height: 50))] {
+            context.setFillColor(colour.cgColor)
+            context.fill(part)
+        }
+        let whole = context.makeImage()!
+        /// The strongest colour somewhere, counted from the top left corner.
+        func colour(_ image: CGImage, _ x: Int, _ y: Int) -> String {
+            let one = Fronts.canvas(1, 1)!
+            one.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
+            let bytes = one.data!.assumingMemoryBound(to: UInt8.self)
+            return bytes[0] > 200 ? "red" : bytes[1] > 200 ? "green" : bytes[2] > 200 ? "blue" : "?"
+        }
+        let top = corner.cut(whole, for: 1, 1920), bottom = WallpaperFit(zoom: 2, x: 0, y: 0).cut(whole, for: 1, 50)
+        check("only the part that is seen is looked at", top.width == 100 && top.height == 100 && colour(top, 50, 10) == "blue" && colour(top, 50, 80) == "green"
+            && bottom.width == 50 && bottom.height == 50 && colour(bottom, 25, 5) == "red" && colour(bottom, 25, 45) == "red" && usual.cut(whole, for: 1, 50) === whole)
+
+        func read(_ fits: String, perScreen: Bool = false) -> Velieko? {
+            try? JSONDecoder().decode(Velieko.self, from: Data(#"{"target":"both","mode":"video","selectedVideoID":"A","playlist":[{"id":"A","path":"/x/a.mp4"}],"perDisplay":\#(perScreen),"screenAssignments":{"two":"template:foto-forest"},"fits":\#(fits)}"#.utf8))
+        }
+        let list = #"{"one|A":{"zoom":2,"x":0.1,"y":0.9},"two|A":{"zoom":1.5},"two|template:foto-forest":{"zoom":9,"x":-4,"y":"high"}}"#
+        check("Velieko's zoom is found by screen and wallpaper", read(list)?.fit(for: "one") == WallpaperFit(zoom: 2, x: 0.1, y: 0.9) && read(list)?.fit(for: "two") == WallpaperFit(zoom: 1.5) && read(list)?.fit(for: "three").isStandard == true
+            && read(list, perScreen: true)?.fit(for: "two") == WallpaperFit(zoom: 3, x: 0))
+        check("a damaged zoom does not hide the wallpaper", ["null", "7", #"["a"]"#, #"{"one|A":3}"#, #"{"one|A":null}"#].allSatisfy {
+            read($0)?.fit(for: "one").isStandard == true && read($0)?.source(for: "one", resources: URL(fileURLWithPath: "/r")) == .video(URL(fileURLWithPath: "/x/a.mp4"), 0, 0)
+        })
     }
 
     private static func clock() {

@@ -387,8 +387,9 @@ final class Planner: ObservableObject {
     @Published private(set) var isLooking = false
     @Published private var first = 0
     /// What is being looked at now, so the same is not started twice.
-    private var busy: [String: Wallpaper.Source] = [:]
-    private var found: [String: (source: Wallpaper.Source, focus: WallpaperFocus)] = [:]
+    private struct Seen: Equatable { let source: Wallpaper.Source, fit: WallpaperFit }
+    private var busy: [String: Seen] = [:]
+    private var found: [String: (seen: Seen, focus: WallpaperFocus)] = [:]
     private let queue = DispatchQueue(label: "focus", qos: .userInitiated)
 
     var page: [Idea] { (0..<min(Self.shown, ideas.count)).map { ideas[(first + $0) % ideas.count] } }
@@ -403,17 +404,17 @@ final class Planner: ObservableObject {
     func think() {
         guard let goal, let screen = Editor.shared.screen else { return ideas = [] }
         let key = screen.key, wallpaper = Wallpaper.shared, aspect = screen.frame.width / max(1, screen.frame.height)
-        if let source = wallpaper.source(on: key), found[key]?.source != source {
+        if let source = wallpaper.source(on: key), case let seen = Seen(source: source, fit: wallpaper.fit(on: key)), found[key]?.seen != seen {
             isLooking = true
-            guard busy[key] != source else { return }
-            busy[key] = source
+            guard busy[key] != seen else { return }
+            busy[key] = seen
             queue.async {
                 // Three moments are enough to know what it is about.
-                let focus = autoreleasepool { WallpaperFocus(Wallpaper.moments(source, or: Wallpaper.image(source, 1024), 3), aspect: aspect) }
+                let focus = autoreleasepool { WallpaperFocus(Wallpaper.moments(source, or: Wallpaper.image(source, 1024, seen.fit, aspect), 3, fit: seen.fit, aspect), aspect: aspect) }
                 Wallpaper.tidyMemory()
                 DispatchQueue.main.async {
-                    if self.busy[key] == source { self.busy[key] = nil }
-                    self.found[key] = (source, focus)
+                    if self.busy[key] == seen { self.busy[key] = nil }
+                    self.found[key] = (seen, focus)
                     self.think()
                 }
             }

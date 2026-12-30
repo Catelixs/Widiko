@@ -19,6 +19,8 @@ struct Velieko: Decodable {
     var perDisplay: Bool?
     var screenAssignments: [String: String]?
     var playlist: [Item]?
+    /// By screen and wallpaper; from Velieko 1.8.0 on.
+    var fits: WallpaperFit.List?
     var uiTheme: UITheme?
     var uiAppearance: UIAppearance?
     var uiLook: UILook?
@@ -46,15 +48,20 @@ struct Velieko: Decodable {
         return clock?.isOn == true && clock?.moves == true || playlist?.first { $0.id == choice }?.depth == true
     }
 
-    /// The file it shows on a screen; nil when it shows nothing there or draws the wallpaper itself.
-    func source(for key: String, resources: URL) -> Wallpaper.Source? {
+    /// The wallpaper that was chosen for a screen; nil when it shows nothing there.
+    func choice(for key: String) -> String? {
         guard target == "desktop" || target == "both" else { return nil }
         var own = perDisplay == true ? screenAssignments?[key] : nil
         if own == "off" { return nil }
         // As in Velieko: from an older version, or a wallpaper that was removed.
         if own == "animated" { own = "template:\(templateID ?? "")" }
         if let given = own, !given.hasPrefix("template:"), playlist?.contains(where: { $0.id == given }) != true { own = nil }
-        let choice = own ?? (mode == "video" ? selectedVideoID : nil) ?? "template:\(templateID ?? "")"
+        return own ?? (mode == "video" ? selectedVideoID : nil) ?? "template:\(templateID ?? "")"
+    }
+
+    /// The file it shows on a screen; nil when it shows nothing there or draws the wallpaper itself.
+    func source(for key: String, resources: URL) -> Wallpaper.Source? {
+        guard let choice = choice(for: key) else { return nil }
         if let item = playlist?.first(where: { $0.id == choice }) {
             let url = URL(fileURLWithPath: item.path)
             let isPhoto = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true && url.pathExtension.lowercased() != "gif"
@@ -92,6 +99,9 @@ final class Wallpaper: ObservableObject {
     @Published private(set) var clockSkies: [String: WallpaperSky] = [:]
     /// Screens where the landscape does not stay in its place, so a widget cannot stand behind it.
     @Published private(set) var leaning: Set<String> = []
+    /// The part of the wallpaper that is seen, on screens where Velieko zoomed in or moved it.
+    @Published private(set) var fits: [String: WallpaperFit] = [:]
+    func fit(on key: String) -> WallpaperFit { fits[key] ?? WallpaperFit() }
     /// Screens where the search for a landscape is done.
     @Published private(set) var searched: Set<String> = []
     @Published private(set) var scenes: [String: WallpaperScene] = [:]
@@ -103,9 +113,11 @@ final class Wallpaper: ObservableObject {
     func knowsChange(asksAgain: Bool) { (changed, asksAfterChange) = ([], asksAgain) }
     /// The window is there.
     var isOpen = false
-    private struct Search: Equatable { let source: Source; var pictures: Bool, sky: Bool; let front: String }
+    private struct Search: Equatable { let source: Source, fit: WallpaperFit; var pictures: Bool, sky: Bool; let front: String }
     private var asked: [String: Search] = [:]
     private var hasFollowed = false
+    /// The wallpaper that was looked at last: zooming in is not another wallpaper.
+    private var sceneOf: [String: Source] = [:]
     private let queue = DispatchQueue(label: "wallpaper", qos: .userInitiated), slow = DispatchQueue(label: "sky", qos: .utility)
 
     func scene(for screen: String) -> WallpaperScene? { scenes[NSScreen.with(key: screen)?.key ?? ""] ?? scenes.values.first }
@@ -113,7 +125,7 @@ final class Wallpaper: ObservableObject {
     /// Only for a widget that wants to be behind the landscape.
     func sky(for widget: Widget, _ k: Double = 1) -> SkyMask? {
         guard widget.isBehind, let screen = NSScreen.with(key: widget.screen), canHide(on: screen.key) else { return nil }
-        return skies[screen.key]?.place(from: Desktop.frame(of: widget), on: screen.frame, k)
+        return skies[screen.key]?.place(from: Desktop.frame(of: widget), on: screen.frame, k, fit(on: screen.key))
     }
 
     func canHide(on screen: String) -> Bool { let key = NSScreen.with(key: screen)?.key ?? ""; return skies[key] != nil && !leaning.contains(key) }
@@ -125,9 +137,11 @@ final class Wallpaper: ObservableObject {
         for screen in NSScreen.screens {
             let key = screen.key
             var source = velieko?.source(for: key, resources: app?.bundleURL?.appendingPathComponent("Contents/Resources") ?? AppInfo.support)
+            var fit = source?.url == nil ? WallpaperFit() : velieko?.fit(for: key) ?? WallpaperFit()
             if source == nil, let url = NSWorkspace.shared.desktopImageURL(for: screen), !Self.asksPermission(url) { source = .picture(url) }
             // For tests and pictures for the website: never someone's own wallpaper.
-            if let test = Hook.value("WIDIKO_WALLPAPER") { source = test.hasSuffix(".mp4") ? .video(URL(fileURLWithPath: test), 0, 0) : .picture(URL(fileURLWithPath: test)) }
+            if let test = Hook.value("WIDIKO_WALLPAPER") { fit = WallpaperFit(); source = test.hasSuffix(".mp4") ? .video(URL(fileURLWithPath: test), 0, 0) : .picture(URL(fileURLWithPath: test)) }
+            if self.fit(on: key) != fit { fits[key] = fit.isStandard ? nil : fit }
             guard let source else {
                 // Unknown now: what was there before would be wrong.
                 if asked.removeValue(forKey: key) != nil { (pictures[key], skies[key], clockSkies[key], scenes[key]) = (nil, nil, nil, nil) }
@@ -135,38 +149,38 @@ final class Wallpaper: ObservableObject {
                 searched.remove(key)
                 continue
             }
-            let old = asked[key], isSame = old?.source == source
+            let old = asked[key], isSame = old?.source == source, looksSame = isSame && old?.fit == fit
             // Only the window shows pictures; only the window and widgets behind the landscape need to know where that is.
-            let wish = Search(source: source, pictures: isOpen || isSame && old?.pictures == true, sky: isOpen || hidesWidgets || isSame && old?.sky == true, front: Fronts.stamp(source.url) + "|" + (Cutouts.stamp(source) ?? ""))
+            let wish = Search(source: source, fit: fit, pictures: isOpen || isSame && old?.pictures == true, sky: isOpen || hidesWidgets || isSame && old?.sky == true, front: Fronts.stamp(source.url) + "|" + (Cutouts.stamp(source) ?? ""))
             guard wish != old else { continue }
             asked[key] = wish
-            if !isSame {
-                searched.remove(key)
-                looked.remove(key)
-            }
+            if !isSame { searched.remove(key) }
+            if !looksSame { looked.remove(key) }
             let aspect = screen.frame.width / max(1, screen.frame.height)
-            let needsPicture = wish.pictures && !(isSame && old?.pictures == true), needsScene = !isSame, needsSky = wish.sky && !(isSame && old?.sky == true && old?.front == wish.front)
+            let needsPicture = wish.pictures && !(looksSame && old?.pictures == true), needsScene = !looksSame, needsSky = wish.sky && !(isSame && old?.sky == true && old?.front == wish.front)
             queue.async { [weak self] in
                 // Another one came meanwhile: only the last of many quick changes is worth the work.
                 func isWanted() -> Bool { DispatchQueue.main.sync { self?.asked[key]?.source == source } }
                 guard isWanted() else { return }
                 autoreleasepool {
-                    guard needsPicture || needsScene else { return }
-                    let image = Self.image(source, 1920)
+                    // The search for a landscape goes on when only another part is shown: that is about the whole picture.
+                    guard needsPicture || needsScene, DispatchQueue.main.sync(execute: { self?.asked[key]?.fit == fit }) else { return }
+                    let image = Self.image(source, 1920, fit, aspect)
                     let picture = needsPicture ? image.map { Picture(large: NSImage(cgImage: $0, size: .zero), small: NSImage(cgImage: Self.smaller($0, 420), size: .zero)) } : nil
-                    let mood = needsPicture ? image.flatMap(WallpaperMood.init) : nil, scene = needsScene ? WallpaperScene(Self.moments(source, or: image), aspect: aspect) : nil
+                    let mood = needsPicture ? image.flatMap(WallpaperMood.init) : nil, scene = needsScene ? WallpaperScene(Self.moments(source, or: image, fit: fit, aspect), aspect: aspect) : nil
                     DispatchQueue.main.async {
-                        guard let self, self.asked[key]?.source == source else { return }
+                        guard let self, self.asked[key]?.source == source, self.asked[key]?.fit == fit else { return }
                         // The window may have closed meanwhile.
                         if needsPicture, self.asked[key]?.pictures == true {
                             self.pictures[key] = picture
                             if key == NSScreen.screens.first?.key || self.mood == nil { self.mood = mood }
                         }
                         guard needsScene else { return }
-                        let isNew = self.scenes[key] != nil
+                        let isNew = self.scenes[key] != nil, isOther = self.sceneOf[key] != source
+                        self.sceneOf[key] = source
                         self.looked.insert(key)
                         self.scenes[key] = scene
-                        if isNew, scene != nil, self.asksAfterChange { self.changed.insert(key) }
+                        if isNew, isOther, scene != nil, self.asksAfterChange { self.changed.insert(key) }
                         if isNew || !self.hasFollowed { self.hasFollowed = true; Editor.shared.followWallpaper() }
                     }
                 }
@@ -217,22 +231,29 @@ final class Wallpaper: ObservableObject {
     func source(on key: String) -> Source? { asked[key]?.source }
 
     /// Moments spread over a whole video, small. A place that is dark now can be bright a little later.
-    static func moments(_ source: Source, or image: CGImage?, _ count: Int = 8) -> [CGImage] {
+    static func moments(_ source: Source, or image: CGImage?, _ count: Int = 8, fit: WallpaperFit = WallpaperFit(), _ aspect: Double = 1) -> [CGImage] {
         guard case .video(let url, let start, let end) = source else { return image.map { [$0] } ?? [] }
         let asset = AVURLAsset(url: url), length = asset.duration.seconds
         let last = end > start ? min(end, length.isFinite ? length : end) : length
         guard last.isFinite, last - start > 0.5 else { return image.map { [$0] } ?? [] }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 512, height: 512)
+        generator.maximumSize = CGSize(width: 512 * fit.zoom, height: 512 * fit.zoom)
         // Any picture near that moment will do, that is much less work.
         let near = CMTime(seconds: (last - start) / Double(count) / 2, preferredTimescale: 600)
         (generator.requestedTimeToleranceBefore, generator.requestedTimeToleranceAfter) = (near, near)
         // Not the very start and end, where many videos fade.
         let found = (0..<count).compactMap { step in
-            autoreleasepool { try? generator.copyCGImage(at: CMTime(seconds: start + (last - start) * (Double(step) + 0.5) / Double(count), preferredTimescale: 600), actualTime: nil) }
+            autoreleasepool { try? generator.copyCGImage(at: CMTime(seconds: start + (last - start) * (Double(step) + 0.5) / Double(count), preferredTimescale: 600), actualTime: nil) }.map { fit.cut($0, for: aspect, 512) }
         }
         return found.isEmpty ? image.map { [$0] } ?? [] : found
+    }
+
+    /// The part of it that is seen on a screen of this shape.
+    static func image(_ source: Source, _ pixels: Int, _ fit: WallpaperFit, _ aspect: Double) -> CGImage? {
+        guard !fit.isStandard else { return image(source, pixels) }
+        // Larger first, so what is left is still sharp.
+        return image(source, Int(Double(pixels) * fit.zoom)).map { fit.cut($0, for: aspect, pixels) }
     }
 
     static func image(_ source: Source, _ pixels: Int) -> CGImage? {

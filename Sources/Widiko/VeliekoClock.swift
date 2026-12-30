@@ -68,7 +68,7 @@ struct VeliekoClockView: View {
     var body: some View {
         if neighbour.clock.isOn, neighbour.screens.contains(screen.key) {
             let clock = neighbour.clock, area = CGRect(origin: .zero, size: screen.frame.size)
-            let sky = clock.isBehind ? wallpaper.clockSkies[screen.key]?.place(from: area, on: area, k) : nil
+            let sky = clock.isBehind ? wallpaper.clockSkies[screen.key]?.place(from: area, on: area, k, wallpaper.fit(on: screen.key)) : nil
             ClockTime(seconds: clock.showsSeconds) { now in
                 let drawing = VeliekoDrawing(clock: clock, now: now), places = drawing.places(in: area.size), digits = places.digits.insetBy(dx: -places.edge, dy: -places.edge)
                 ZStack(alignment: .topLeading) {

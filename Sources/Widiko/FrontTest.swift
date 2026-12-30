@@ -46,6 +46,10 @@ extension SelfTest {
         check("there is nothing to paint on plain colours", FrontPainting(.colours(["#000000"]), screen: .zero) == nil)
         painting.start(picture(), own: nil, velieko: nil, found: nil)
         check("a new painting is empty and unchanged", painting.isReady && !painting.isChanged && painting.foundNothing && painting.hasEdges && Fronts.isEmpty(painting.result()!))
+        if let zoomed = FrontPainting(.picture(wallpaper), screen: CGSize(width: 200, height: 100), fit: WallpaperFit(zoom: 2)) {
+            zoomed.start(picture(), own: nil, velieko: nil, found: nil)
+            check("zoomed in, a part of the painting is off the screen", zoomed.hasEdges)
+        }
         painting.brush = 0.1
         painting.paint(from: CGPoint(x: 40, y: 50), to: CGPoint(x: 40, y: 50), erasing: false)
         painting.paint(from: CGPoint(x: 40, y: 50), to: CGPoint(x: 80, y: 50), erasing: false)

@@ -11,8 +11,12 @@ struct WallpaperSky: Equatable {
     /// White where something behind the landscape can be seen, see-through everywhere else.
     let mask: NSImage
 
-    /// Where the wallpaper lies, seen from the top left corner of something on that screen. It fills the screen and loses its edges.
-    func place(from frame: CGRect, on screen: CGRect, _ k: Double) -> SkyMask {
+    /// Where the whole wallpaper lies, seen from the top left corner of something on that screen. It fills the screen and loses its edges.
+    func place(from frame: CGRect, on screen: CGRect, _ k: Double, _ fit: WallpaperFit = WallpaperFit()) -> SkyMask {
+        if !fit.isStandard {
+            let whole = fit.frame(of: mask.size.width / max(1, mask.size.height), in: screen)
+            return SkyMask(image: mask, frame: CGRect(x: (whole.minX - frame.minX) * k, y: (frame.maxY - whole.maxY) * k, width: whole.width * k, height: whole.height * k))
+        }
         let scale = max(screen.width / max(1, mask.size.width), screen.height / max(1, mask.size.height)), size = CGSize(width: mask.size.width * scale, height: mask.size.height * scale)
         return SkyMask(image: mask, frame: CGRect(x: (screen.midX - size.width / 2 - frame.minX) * k, y: (frame.maxY - screen.midY - size.height / 2) * k, width: size.width * k, height: size.height * k))
     }

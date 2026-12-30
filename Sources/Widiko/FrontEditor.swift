@@ -33,6 +33,8 @@ final class FrontPainting: ObservableObject {
     let source: Wallpaper.Source, url: URL
     /// The size of the screen the wallpaper is on.
     let screen: CGSize
+    /// The part of the wallpaper that is seen there.
+    let fit: WallpaperFit
     /// The widget it was opened from.
     let widgetID: UUID?
     var isVideo: Bool { if case .video = source { return true } else { return false } }
@@ -70,13 +72,13 @@ final class FrontPainting: ObservableObject {
     private var pixels: Fronts.Pixels?, objects: Fronts.Objects?, isPrepared = false
     private let work = DispatchQueue(label: "front", qos: .userInitiated)
 
-    init?(_ source: Wallpaper.Source, screen: CGSize, widgetID: UUID? = nil, widgets: CGImage? = nil) {
+    init?(_ source: Wallpaper.Source, screen: CGSize, fit: WallpaperFit = WallpaperFit(), widgetID: UUID? = nil, widgets: CGImage? = nil) {
         switch source {
         case .picture(let file): url = file
         case .video(let file, _, _): url = file
         case .colours: return nil
         }
-        (self.source, self.widgetID, self.widgets) = (source, widgetID, widgets)
+        (self.source, self.fit, self.widgetID, self.widgets) = (source, fit, widgetID, widgets)
         self.screen = screen.width > 0 && screen.height > 0 ? screen : CGSize(width: 16, height: 10)
     }
 
@@ -276,7 +278,7 @@ final class FrontPainting: ObservableObject {
     /// A part of the wallpaper does not fit on the screen.
     var hasEdges: Bool {
         guard let picture else { return false }
-        return abs(Double(picture.width) / Double(picture.height) / (screen.width / screen.height) - 1) > 0.01
+        return !fit.isStandard || abs(Double(picture.width) / Double(picture.height) / (screen.width / screen.height) - 1) > 0.01
     }
 }
 
@@ -306,7 +308,7 @@ extension Editor {
             }
         }.frame(width: area.width * k, height: area.height * k).clipped())
         renderer.scale = 2
-        guard let new = FrontPainting(source, screen: area.size, widgetID: id, widgets: behind.isEmpty ? nil : renderer.cgImage) else { return NSSound.beep() }
+        guard let new = FrontPainting(source, screen: area.size, fit: Wallpaper.shared.fit(on: screen.key), widgetID: id, widgets: behind.isEmpty ? nil : renderer.cgImage) else { return NSSound.beep() }
         new.load()
         front = new
     }
@@ -555,6 +557,10 @@ final class FrontCanvas: NSView {
 
     /// The part of the picture that fills the screen.
     private func screen(_ whole: CGRect) -> CGRect {
+        if !painting.fit.isStandard, whole.height > 0 {
+            let part = painting.fit.seen(of: whole.width / whole.height, on: painting.screen.width / painting.screen.height)
+            return CGRect(x: whole.minX + part.minX * whole.width, y: whole.minY + part.minY * whole.height, width: part.width * whole.width, height: part.height * whole.height)
+        }
         let scale = min(whole.width / painting.screen.width, whole.height / painting.screen.height), size = CGSize(width: painting.screen.width * scale, height: painting.screen.height * scale)
         return CGRect(x: whole.midX - size.width / 2, y: whole.midY - size.height / 2, width: size.width, height: size.height)
     }
