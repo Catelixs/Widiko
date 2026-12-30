@@ -126,7 +126,7 @@ Widiko is one of a family of small, free apps for your Mac. They share one style
 | **[Velieko](https://github.com/Catelixs/Velieko)** | Live wallpapers: your own videos and photos, or calm moving landscapes, with a clock. |
 | **[Curviko](https://github.com/Catelixs/Curviko)** | Your own cursors, trails, click effects and a little buddy that follows your mouse. |
 | **[Ikooniko](https://github.com/Catelixs/Ikooniko)** | Other icons for your apps and folders, and packs that restyle your whole Mac. |
-| **Dockiko** | Coming soon: a look of its own for your Dock. |
+| **[Dockiko](https://github.com/Catelixs/Dockiko)** | A Dock of your own, with looks, animations and tidy groups. |
 
 <details>
 <summary><b>For developers</b></summary>
