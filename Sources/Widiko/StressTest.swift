@@ -206,6 +206,37 @@ enum StressTest {
             check("and it is saved as soon as there is room", saved?.widgets == store.document.widgets)
             before = memory()
         }
+        // Stacks, folders, tasks and looking for settings.
+        func shown() -> Int { NSApp.windows.filter { $0 is WidgetPanel && $0.isVisible && $0.alphaValue > 0 }.count }
+        step(1) {
+            store.change { $0.widgets = (0..<30).map { index in var widget = Presets.widget("Clock with date").copied(); (widget.centerX, widget.centerY) = (0.1 + Double(index % 10) * 0.08, 0.3 + Double(index / 10) * 0.2); return widget } }
+            editor.makeStack(Set(store.document.widgets.map(\.id)))
+            guard let stack = store.document.widgets[0].stack?.id else { return check("thirty widgets in a stack", false) }
+            let time = slowest(300) { _ in Bundles.shared.step(stack, by: 1) }
+            check("a stack of thirty turned 300 times", Bundles.top(of: stack, in: store.document.widgets)?.id == store.document.widgets[0].id && time < 60, ms(time))
+        }
+        step(1) {
+            check("and one of them shows", shown() == 1, "(\(shown()))")
+            let ids = store.document.widgets.map(\.id)
+            store.change { document in for index in document.widgets.indices { document.widgets[index].stack = nil } }
+            editor.putInFolder(Set(ids.prefix(12)))
+            guard let tile = store.document.widgets.first(where: \.isFolder)?.id else { return check("twelve widgets in a folder", false) }
+            let time = slowest(101) { _ in Bundles.shared.toggle(tile) }
+            check("a folder with twelve opened and closed 101 times", Bundles.shared.open.contains(tile) && time < 150, ms(time))
+        }
+        step(1) {
+            check("everything shows once", shown() == 31, "(\(shown()))")
+            let list = Element(.todo).id, lines = (0..<1000).map { "taak \($0)" }.joined(separator: "\n")
+            let time = slowest(10) { _ in live.addTasks(lines, list) }
+            check("a thousand tasks pasted ten times", live.tasks(list).count == TaskItem.most && time < 60, ms(time))
+            let first = live.tasks(list)[0].id
+            let ticks = slowest(301) { _ in live.toggleTask(first, list, .stays) }
+            check("a task ticked 301 times", live.tasks(list)[0].isDone && ticks < 30, ms(ticks))
+            live.changeTasks(list) { $0 = [] }
+            let looks = slowest(40) { _ in Finder.shared.open(); Finder.shared.query = "kleur"; _ = Finder.shared.results; Finder.shared.close() }
+            check("looking for a setting opened and closed forty times", !Finder.shared.isOpen && looks < 150, ms(looks))
+            store.change { $0.widgets = [] }
+        }
         let rounds = 60
         for index in 0..<rounds {
             step(0.35) {

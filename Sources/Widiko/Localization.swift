@@ -75,6 +75,7 @@ enum Translations {
         "%d photos": "%d foto's",
         "Also your notes and tasks are in this file. It is for you alone; to give someone a widget, use Share.": "Ook je notities en taken zitten in dit bestand. Het is alleen voor jou; wil je iemand een widget geven, gebruik dan Deel.",
         "Put back the backup of %@?": "De back-up van %@ terugzetten?",
+        "This backup was not made on this Mac. Only put it back when it is your own: its buttons can open anything.": "Deze back-up is niet op deze Mac gemaakt. Zet hem alleen terug als hij van jezelf is: de knoppen erin kunnen alles openen.",
         "It takes the place of everything you have in Widiko now. That is kept for 30 days, so you can go back. Widiko opens again by itself.": "Die komt in de plaats van alles wat je nu in Widiko hebt. Dat blijft 30 dagen bewaard, dus je kunt terug. Widiko gaat vanzelf weer open.",
         "Go back to how it was before?": "Terug naar hoe het was?",
         "What you have now is kept instead, so you can change your mind. Widiko opens again by itself.": "Wat je nu hebt blijft dan bewaard, dus je kunt je nog bedenken. Widiko gaat vanzelf weer open.",

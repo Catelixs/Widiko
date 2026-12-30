@@ -878,6 +878,17 @@ extension SelfTest {
         var problem: Backup.Problem?
         do { _ = try Backup.read(bad) } catch { problem = error as? Backup.Problem }
         check("made by a newer Widiko", problem == .newer)
+        // Small enough as a file, but Widiko would hang at every start.
+        for many in [#"{"schema":1,"widgets":[\#(Array(repeating: "{}", count: 2_001).joined(separator: ","))]}"#, #"{"schema":1,"widgets":[{"elements":[\#(Array(repeating: "1", count: 3_000_000).joined(separator: ","))]}]}"#] {
+            let crowd = folder.appendingPathComponent("backup-crowd")
+            try? files.createDirectory(at: crowd, withIntermediateDirectories: true)
+            write(many, crowd.appendingPathComponent("widgets.json"))
+            try? Backup.make(from: crowd, to: bad, screens: [screen], widgets: 2, profiles: 0)
+            check("a backup with far too much in it is refused", (try? Backup.read(bad)) != nil && (try? Backup.prepare(bad, in: safe, screens: [here])) == nil && isOld(safe) && names(safe).isDisjoint(with: ["Restore", "Unpacking"]))
+        }
+        check("a backup of another Mac says so", contents.map { !Backup.isStrange($0, in: home) && Backup.isStrange($0, in: safe) } == true)
+        let bomb = "a" + String(repeating: "\u{301}", count: 1_000_000)
+        check("one letter with a million accents is short as well", bomb.short(60).utf8.count < 600 && TaskItem.lines(bomb).allSatisfy { $0.utf8.count < 3000 } && String(repeating: "👨‍👩‍👧‍👦", count: 9).short(9).count == 9 && "Één twee".short(3) == "Één")
         let wrong = ["", "/etc/passwd", "../widgets.json", "Images/../x", "Images/", "Images/.x", "Images/a/b", "x.json", "Images", "this-mac", "Images/a\nb"]
         check("only its own names", ["widgets.json", "Images/a.jpg", "Fronts/b.png"].allSatisfy(Backup.isAllowed) && !wrong.contains(where: Backup.isAllowed))
         for one in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where one.lastPathComponent.hasPrefix("backup-") || one.pathExtension == "widikobackup" { try? files.removeItem(at: one) }

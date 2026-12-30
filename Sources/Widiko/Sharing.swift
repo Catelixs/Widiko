@@ -78,7 +78,7 @@ struct SharedFile: Codable {
         guard let plain = try? JSONEncoder().encode(file.widgets), let widgets = try? JSONDecoder().decode([Widget].self, from: plain), !widgets.isEmpty || !file.isWidget else { throw Problem.unreadable }
         file.widgets = widgets.prefix(200).map { $0.withSafeButtons().withinReason() }
         if file.isWidget { file.widgets = Array(file.widgets.prefix(1)) }
-        file.name = String(file.name.components(separatedBy: .newlines).joined(separator: " ").prefix(60))
+        file.name = file.name.components(separatedBy: .newlines).joined(separator: " ").short(60)
         return file
     }
 
@@ -130,6 +130,15 @@ struct SharedFile: Codable {
     }
 }
 
+extension String {
+    /// Not more letters than this. One letter can carry a million accents, so those are counted as well.
+    func short(_ most: Int) -> String {
+        let text = String(prefix(most)), parts = text.unicodeScalars
+        guard let end = parts.index(parts.startIndex, offsetBy: most * 4 + 40, limitedBy: parts.endIndex), end < parts.endIndex else { return text }
+        return String(parts[..<end])
+    }
+}
+
 extension Widget {
     /// The names of all photos in it.
     var images: [String] { (elements.flatMap(\.photos) + [backdrop.image]).filter { !$0.isEmpty } }
@@ -170,10 +179,10 @@ extension Widget {
         var new = self
         new.elements = new.elements.prefix(100).map { element in
             var part = element
-            (part.text, part.before, part.after, part.pattern) = (String(part.text.prefix(5000)), String(part.before.prefix(200)), String(part.after.prefix(200)), String(part.pattern.prefix(100)))
+            (part.text, part.before, part.after, part.pattern) = (part.text.short(5000), part.before.short(200), part.after.short(200), part.pattern.short(100))
             return part
         }
-        new.name = String(new.name.prefix(60))
+        new.name = new.name.short(60)
         return new
     }
 }

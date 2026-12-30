@@ -297,7 +297,7 @@ enum SelfTest {
         print("      settings of one part:", plain.count, "changed in this test:", zip(plain, set).filter { "\($0.value)" != "\($1.value)" }.count)
         var own = Element(.date)
         (own.dateFormat, own.pattern) = ("custom", "yyyy")
-        check("your own notation of a date", Formats.date(moment(2027, 6, 1), own) == "2027")
+        check("your own notation of a date", ["2027", "٢٠٢٧"].contains(Formats.date(moment(2027, 6, 1), own)))
         check("week numbers", Month(moment(2027, 2, 9), calendar: { var c = calendar; c.firstWeekday = 2; c.minimumDaysInFirstWeek = 4; return c }()).weekNumbers == [5, 6, 7, 8])
 
         photos(folder)

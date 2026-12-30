@@ -22,7 +22,7 @@ struct SavedDesktop: Codable, Equatable, Identifiable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.value(.id, id); name = c.value(.name, name); theme = c.value(.theme, theme); followsWallpaper = c.value(.followsWallpaper, followsWallpaper)
-        widgets = try c.decode([Lenient<Widget>].self, forKey: .widgets).compactMap(\.value)
+        widgets = try c.decode([Lenient<Widget>].self, forKey: .widgets).compactMap(\.value).withOwnNumbers
         starts = c.value(.starts, starts).flatMap { (0..<1440).contains($0) ? $0 : nil }
         days = Self.tidy(c.value(.days, days))
         ends = c.value(.ends, ends).flatMap { (0..<1440).contains($0) ? $0 : nil }
@@ -206,7 +206,7 @@ final class Desktops: ObservableObject {
         save()
     }
 
-    func rename(_ id: UUID, _ name: String) { change(id) { $0.name = String(name.prefix(60)) } }
+    func rename(_ id: UUID, _ name: String) { change(id) { $0.name = name.short(60) } }
 
     func setStart(_ id: UUID, _ minutes: Int?) {
         // Counts from now: a time that already passed today does nothing before tomorrow.

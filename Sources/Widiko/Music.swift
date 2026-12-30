@@ -113,7 +113,7 @@ final class Music: ObservableObject {
 
     func hear(_ facts: [AnyHashable: Any], _ player: MusicPlayer) {
         let state = (facts["Player State"] as? String ?? "").lowercased()
-        func text(_ key: String) -> String { String((facts[key] as? String ?? "").prefix(200)) }
+        func text(_ key: String) -> String { (facts[key] as? String ?? "").short(200) }
         func number(_ key: String) -> Double? { (facts[key] as? NSNumber)?.doubleValue }
         let isNew = tracks[player].map { $0.title != text("Name") || $0.artist != text("Artist") } ?? false, old = clocks[player]
         // Apple Music does not tell how far it is. A song that has just begun is at the start.
@@ -312,7 +312,7 @@ final class Music: ObservableObject {
                 let state = PlayerState(volume: Double(details[2]) ?? 50, shuffles: details[3] == "true", repeats: details[4] == "true")
                 if self.states[player] != state { self.states[player] = state }
             }
-            self.take(lines.count < 4 ? nil : Track(title: String(lines[1].prefix(200)), artist: String(lines[2].prefix(200)), album: String(lines[3].prefix(200)), isPlaying: lines[0] == "playing", id: player == .spotify && lines.count > 4 ? lines[4] : ""), player)
+            self.take(lines.count < 4 ? nil : Track(title: lines[1].short(200), artist: lines[2].short(200), album: lines[3].short(200), isPlaying: lines[0] == "playing", id: player == .spotify && lines.count > 4 ? lines[4] : ""), player)
         }
     }
 

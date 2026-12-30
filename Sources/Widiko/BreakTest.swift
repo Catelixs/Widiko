@@ -234,8 +234,155 @@ enum BreakTest {
 
         check("of two copies exactly one is the first", AppDelegate.isEarlier(getppid(), than: getpid()) && !AppDelegate.isEarlier(getpid(), than: getppid()) && !AppDelegate.isEarlier(getpid(), than: getpid()))
 
+        knots()
+        backups(folder)
+        zoomed()
+        words()
+
         print("names of photos that lead somewhere else")
         for name in ["../widgets.json", "..", ".", "/etc/passwd", "a/b"] { check("photo " + name, Images.url(name).map { $0.standardizedFileURL.deletingLastPathComponent().path == AppInfo.support.appendingPathComponent("Images").standardizedFileURL.path } ?? true) }
+    }
+
+    /// Stacks and folders in every wrong way: in each other, in themselves, twice the same, or belonging to nothing.
+    private static func knots() {
+        print("stacks and folders tied in knots")
+        var seed: UInt64 = 7
+        func random(_ below: Int) -> Int { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Int((seed >> 33) % UInt64(below)) }
+        let plain = Presets.widget("Clock"), tile = Presets.widget("Folder")
+        var worst = 0.0, isRight = true, wrong: [String: Int] = [:]
+        func note(_ name: String, _ ok: Bool) { if !ok { isRight = false; wrong[name, default: 0] += 1 } }
+        for _ in 0..<400 {
+            let ids = (0..<(1 + random(12))).map { _ in UUID() }, stacks = (0..<3).map { _ in Stack() }
+            func some() -> [Widget] {
+                (0..<ids.count).map { index in
+                    var new = random(3) == 0 ? tile : plain
+                    // Now and then two with the same number.
+                    new.id = random(9) == 0 ? ids[random(ids.count)] : ids[index]
+                    if random(2) == 0 { new.folder = random(4) == 0 ? UUID() : ids[random(ids.count)] }
+                    if random(2) == 0 { new.stack = stacks[random(3)] }
+                    (new.visible, new.isLocked, new.isLifted) = (random(5) > 0, random(4) == 0, random(3) == 0)
+                    (new.centerX, new.centerY) = (Double(random(100)) / 100, Double(random(100)) / 100)
+                    if random(6) == 0 { new.screen = UUID().uuidString }
+                    return new
+                }
+            }
+            let old = some()
+            var widgets = some().withOwnNumbers
+            worst = max(worst, seconds {
+                Bundles.tidy(&widgets, from: old)
+                var again = widgets
+                Bundles.tidy(&again, from: widgets)
+                let tiles = Set(widgets.filter(\.isFolder).map(\.id)), shown = Bundles.shown(widgets), ordered = Layers.order(widgets)
+                let twins = Set(widgets.map(\.id)).count < widgets.count
+                note("count", widgets.count == old.count)
+                note("again twins \(twins)", again == widgets)
+                note("belongs twins \(twins)", widgets.allSatisfy { $0.folder.map(tiles.contains) ?? true && !($0.isFolder && ($0.folder != nil || $0.stack != nil)) })
+                note("shown", shown.count <= widgets.count && ordered.count == widgets.count && Layers.moved(ids[0], up: random(2) == 0, in: widgets).count == widgets.count)
+                note("copied", widgets.copiedTogether(stays: random(2) == 0).count == widgets.count && Bundles.whole([ids[0]], in: widgets).count <= widgets.count)
+                for id in tiles { Bundles.arrange(id, in: &again) }
+                isRight = isRight && again.allSatisfy { $0.centerX.isFinite && $0.centerY.isFinite }
+            })
+        }
+        let twins = (try? JSONEncoder().encode([plain, plain, tile])).flatMap { all in (try? JSONSerialization.jsonObject(with: all)).flatMap { try? JSONDecoder().decode(Document.self, from: JSONSerialization.data(withJSONObject: ["schema": 1, "widgets": $0])) } }
+        check("two widgets with the same number in the file become two", twins.map { $0.widgets.count == 3 && Set($0.widgets.map(\.id)).count == 3 && $0.widgets[0].id == plain.id } == true)
+        check("400 knots: nothing lost, and tidy after one time \(wrong)", isRight && worst < 0.5)
+    }
+
+    /// Backups that were made to do harm.
+    private static func backups(_ folder: URL) {
+        print("backups that want something else")
+        let files = FileManager.default, home = folder.appendingPathComponent("home"), safe = folder.appendingPathComponent("safe"), good = folder.appendingPathComponent("good.widikobackup"), bad = folder.appendingPathComponent("bad.widikobackup")
+        for one in [home, safe] { try? files.createDirectory(at: one.appendingPathComponent("Images"), withIntermediateDirectories: true) }
+        try? Data(#"{"schema":1,"widgets":[]}"#.utf8).write(to: home.appendingPathComponent("widgets.json"))
+        try? Data(#"{"schema":1,"widgets":[],"mine":true}"#.utf8).write(to: safe.appendingPathComponent("widgets.json"))
+        for name in ["a.jpg", "b.jpg"] { try? Data(name.utf8).write(to: home.appendingPathComponent("Images/" + name)) }
+        func isUntouched() -> Bool {
+            (try? String(contentsOf: safe.appendingPathComponent("widgets.json"), encoding: .utf8))?.contains("mine") == true && Set((try? files.contentsOfDirectory(atPath: safe.path)) ?? []).isSubset(of: ["widgets.json", "Images", "this-mac"])
+        }
+        guard (try? Backup.make(from: home, to: good, screens: [], widgets: 0, profiles: 0)) != nil, let data = try? Data(contentsOf: good) else { return check("a backup to attack", false) }
+        // The list with other words in it, and the length that belongs to it.
+        func with(_ change: (inout [String: Any]) -> Void, _ rest: Data? = nil) -> Data {
+            let start = 14, length = data[start..<start + 4].reduce(0) { $0 << 8 | Int($1) }
+            var list = (try? JSONSerialization.jsonObject(with: data[(start + 4)..<(start + 4 + length)])) as? [String: Any] ?? [:]
+            change(&list)
+            let new = (try? JSONSerialization.data(withJSONObject: list)) ?? Data()
+            return data[..<start] + withUnsafeBytes(of: UInt32(new.count).bigEndian) { Data($0) } + new + (rest ?? data[(start + 4 + length)...])
+        }
+        func name(_ old: String, _ new: String) -> (inout [String: Any]) -> Void { { list in list["files"] = (list["files"] as? [[String: Any]] ?? []).map { item in var item = item; if item["name"] as? String == old { item["name"] = new }; return item } } }
+        func size(_ new: Any) -> (inout [String: Any]) -> Void { { list in list["files"] = (list["files"] as? [[String: Any]] ?? []).map { item in var item = item; item["size"] = new; return item } } }
+        func refuses(_ data: Data) -> Bool { try? data.write(to: bad); return (try? Backup.prepare(bad, in: safe, screens: [])) == nil && isUntouched() }
+        check("the same one is still good", { try? with { _ in }.write(to: bad); return (try? Backup.read(bad)) != nil }())
+        for new in ["Images/B.JPG", "Images/../widgets.json", "/tmp/x", "Images/..", "Images/./x", "Images//x", "Images/x/../../y", "../Images/x", "settings.JSON", "Images/\u{0}", "Images/" + String(repeating: "x", count: 300), "Images/" + String(repeating: "\u{301}", count: 200), "this-mac", "Restore/x", "images/x"] {
+            check("a file called " + String(new.prefix(24)).debugDescription, refuses(with(name("Images/a.jpg", new))))
+        }
+        for new in [-1, Int.max, 1 << 40, 1.5, "5", NSNull()] as [Any] { check("a size of \(new)", refuses(with(size(new)))) }
+        for format in [-5, 0, 2, 99] { check("format \(format)", refuses(with { $0["format"] = format }) == (format > 1)); try? files.removeItem(at: safe.appendingPathComponent("Restore")) }
+        var long = data
+        long.replaceSubrange(14..<18, with: [255, 255, 255, 255])
+        check("a list of four gigabytes", refuses(long))
+        let link = folder.appendingPathComponent("link.widikobackup"), pipe = folder.appendingPathComponent("pipe.widikobackup")
+        try? files.createSymbolicLink(atPath: link.path, withDestinationPath: "/dev/zero")
+        mkfifo(pipe.path, 0o600)
+        for file in [link, pipe, home] {
+            let done = DispatchSemaphore(value: 0)
+            var isRefused = false
+            Thread.detachNewThread { isRefused = (try? Backup.read(file)) == nil; done.signal() }
+            check(file.lastPathComponent + " is no backup", done.wait(timeout: .now() + 3) == .success && isRefused)
+        }
+        // Every byte wrong once: refused, or the same as it was.
+        var isSafe = true
+        for index in data.indices { var wrong = data; wrong[index] ^= 0x15; if !refuses(wrong) { isSafe = isSafe && index < data.count - 35; try? files.removeItem(at: safe.appendingPathComponent("Restore")) } }
+        check("every byte wrong once", isSafe && isUntouched())
+        // A disk of 20 MB, made for this: `WIDIKO_SMALL_DISK=/Volumes/…`.
+        if let small = Hook.value("WIDIKO_SMALL_DISK").map({ URL(fileURLWithPath: $0) }) {
+            let large = folder.appendingPathComponent("large"), whole = folder.appendingPathComponent("large.widikobackup"), target = small.appendingPathComponent("mine.widikobackup"), there = small.appendingPathComponent("Widiko")
+            for one in [large.appendingPathComponent("Images"), there] { try? files.createDirectory(at: one, withIntermediateDirectories: true) }
+            try? Data(#"{"schema":1,"widgets":[]}"#.utf8).write(to: large.appendingPathComponent("widgets.json"))
+            try? Data(count: 40_000_000).write(to: large.appendingPathComponent("Images/a.jpg"))
+            try? data.write(to: target)
+            check("a full disk: the backup that was there stays", (try? Backup.make(from: large, to: target, screens: [], widgets: 0, profiles: 0)) == nil && (try? Data(contentsOf: target)) == data)
+            check("and nothing half is left", Set((try? files.contentsOfDirectory(atPath: small.path)) ?? []).filter { !$0.hasPrefix(".") } == ["mine.widikobackup", "Widiko"])
+            check("putting back without room is refused", (try? Backup.make(from: large, to: whole, screens: [], widgets: 0, profiles: 0)) != nil && (try? Backup.prepare(whole, in: there, screens: [])) == nil && Set((try? files.contentsOfDirectory(atPath: there.path)) ?? []).isSubset(of: ["this-mac"]))
+        }
+        // Ten at the same time in the same place: a whole one is there afterwards.
+        DispatchQueue.concurrentPerform(iterations: 10) { _ in try? Backup.make(from: home, to: good, screens: [], widgets: 0, profiles: 0) }
+        check("made ten times at once", (try? Backup.prepare(good, in: safe, screens: [])) != nil)
+    }
+
+    /// The part of a wallpaper that is seen, with numbers that cannot be.
+    private static func zoomed() {
+        print("a wallpaper zoomed in on impossibly")
+        var isFine = true
+        for zoom in numbers { for x in numbers { for shape in numbers + [1.6] {
+            let fit = WallpaperFit(zoom: zoom, x: x, y: x), seen = fit.seen(of: shape, on: 1.6), frame = fit.frame(of: shape, in: CGRect(x: 0, y: 0, width: 1440, height: 900))
+            isFine = isFine && [seen.minX, seen.minY, seen.width, seen.height, frame.minX, frame.width].allSatisfy(\.isFinite) && seen.width >= 0 && seen.width <= 1 && seen.height <= 1
+        } } }
+        check("always a real part", isFine)
+        for (wide, high) in [(1, 1), (1, 3000), (3000, 1), (2, 2)] {
+            guard let image = Fronts.canvas(wide, high)?.makeImage() else { continue }
+            for screen in [0.01, 1.6, 100, 0, .infinity, .nan] { let cut = WallpaperFit(zoom: 3, x: 1, y: 0).cut(image, for: screen, 512); isFine = isFine && cut.width >= 1 && cut.height >= 1 && max(cut.width, cut.height) <= 3000 }
+        }
+        check("cut out of a picture of one point", isFine)
+    }
+
+    private static func words() {
+        print("one letter with a million accents")
+        let bomb = "k" + String(repeating: "\u{301}", count: 1_000_000), id = UUID()
+        let items = (0..<800).map { Finder.Item(page: .app(.settings), key: "\($0)", title: "Kleur \($0)", path: "Uiterlijk", words: "tint", more: "") }
+        let time = seconds { _ = Finder.results(bomb, in: items); _ = Finder.results(String(repeating: "a b ", count: 50_000), in: items) }
+        check(String(format: "looking for it: %.2f s", time), time < 1)
+        Live.shared.addTasks(bomb + "\n" + bomb, id)
+        check("as a task", Live.shared.tasks(id).count == 2 && Live.shared.tasks(id).allSatisfy { $0.text.utf8.count < 3000 })
+        Live.shared.changeTasks(id) { $0 = [] }
+        var file: [String: Any] = ["format": 1, "name": bomb, "isWidget": true]
+        var widget = Presets.widget("Clock")
+        widget.name = bomb
+        widget.elements[0].text = bomb
+        file["widgets"] = [(try? JSONSerialization.jsonObject(with: JSONEncoder().encode(widget))) ?? [:]]
+        let shared = (try? PropertyListSerialization.data(fromPropertyList: file, format: .binary, options: 0)).flatMap { try? SharedFile.read($0) }
+        check("in a shared widget", shared.map { $0.name.utf8.count < 1000 && $0.widgets[0].name.utf8.count < 1000 && $0.widgets[0].elements[0].text.utf8.count < 50_000 } == true)
+        Music.shared.hear(["Player State": "Playing", "Name": bomb, "Artist": bomb], .spotify)
+        check("as the name of a song", Music.shared.tracks[.spotify].map { $0.title.utf8.count < 2000 && $0.artist.utf8.count < 2000 } == true)
     }
 
     /// Two pictures each, with a hidden text.

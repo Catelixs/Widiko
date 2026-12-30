@@ -773,7 +773,7 @@ struct Document: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schema = c.value(.schema, schema)
         theme = c.value(.theme, theme)
-        widgets = try c.decode([Lenient<Widget>].self, forKey: .widgets).compactMap(\.value)
+        widgets = try c.decode([Lenient<Widget>].self, forKey: .widgets).compactMap(\.value).withOwnNumbers
         showsWidgets = c.value(.showsWidgets, showsWidgets); followsWallpaper = c.value(.followsWallpaper, followsWallpaper); looks = c.value(.looks, [Lenient<OwnLook>]()).compactMap(\.value); mine = c.value(.mine, [Lenient<Widget>]()).compactMap(\.value); desktop = c.value(.desktop, desktop)
     }
 }

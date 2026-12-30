@@ -47,6 +47,17 @@ extension Widget {
 }
 
 extension Array where Element == Widget {
+    /// Two widgets with the same number, in a damaged file: the second gets its own, otherwise only one of them would show.
+    var withOwnNumbers: [Widget] {
+        var seen: Set<UUID> = []
+        return map { widget in
+            guard !seen.insert(widget.id).inserted else { return widget }
+            var new = widget
+            new.id = UUID()
+            return new
+        }
+    }
+
     /// Copies that belong together in the same way. In the same document (`stays`) a copy may lie in the folder of the original.
     func copiedTogether(stays: Bool = false) -> [Widget] {
         let copies = map { $0.copied() }, new = Dictionary(zip(self, copies).map { ($0.id, $1.id) }) { first, _ in first }

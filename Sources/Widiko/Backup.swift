@@ -10,7 +10,7 @@ enum Backup {
     static let ending = "widikobackup"
     private static let mark = Data("WIDIKO-BACKUP\n".utf8), newest = 1
     static let lists = ["widgets.json", "desktops.json", "contents.json", "steps.json", "settings.json"], folders = ["Images", "Fronts"]
-    private static let piece = 4 << 20, largestList = 200 << 20, mostFiles = 50_000
+    private static let piece = 4 << 20, largestList = 200 << 20, mostFiles = 50_000, mostWidgets = 2_000, mostItems = 3_000_000
 
     enum Problem: Error { case unreadable, newer, noRoom, changed }
 
@@ -145,8 +145,11 @@ enum Backup {
                 guard try copy(file, item.size, to: out) == item.hash else { throw Problem.unreadable }
                 guard lists.contains(item.name) else { continue }
                 guard var text = try? String(contentsOf: target, encoding: .utf8), let all = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw Problem.unreadable }
+                // More than anyone makes: Widiko would hang at every start.
+                var room = mostItems
+                guard hasRoom(all, &room) else { throw Problem.unreadable }
                 if item.name == "widgets.json" {
-                    guard all["widgets"] is [Any] else { throw Problem.unreadable }
+                    guard let widgets = all["widgets"] as? [Any], widgets.count <= mostWidgets else { throw Problem.unreadable }
                     guard all["schema"] as? Int ?? 1 <= Document.currentSchema else { throw Problem.newer }
                 }
                 for (old, new) in swaps { text = text.replacingOccurrences(of: old, with: new) }
@@ -159,6 +162,17 @@ enum Backup {
             throw error
         }
     }
+
+    private static func hasRoom(_ item: Any, _ room: inout Int) -> Bool {
+        room -= 1
+        guard room > 0 else { return false }
+        if let list = item as? [Any] { return list.allSatisfy { hasRoom($0, &room) } }
+        if let table = item as? [String: Any] { return table.values.allSatisfy { hasRoom($0, &room) } }
+        return true
+    }
+
+    /// Made on another Mac, or by someone else: its buttons may open anything.
+    static func isStrange(_ contents: Contents, in support: URL = AppInfo.support) -> Bool { contents.mac != macID(support) }
 
     // MARK: Putting it back
 
@@ -284,7 +298,7 @@ final class Backups: ObservableObject {
         do {
             let contents = try Backup.read(url), alert = NSAlert()
             alert.messageText = L("Put back the backup of %@?", DateFormatter.localizedString(from: contents.date, dateStyle: .long, timeStyle: .short))
-            alert.informativeText = Self.count(contents) + ".\n\n" + L("It takes the place of everything you have in Widiko now. That is kept for 30 days, so you can go back. Widiko opens again by itself.")
+            alert.informativeText = Self.count(contents) + ".\n\n" + (Backup.isStrange(contents) ? L("This backup was not made on this Mac. Only put it back when it is your own: its buttons can open anything.") + "\n\n" : "") + L("It takes the place of everything you have in Widiko now. That is kept for 30 days, so you can go back. Widiko opens again by itself.")
             alert.addButton(withTitle: L("Put back"))
             alert.addButton(withTitle: L("Cancel"))
             guard alert.runModal() == .alertFirstButtonReturn else { return }

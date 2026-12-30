@@ -24,7 +24,7 @@ struct TaskItem: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        text = try c.decode(String.self, forKey: .text)
+        text = try c.decode(String.self, forKey: .text).short(Self.longest)
         id = c.value(.id, id); isDone = c.value(.isDone, isDone)
     }
 
@@ -32,7 +32,7 @@ struct TaskItem: Codable, Hashable, Identifiable {
 
     /// What someone typed or pasted: every line is one.
     static func lines(_ text: String) -> [String] {
-        text.split(whereSeparator: \.isNewline).map { String($0.trimmingCharacters(in: .whitespaces).prefix(longest)) }.filter { !$0.isEmpty }
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).short(longest) }.filter { !$0.isEmpty }
     }
 
     static func ordered(_ all: [TaskItem], _ style: DoneStyle) -> [TaskItem] { style == .bottom ? all.filter { !$0.isDone } + all.filter(\.isDone) : all }
