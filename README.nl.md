@@ -22,9 +22,9 @@ Widiko is nog in bèta: er kan iets veranderen of misgaan.
 
 ## Wat je ermee kunt
 
-<img src="docs/images/readme/widgets-nl.svg" width="100%" alt="77 widgets, kies maar: weer, planten, klokken, muziek, meters, een konijn en meer">
+<img src="docs/images/readme/widgets-nl.svg" width="100%" alt="82 widgets, kies maar: weer, planten, klokken, muziek, meters, een konijn en meer">
 
-Klokken, weer, kalenders, muziek, foto's, notities en huisdieren. Zoek ze op of blader per categorie. Geen idee waar je moet beginnen? **Laat inrichten** maakt een heel bureaublad voor je.
+Klokken, weer, kalenders, muziek, foto's, notities, een takenlijst en huisdieren. Zoek ze op of blader per categorie. Geen idee waar je moet beginnen? **Laat inrichten** maakt een heel bureaublad voor je.
 
 <br>
 
@@ -36,7 +36,7 @@ Zeven stijlen en 14 sjablonen om mee te beginnen. **Past bij wallpaper** neemt d
 
 <img src="docs/images/readme/click-nl.svg" width="100%" alt="Niet alleen mooi, klik erop: een keuzewiel, een focustimer, gewoontes en een notitie">
 
-Widgets die iets doen. Vink een herinnering af, speel je muziek, speel boter-kaas-en-eieren, of open je apps, bestanden en mappen.
+Widgets die iets doen. Typ een taak en vink hem af, speel je muziek, speel boter-kaas-en-eieren, of open je apps, bestanden en mappen.
 
 <br>
 
@@ -57,7 +57,8 @@ Dit heet **Profielen**. Elk profiel bewaart zijn eigen widgets, en jij kiest op 
 - **Achter je wallpaper:** widgets kunnen achter het landschap of de persoon op je wallpaper staan. Widiko zoekt zelf wat vooraan staat, of je kiest het met een kwast, een klik op een object of een toverstaf.
 - **Profielen:** complete bureaubladen voor je werk en voor het weekend. Wissel met één klik, of vanzelf vanaf en tot de tijd en dag die je kiest.
 - **Meer schermen:** elk scherm heeft eigen widgets; kopieer een indeling met één klik, en als je een scherm loskoppelt raak je niets kwijt.
-- **Op het bureaublad zelf:** houd Option (⌥) boven een widget om hem te verplaatsen, of om hem met de rechtermuisknop te veranderen.
+- **Stapels en mappen:** zet meerdere widgets op één plek en scrol erdoorheen, of bewaar ze in een map die met een klik opengaat.
+- **Op het bureaublad zelf:** houd Option (⌥) boven een widget om hem te verplaatsen, of om hem met de rechtermuisknop te veranderen. Zet een widget vast, en hij blijft waar hij is.
 - **Een klik opent** de app die bij een widget hoort, of je eigen app, bestand, website of opdracht.
 
 **Helemaal van jou**
@@ -66,16 +67,20 @@ Dit heet **Profielen**. Elk profiel bewaart zijn eigen widgets, en jij kiest op 
 - Thema's die al je widgets tegelijk een andere kleur geven.
 - Draai een widget met de ronde knop op de hoek, of typ het aantal graden.
 - Kies meerdere widgets met Shift, en verplaats ze, lijn ze uit of verander ze samen.
+- Zoek elke instelling met ⌘F: Widiko opent de goede pagina en laat zien waar hij staat.
 - Bewaar een stap, probeer van alles, en ga er met één klik naar terug.
 - Deel een widget of een heel bureaublad als bestand, en open wat anderen maakten.
 
 **Meer widgets**
-- Muziek uit Apple Music of Spotify: tien kant-en-klare spelers, of bouw er zelf een, in de kleuren van de hoes.
+- Een takenlijst, en nieuwe herinneringen, gewoon getypt op je bureaublad.
+- De baan van de zon door de dag, en 's nachts de maan.
+- Muziek uit Apple Music of Spotify: elf kant-en-klare spelers, of bouw er zelf een, in de kleuren van de hoes.
 - Fotoalbums die wisselen in jouw tempo, en GIF's: sleep ze op het voorbeeld.
 - Bestanden bij de hand, en de teksten die je het laatst kopieerde.
 - Een plant die groeit met je gewoontes, een huisdier dat 's nachts slaapt, en drie op een rij.
 
 **En verder**
+- Een back-up van alles in één bestand, voor een nieuwe Mac of voordat je iets groots probeert.
 - Werkt samen met [Velieko](https://github.com/Catelixs/Velieko): verander zijn klok als een widget, en laat je widgets van kleur wisselen met je wallpaper.
 - Negen thema's voor het venster zelf, dezelfde als in onze andere apps.
 - Nederlands en Engels: volgt je Mac, of kies zelf.

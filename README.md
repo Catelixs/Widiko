@@ -22,9 +22,9 @@ It is still in beta: things can change or go wrong.
 
 ## What you can do with it
 
-<img src="docs/images/readme/widgets-en.svg" width="100%" alt="77 widgets, pick yours: weather, plants, clocks, music, meters, a rabbit and more">
+<img src="docs/images/readme/widgets-en.svg" width="100%" alt="82 widgets, pick yours: weather, plants, clocks, music, meters, a rabbit and more">
 
-Clocks, weather, calendars, music, photos, notes, and pets. Search them or browse by category. Don't know where to start? **Set up for me** arranges a whole desktop for you.
+Clocks, weather, calendars, music, photos, notes, a to-do list and pets. Search them or browse by category. Don't know where to start? **Set up for me** arranges a whole desktop for you.
 
 <br>
 
@@ -36,7 +36,7 @@ Seven styles and 14 templates to start with. **Match wallpaper** takes the colou
 
 <img src="docs/images/readme/click-en.svg" width="100%" alt="Not just pretty, click them: a wheel of choices, a focus timer, habits and a note">
 
-Widgets that do something. Tick off a reminder, play your music, play three in a row, or open your apps, files and folders.
+Widgets that do something. Type a task and tick it off, play your music, play three in a row, or open your apps, files and folders.
 
 <br>
 
@@ -57,7 +57,8 @@ These are called **Profiles**. Each keeps its own widgets, and you choose the da
 - **Behind your wallpaper:** widgets can stand behind the landscape or the person on your wallpaper. Widiko looks for what is in front, or you choose it yourself with a brush, a click on an object or a magic wand.
 - **Profiles:** complete desktops for work and for the weekend. Change with one click, or by itself from and until the time and day you choose.
 - **More than one screen:** each has its own widgets; copy a layout with one click, and unplugging a screen loses nothing.
-- **On the desktop itself:** hold Option (⌥) above a widget to move it, or to change it with the right mouse button.
+- **Stacks and folders:** put several widgets in one place and scroll through them, or keep them in a folder that opens with a click.
+- **On the desktop itself:** hold Option (⌥) above a widget to move it, or to change it with the right mouse button. Lock a widget, and it stays where it is.
 - **A click opens** the app that belongs to a widget, or your own app, file, website or shortcut.
 
 **Making it yours**
@@ -66,16 +67,20 @@ These are called **Profiles**. Each keeps its own widgets, and you choose the da
 - Themes that recolour all widgets at once.
 - Turn a widget with the round button at its corner, or type the degrees.
 - Choose several widgets with Shift, and move, line up or restyle them together.
+- Look for any setting with ⌘F: Widiko opens the right page and shows you where it is.
 - Save a step, try anything, and go back to it with one click.
 - Share a widget or a whole desktop as a file, and open what others made.
 
 **More widgets**
-- Music from Apple Music or Spotify: ten ready-made players, or build your own, in the colours of the cover.
+- A to-do list, and new reminders, typed right on the desktop.
+- The path of the sun through the day, and the moon at night.
+- Music from Apple Music or Spotify: eleven ready-made players, or build your own, in the colours of the cover.
 - Photo albums that change at your pace, and GIFs: drop them on the preview.
 - Files close at hand, and the texts you copied last.
 - A plant that grows with your habits, a pet that sleeps at night, and three in a row.
 
 **And**
+- A backup of everything in one file, for a new Mac or before you try something big.
 - Works together with [Velieko](https://github.com/Catelixs/Velieko): change its clock like a widget, and let your widgets change colour with the wallpaper.
 - Nine themes for the window itself, the same as in our other apps.
 - English and Dutch: follows your Mac, or choose yourself.
