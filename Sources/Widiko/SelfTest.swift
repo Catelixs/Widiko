@@ -537,6 +537,7 @@ enum SelfTest {
         opening()
         ticking()
         fronts(folder)
+        cutouts(folder)
         damage(folder)
         saving(folder)
         sharing(folder)

@@ -22,8 +22,9 @@ struct WallpaperSky: Equatable {
     private static let mostFigures = 6
     /// Changes when the search gets better, so older answers are not used.
     private static let version = 1
-    private static let kept = 40
-    private static let folder: URL = {
+    private static let kept = 80
+    /// The self-test has one of its own.
+    static var folder: URL = {
         if Hook.value("WIDIKO_HOME") != nil { return AppInfo.support.appendingPathComponent("Skies", isDirectory: true) }
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return caches.appendingPathComponent(AppInfo.bundleID + "/Skies", isDirectory: true)
@@ -35,20 +36,31 @@ struct WallpaperSky: Equatable {
         return Fronts.isEmpty(front) ? nil : Fronts.inverted(front).map { WallpaperSky(mask: NSImage(cgImage: $0, size: .zero)) }
     }
 
+    /// What Velieko found goes first: it does hair better, and its clock stands behind the same. Then what is found here.
     /// Takes a moment, so not on the main thread. Looked for once and kept, also when there is none.
     static func automatic(_ source: Wallpaper.Source) -> WallpaperSky? {
         guard let name = key(source) else { return nil }
         let file = folder.appendingPathComponent(name + ".png"), none = folder.appendingPathComponent(name + ".none"), files = FileManager.default
-        if files.fileExists(atPath: none.path) { return nil }
-        if let source = CGImageSourceCreateWithURL(file as CFURL, nil), let saved = CGImageSourceCreateImageAtIndex(source, 0, nil) { return WallpaperSky(mask: NSImage(cgImage: saved, size: .zero)) }
+        // Which answer of Velieko the kept one was made from. When that is gone later, the kept one is still right.
+        let origin = folder.appendingPathComponent(name + ".velieko"), stamp = Cutouts.stamp(source)
+        let isSame = stamp == nil || (try? String(contentsOf: origin, encoding: .utf8)) == stamp
+        if isSame, files.fileExists(atPath: none.path) { return nil }
+        if isSame, let source = CGImageSourceCreateWithURL(file as CFURL, nil), let saved = CGImageSourceCreateImageAtIndex(source, 0, nil) { return WallpaperSky(mask: NSImage(cgImage: saved, size: .zero)) }
         var found: CGImage?
         switch source {
-        case .picture: found = Wallpaper.image(source, 1024).flatMap(free)
+        case .picture(let url):
+            let mask = stamp == nil ? nil : Cutouts.mask(source)
+            if let mask, !mask.isEmpty { found = Cutouts.free(mask, url) } else {
+                // Velieko is sure there is no figure: then only the sky is left.
+                found = Wallpaper.image(source, 1024).flatMap { mask == nil ? free($0) : SkyFinder.mask([$0]) }
+            }
         case .video(let url, let start, let end): found = SkyFinder.mask(video: url, from: start, to: end)
         case .colours: break
         }
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        [file, none, origin].forEach { try? files.removeItem(at: $0) }
         if let found { try? NSBitmapImageRep(cgImage: found).representation(using: .png, properties: [:])?.write(to: file, options: .atomic) } else { try? Data().write(to: none) }
+        if let stamp { try? Data(stamp.utf8).write(to: origin, options: .atomic) }
         // Small files, but not without end.
         let all = (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         if all.count > kept {

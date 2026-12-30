@@ -305,6 +305,8 @@ enum Translations {
         "This update is not signed by the maker of Widiko, so it was not installed.": "Deze update is niet ondertekend door de maker van Widiko en is daarom niet geïnstalleerd.",
         "The update did not work; you can download it yourself.": "Het bijwerken lukte niet; je kunt de nieuwe versie zelf downloaden.",
         "Tip: drag Widiko to Applications, so everything keeps working.": "Tip: sleep Widiko naar Apps (Applications), dan blijft alles werken.",
+        "Behind the foreground too": "Ook achter de voorgrond", "First turn on “Behind mountains or people”.": "Zet eerst “Achter bergen of personen” aan.",
+        "This wallpaper has no clear landscape or person.": "Deze wallpaper heeft geen duidelijk landschap of persoon.",
         "Behind mountains or people": "Achter bergen of personen",
         "The mountains, trees or person on your wallpaper cover a part of the widget.": "De bergen, bomen of persoon op je wallpaper staan dan voor een deel van de widget.",
         "This wallpaper has no clear landscape or person that stays in its place, so the widget stays in front.": "Deze wallpaper heeft geen duidelijk landschap of persoon die op zijn plek blijft, dus de widget blijft ervoor staan.",

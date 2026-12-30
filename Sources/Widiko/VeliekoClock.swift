@@ -14,6 +14,8 @@ struct VeliekoClock: Codable, Equatable {
     var plate = "none", shadow = 0.28
     var isOutlined = false, glows = false, showsBattery = false, showsWeather = false, moves = false
     var isBehind = true
+    /// The date goes behind it as well. Nil when this Velieko does not know that yet.
+    var dateBehind: Bool?
     var town: Town?
     var x = 0.5, y = 0.76, size = 0.16, dateX = 0.5, dateY = 0.9, dateSize = 1.0, opacity = 1.0
     var thickness = 5
@@ -31,7 +33,7 @@ struct VeliekoClock: Codable, Equatable {
         showsSeconds = c.value(.showsSeconds, showsSeconds); showsDate = c.value(.showsDate, showsDate)
         fadesTo = c.value(.fadesTo, fadesTo); dateColour = c.value(.dateColour, dateColour); plate = c.value(.plate, plate); shadow = c.value(.shadow, shadow)
         isOutlined = c.value(.isOutlined, isOutlined); glows = c.value(.glows, glows); showsBattery = c.value(.showsBattery, showsBattery)
-        showsWeather = c.value(.showsWeather, showsWeather); moves = c.value(.moves, moves); isBehind = c.value(.isBehind, isBehind); town = c.value(.town, town)
+        showsWeather = c.value(.showsWeather, showsWeather); moves = c.value(.moves, moves); isBehind = c.value(.isBehind, isBehind); dateBehind = c.value(.dateBehind, dateBehind); town = c.value(.town, town)
     }
 
     var hasHands: Bool { kind == "hands" || kind == "numbers" }
@@ -70,17 +72,17 @@ struct VeliekoClockView: View {
             ClockTime(seconds: clock.showsSeconds) { now in
                 let drawing = VeliekoDrawing(clock: clock, now: now), places = drawing.places(in: area.size), digits = places.digits.insetBy(dx: -places.edge, dy: -places.edge)
                 ZStack(alignment: .topLeading) {
-                    ZStack(alignment: .topLeading) {
-                        Color.clear
-                        picture(drawing.digits(places.height, scale: 2 * k), digits, area.height, places.height * (clock.glows ? 0.12 : 0.07))
-                    }
-                    // Small letters stay in front of everything, as in Velieko.
-                    .modifier(BehindLandscape(sky: sky))
-                    if let date = places.date { picture(drawing.date(places.small, scale: 2 * k), date, area.height, places.small * 5 * (clock.glows ? 0.12 : 0.05)) }
+                    behind(sky) { picture(drawing.digits(places.height, scale: 2 * k), digits, area.height, places.height * (clock.glows ? 0.12 : 0.07)) }
+                    if let date = places.date { behind(clock.dateBehind == true ? sky : nil) { picture(drawing.date(places.small, scale: 2 * k), date, area.height, places.small * 5 * (clock.glows ? 0.12 : 0.05)) } }
                 }
             }
             .allowsHitTesting(false).accessibilityHidden(true)
         }
+    }
+
+    /// As large as the screen, so the landscape lies in its place over it.
+    private func behind<Content: View>(_ sky: SkyMask?, @ViewBuilder _ content: () -> Content) -> some View {
+        ZStack(alignment: .topLeading) { Color.clear; content() }.modifier(BehindLandscape(sky: sky))
     }
 
     @ViewBuilder private func picture(_ image: NSImage?, _ frame: CGRect, _ high: Double, _ shadow: Double) -> some View {
@@ -284,9 +286,14 @@ struct VeliekoClockPanel: View {
             MenuRow(L("Position"), bind(\.datePlace), [("above", L("Above the clock")), ("below", L("Below the clock")), ("own", L("Own place"))], reset: back(\.datePlace))
             if clock.datePlace == "own" { Text(L("Drag the date in the preview.")).font(.system(size: 12)).foregroundColor(.secondary) }
             More("veliekodate", L("More about the date")) {
-                MenuRow(L("Notation"), bind(\.dateForm), ["full", "short", "numbers", "weekday"].map { form in (form, { var other = clock; other.dateForm = form; return other.date }()) }, reset: back(\.dateForm))
+                MenuRow(L("Notation"), bind(\.dateForm), ["full", "short", "numbers", "weekday"].map { form in (form, { var other = clock; other.dateForm = form; return other.date }()) }, reset: back(\.dateForm), isWide: true)
                 Amount(title: L("Size of the date"), value: bind(\.dateSize), range: 0.5...3, percent: true, reset: back(\.dateSize))
                 colour(L("Colour of the date"), Binding(get: { clock.dateColour ?? clock.colour }, set: { new in neighbour.change("dateColour") { $0.dateColour = new } }), reset: back(\.dateColour))
+                if let isOn = clock.dateBehind {
+                    let isMissing = Editor.shared.screen.map { wallpaper.searched.contains($0.key) && wallpaper.clockSkies[$0.key] == nil } == true
+                    SwitchRow(L("Behind the foreground too"), Binding(get: { isOn }, set: { new in neighbour.change { $0.dateBehind = new } }), reset: isOn ? { neighbour.change { $0.dateBehind = false } } : nil)
+                        .blocked(!clock.isBehind ? L("First turn on “Behind mountains or people”.") : isMissing ? L("This wallpaper has no clear landscape or person.") : nil)
+                }
                 SwitchRow(L("Battery"), bind(\.showsBattery), reset: back(\.showsBattery))
                 // The town is chosen in Velieko.
                 if clock.town != nil { SwitchRow(L("Weather"), bind(\.showsWeather), reset: back(\.showsWeather)) }

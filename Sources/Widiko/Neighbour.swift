@@ -11,7 +11,7 @@ final class Neighbour: ObservableObject {
     @Published private(set) var clock = VeliekoClock()
     /// The screens Velieko has a wallpaper on.
     @Published private(set) var screens: Set<String> = []
-    private var watcher: DispatchSourceFileSystemObject?
+    private var watcher: DispatchSourceFileSystemObject?, cutouts: (folder: URL, watcher: DispatchSourceFileSystemObject)?
     private var pending: DispatchWorkItem?
     private var subscriptions = Set<AnyCancellable>()
 
@@ -71,6 +71,7 @@ final class Neighbour: ObservableObject {
         watch()
         let velieko = Velieko.current
         if let velieko { VeliekoClock.language = (velieko.language == "nl" || velieko.language == "en" ? velieko.language! : Locale.preferredLanguages.first ?? "en").hasPrefix("nl") ? "nl" : "en" }
+        if velieko != nil { watchCutouts() }
         let running = velieko != nil, shown = Set(NSScreen.screens.map(\.key).filter { velieko?.source(for: $0, resources: AppInfo.support) != nil })
         let new = velieko?.clock ?? VeliekoClock()
         if running != isRunning { isRunning = running }
@@ -102,6 +103,33 @@ final class Neighbour: ObservableObject {
         source.setCancelHandler { close(descriptor) }
         source.resume()
         watcher = source
+    }
+
+    /// Velieko finds out what is in front when it needs it, often later than Widiko does. macOS may take the folder away,
+    /// so until it is there the one above it is watched.
+    private func watchCutouts() {
+        guard let wish = Cutouts.folder else { return }
+        var folder = wish
+        for _ in 0..<2 where !FileManager.default.fileExists(atPath: folder.path) { folder.deleteLastPathComponent() }
+        guard cutouts?.folder != folder else { return }
+        cutouts?.watcher.cancel()
+        cutouts = nil
+        let descriptor = open(folder.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .delete, .rename], queue: .main)
+        source.setEventHandler { [weak self, weak source] in
+            guard let self else { return }
+            if source?.data.isDisjoint(with: [.delete, .rename]) == false {
+                source?.cancel()
+                self.cutouts = nil
+                return self.changed(after: 0.5)
+            }
+            // Other things in the folders above say nothing.
+            if folder == wish || FileManager.default.fileExists(atPath: folder == wish.deletingLastPathComponent() ? wish.path : wish.deletingLastPathComponent().path) { self.changed(after: 0.5) }
+        }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        cutouts = (folder, source)
     }
 
     // MARK: Its clock

@@ -129,7 +129,7 @@ struct MenuRow<Value: Hashable>: View {
         let _ = spot.notes?.add(title, spot, words: options.map(\.1).joined(separator: " "))
         VStack(alignment: .leading, spacing: 3) {
             if isWide {
-                Text(title).modifier(Findable(title: title))
+                SettingTitle(title: title, reset: reset)
                 Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().frame(maxWidth: .infinity)
             } else { Row(title, reset: reset) {
                 if closed.isEmpty { Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.fixedSize() } else {

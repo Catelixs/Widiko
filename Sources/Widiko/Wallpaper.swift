@@ -137,7 +137,7 @@ final class Wallpaper: ObservableObject {
             }
             let old = asked[key], isSame = old?.source == source
             // Only the window shows pictures; only the window and widgets behind the landscape need to know where that is.
-            let wish = Search(source: source, pictures: isOpen || isSame && old?.pictures == true, sky: isOpen || hidesWidgets || isSame && old?.sky == true, front: Fronts.stamp(source.url))
+            let wish = Search(source: source, pictures: isOpen || isSame && old?.pictures == true, sky: isOpen || hidesWidgets || isSame && old?.sky == true, front: Fronts.stamp(source.url) + "|" + (Cutouts.stamp(source) ?? ""))
             guard wish != old else { continue }
             asked[key] = wish
             if !isSame {
