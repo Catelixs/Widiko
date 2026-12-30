@@ -132,7 +132,8 @@ struct StylePicker: View {
     var ids: Set<UUID>?
     @Environment(\.style) private var style
 
-    private static func example(_ choice: WidgetStyle, _ theme: Theme) -> Widget {
+    /// Made once: with new parts every time, all these pictures would be built again at every step of a drag.
+    private static let plain: Widget = {
         var small = Widget(name: "")
         (small.width, small.height) = (52, 30)
         small.backdrop.cornerRadius = 9
@@ -140,8 +141,10 @@ struct StylePicker: View {
             Presets.element(.text, 5, 4, 26, 22) { $0.text = "Aa"; $0.fontSize = 14; $0.weight = 6 },
             Presets.element(.shape, 34, 10, 10, 10) { $0.ellipse = true; $0.color = Tint(.accent) }
         ]
-        return choice.applied(to: small, theme)
-    }
+        return small
+    }()
+
+    static func example(_ choice: WidgetStyle, _ theme: Theme) -> Widget { choice.applied(to: plain, theme) }
 
     var body: some View {
         let theme = store.document.theme, now = widget.seen(theme)

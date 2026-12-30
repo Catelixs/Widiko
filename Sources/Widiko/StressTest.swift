@@ -106,6 +106,11 @@ enum StressTest {
             for _ in 0..<101 { store.undo() }
             for _ in 0..<101 { store.redo() }
             check("a quarter pressed 101 times, undone and done again", store.document == last, ms(time))
+            // The quick look at every movement of the mouse, next to the exact answer.
+            if let area = NSScreen.main?.frame {
+                let places = stride(from: area.minX, to: area.maxX, by: 9).flatMap { x in stride(from: area.minY, to: area.maxY, by: 9).map { CGPoint(x: x, y: $0) } }
+                check("the mouse finds the same widget everywhere", places.allSatisfy { Desktop.shared.widget(at: $0) == Desktop.shared.widget(near: $0) })
+            }
             store.change { $0.widgets = [] }
         }
         step(1) {

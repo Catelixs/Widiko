@@ -3,13 +3,13 @@ import SwiftUI
 extension Widget {
     /// The kind of widget it is, to find others like it.
     var category: Category? {
-        Presets.all.first { $0.id == preset }?.category ?? (elements.contains { $0.kind == .music } ? .music : nil)
+        Presets.shown.first { $0.id == preset }?.category ?? (elements.contains { $0.kind == .music } ? .music : nil)
     }
 
     /// Ready-made ones of the same kind, after your own.
     var versions: [Widget] {
         guard let category else { return [] }
-        return Store.shared.document.mine.filter { $0.category == category } + Presets.all.filter { $0.category == category }.map(\.widget)
+        return Store.shared.document.mine.filter { $0.category == category } + Presets.shown.filter { $0.category == category }.map(\.widget)
     }
 
     /// Another widget in the same place, with the same player.

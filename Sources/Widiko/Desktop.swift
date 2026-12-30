@@ -238,6 +238,13 @@ final class Desktop: ObservableObject {
 
     /// The widget that is seen at this place; those that can be clicked lie above the others.
     func widget(at point: CGPoint) -> UUID? {
+        // Asked at every movement of the mouse: first whether a window lies there at all, which costs next to nothing.
+        guard panels.values.contains(where: { !$0.isPaused && ($0.isBusy || $0.frame.contains(point)) }) else { return nil }
+        return widget(near: point)
+    }
+
+    /// The exact answer, turned widgets included.
+    func widget(near point: CGPoint) -> UUID? {
         Layers.order(Self.present(Store.shared.document.widgets)).last { panels[$0.id]?.isPaused == false && Self.covers($0, point) }?.id
     }
 

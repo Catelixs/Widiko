@@ -489,6 +489,16 @@ extension SelfTest {
         let whole = Date(timeIntervalSinceReferenceDate: 0), some = Date(timeIntervalSinceReferenceDate: 100.4)
         let ticks = Array(Seconds(from: whole, isPaused: false).entries(from: some, mode: .normal).prefix(3)).map(\.timeIntervalSinceReferenceDate), still = Array(Seconds(from: whole, isPaused: true).entries(from: some, mode: .normal).prefix(3))
         check("seconds tick at whole seconds, and stand still behind other windows", ticks.suffix(2) == [101, 102] && still == [some])
+        let turns = Array(Seconds(from: whole, by: 5, isPaused: false).entries(from: some, mode: .normal).prefix(3)).map(\.timeIntervalSinceReferenceDate)
+        check("a quick album changes at its own pace, and rests behind other windows as well", turns.suffix(2) == [105, 110] && Array(Seconds(from: whole, by: 5, isPaused: true).entries(from: some, mode: .normal).prefix(3)) == [some])
+        // The list to look at is made once; what goes to the desktop is never the same one twice.
+        let first = Presets.shown, second = Presets.shown, fresh = Presets.all, id0 = UUID()
+        func bare(_ widget: Widget) -> Widget { var new = widget; new.id = id0; for index in new.elements.indices { new.elements[index].id = id0 }; return new }
+        check("the list of ready-made widgets keeps its pictures", first.map(\.widget) == second.map(\.widget))
+        check("and is the same as a new one", first.map(\.id) == fresh.map(\.id) && zip(first, fresh).allSatisfy { bare($0.widget) == bare($1.widget) })
+        check("and so do the examples of the styles", WidgetStyle.allCases.allSatisfy { StylePicker.example($0, Theme()) == StylePicker.example($0, Theme()) })
+        let one = first[1].widget.copied(), two = first[1].widget.copied(), swapped = one.exchanged(for: first[2].widget)
+        check("two of the same get their own contents", one.id != two.id && Set(one.elements.map(\.id)).isDisjoint(with: two.elements.map(\.id)) && Set(swapped.elements.map(\.id)).isDisjoint(with: first[2].widget.elements.map(\.id)))
 
         // Files
         let live = Live(folder: folder.appendingPathComponent("shelf")), id = UUID(), files = FileManager.default

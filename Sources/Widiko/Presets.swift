@@ -74,7 +74,7 @@ enum Search {
     }
 
     static func presets(_ query: String, _ category: Category?) -> [Preset] {
-        Presets.all.filter { preset in
+        Presets.shown.filter { preset in
             (category == nil || preset.category == category || (category == .text && preset.widget.elements.contains { $0.kind == .note })) && matches(query, in: [preset.id, preset.widget.name, preset.category?.title ?? "", preset.words])
         }
     }
@@ -90,6 +90,16 @@ enum Presets {
         [
             preset("Start from scratch", nil, "empty new blank own leeg nieuw zelf eigen", 200, 200, [])
         ] + clocks + calendars + weather + system + tools + music + fun + texts + photos
+    }
+
+    private static var known: (language: String, day: Date, presets: [Preset]) = ("", .distantPast, [])
+
+    /// The same list to look at and to choose from. It is made once: with new widgets every time, SwiftUI would build every
+    /// picture of them again at each step of a drag. What goes to the desktop is always a copy. Some count the days, so it lasts a day.
+    static var shown: [Preset] {
+        let language = L("language code"), day = Calendar.current.startOfDay(for: Date())
+        if known.language != language || known.day != day { known = (language, day, all) }
+        return known.presets
     }
 
     private static var originals: (language: String, widgets: [String: Widget]) = ("", [:])

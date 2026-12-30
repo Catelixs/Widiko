@@ -249,7 +249,7 @@ struct PhotoView: View {
         if photos.count > 1, stage != .sample {
             // Short times need their own clock; the others change on the minute.
             if element.interval < 60 {
-                TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: max(1, element.interval))) { show(photos, $0.date) }
+                EverySecond(by: max(1, element.interval)) { show(photos, $0) }
             } else {
                 TimelineView(.everyMinute) { show(photos, $0.date) }
             }

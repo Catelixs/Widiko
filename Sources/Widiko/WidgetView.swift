@@ -81,21 +81,23 @@ struct WidgetView: View {
 private struct IsCovered: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues { var isCovered: Bool { get { self[IsCovered.self] } set { self[IsCovered.self] = newValue } } }
 
-/// Draws something again every second, counted from a moment, as long as it can be seen.
+/// Draws something again every second (or every few), counted from a moment, as long as it can be seen.
 struct EverySecond<Content: View>: View {
-    let from: Date
+    var from = Date(timeIntervalSinceReferenceDate: 0)
+    var by = 1.0
     @ViewBuilder let content: (Date) -> Content
     @Environment(\.isCovered) private var isCovered
 
-    var body: some View { TimelineView(Seconds(from: from, isPaused: isCovered)) { content($0.date) } }
+    var body: some View { TimelineView(Seconds(from: from, by: by, isPaused: isCovered)) { content($0.date) } }
 }
 
 struct Seconds: TimelineSchedule, Equatable {
     let from: Date
+    var by = 1.0
     let isPaused: Bool
 
     func entries(from start: Date, mode: Mode) -> AnySequence<Date> {
-        isPaused ? AnySequence([start]) : AnySequence(PeriodicTimelineSchedule(from: from, by: 1).entries(from: start, mode: mode))
+        isPaused ? AnySequence([start]) : AnySequence(PeriodicTimelineSchedule(from: from, by: by).entries(from: start, mode: mode))
     }
 }
 
