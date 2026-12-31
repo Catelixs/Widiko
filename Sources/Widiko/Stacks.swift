@@ -502,8 +502,8 @@ struct BundleButtons: View {
 
     var body: some View {
         let count = editor.store.document.widgets.filter { ids.contains($0.id) && !$0.isFolder }.count
-        Button { editor.makeStack(ids) } label: { Label(L("Make a stack"), systemImage: "square.stack") }.disabled(count < 2)
-        Button { editor.putInFolder(ids) } label: { Label(L("Put in a folder"), systemImage: "folder") }.disabled(count < 1)
+        Button { editor.makeStack(ids) } label: { Label(L("Make a stack"), systemImage: "square.stack") }.disabled(count < 2).explained(L("Puts them on top of each other, scroll to see the next one"))
+        Button { editor.putInFolder(ids) } label: { Label(L("Put in a folder"), systemImage: "folder") }.disabled(count < 1).explained(L("Puts them away in a folder that opens with a click"))
     }
 }
 
@@ -522,7 +522,7 @@ struct BundlePanel: View {
                 HStack {
                     Label(L("In the folder “%@”", tile.name), systemImage: "folder").lineLimit(1)
                     Spacer()
-                    Button(L("Take out")) { editor.leaveFolder(widget.id) }
+                    Button(L("Take out")) { editor.leaveFolder(widget.id) }.explained(L("Puts this widget on your desktop again"))
                 }
             }
         }
@@ -550,7 +550,7 @@ struct BundlePanel: View {
         Note(L("Scroll on your desktop to see the next one."))
         Lines(gap: 8) {
             add { editor.makeStack([widget.id, $0]) }
-            Button(L("Take apart")) { editor.takeApart(stack.id) }
+            Button(L("Take apart")) { editor.takeApart(stack.id) }.explained(L("Puts the widgets next to each other again"))
         }
     }
 
@@ -563,7 +563,7 @@ struct BundlePanel: View {
         HStack {
             Label(L("In this folder"), systemImage: "folder").font(.system(size: 13, weight: .semibold))
             Spacer()
-            if !all.isEmpty { Button(bundles.open.contains(widget.id) ? L("Close") : L("Open")) { bundles.toggle(widget.id) } }
+            if !all.isEmpty { Button(bundles.open.contains(widget.id) ? L("Close") : L("Open")) { bundles.toggle(widget.id) }.explained(L("Shows or hides what is in the folder, as a click on your desktop does")) }
         }
         ForEach(all) { other in row(other, isOn: false) { editor.leaveFolder(other.id) } }
         Note(all.isEmpty ? L("Still empty. Add widgets here, or drag them onto the folder.") : L("Click the folder on your desktop to open and close it. Removing the folder keeps the widgets."))
@@ -576,7 +576,7 @@ struct BundlePanel: View {
     private func row(_ other: Widget, isOn: Bool, _ leave: @escaping () -> Void) -> some View {
         HStack(spacing: 6) {
             Button { editor.choose(other) } label: { Text(other.name).fontWeight(isOn ? .semibold : .regular).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
-            Button(action: leave) { Image(systemName: "arrow.up.forward.square") }.buttonStyle(.plain).foregroundColor(.secondary).help(L("Take out")).accessibilityLabel(L("Take out “%@”", other.name))
+            Button(action: leave) { Image(systemName: "arrow.up.forward.square") }.buttonStyle(.plain).foregroundColor(.quiet).help(L("Take out")).accessibilityLabel(L("Take out “%@”", other.name))
         }
     }
 

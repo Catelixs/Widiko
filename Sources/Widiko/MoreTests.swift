@@ -972,7 +972,7 @@ extension SelfTest {
             (editor.tab, editor.isEditing, editor.opened) = (.widgets, false, [])
         }
         Translations.use(AppSettings.shared.values.language)
-        check("without a widget only those of Widiko", Set(all(nil).map(\.page)) == [.app(.settings), .app(.look)])
+        check("without a widget only those of Widiko", Set(all(nil).map(\.page)) == [.app(.letters), .app(.settings), .app(.look)])
         check("every kind of part has settings to find", ElementKind.allCases.allSatisfy { kind in
             var widget = Widget(name: "")
             widget.elements = [Presets.fresh(kind, in: widget)]

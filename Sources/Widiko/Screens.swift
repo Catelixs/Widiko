@@ -224,8 +224,8 @@ struct ScreenChoice: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(Desktop.present([widget]).isEmpty ? L("This widget belongs to a screen that is not connected. It comes back together with that screen.")
                      : L("This widget belongs to a screen that is not connected. It is here for now and goes back when you connect that screen."))
-                    .font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button(L("Keep it on this screen")) { editor.move(widget.id, to: first.key) }
+                    .font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
+                Button(L("Keep it on this screen")) { editor.move(widget.id, to: first.key) }.explained(L("Moves the widget here for good"))
             }
         } else if NSScreen.choices.count > 1 {
             HStack {

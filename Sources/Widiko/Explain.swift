@@ -95,7 +95,7 @@ struct AboutButton: View {
                 Image(systemName: "info").font(.system(size: 10, weight: .bold)).foregroundColor(.white).frame(width: 18, height: 18)
                     .background(Circle().fill(Color.black.opacity(isSeen || isOpen ? 0.7 : 0.35))).padding(6).contentShape(Rectangle())
             } else {
-                Image(systemName: "info.circle").font(.system(size: 13)).foregroundColor(.secondary).padding(2).contentShape(Rectangle())
+                Image(systemName: "info.circle").font(.system(size: 13)).foregroundColor(.quiet).padding(2).contentShape(Rectangle())
             }
         }
         .buttonStyle(.plain).help(L("What does this widget do?")).accessibilityLabel(L("What does “%@” do?", widget.name))
@@ -108,15 +108,15 @@ struct AboutWidget: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(widget.name).font(.system(size: 14, weight: .semibold))
+            Text(widget.name).familyHeading(14)
             ForEach(widget.about, id: \.self) { Text($0).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true) }
             if let title = widget.clickTitle {
                 Label { Text(L("On your desktop, a click does this: %@", title)).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "cursorarrow.click").frame(width: 16) }
-                    .font(.system(size: 12)).foregroundColor(.secondary)
+                    .font(.system(size: 12)).foregroundColor(.quiet)
             }
             ForEach(widget.needs, id: \.text) { need in
                 Label { Text(need.text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: need.icon).frame(width: 16) }
-                    .font(.system(size: 12)).foregroundColor(.secondary)
+                    .font(.system(size: 12)).foregroundColor(.quiet)
             }
         }
         .padding(14).frame(width: 270, alignment: .leading)

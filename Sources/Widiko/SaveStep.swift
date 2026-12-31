@@ -92,7 +92,7 @@ struct StepButtons: View {
             Button { Editor.shared.keepStep(widget.id) } label: { Label(isSame ? L("Step saved") : L("Save this step"), systemImage: isSame ? "checkmark" : "bookmark").fixedSize().frame(maxWidth: .infinity) }
                 .disabled(isSame).help(L("Then try anything, such as Surprise me: one click brings you back to this step. ⌘S"))
         }
-        .lineLimit(1).font(.system(size: 12)).controlSize(.large)
+        .lineLimit(1)
     }
 
     static func time(_ date: Date) -> String { DateFormatter.localizedString(from: date, dateStyle: Calendar.current.isDateInToday(date) ? .none : .medium, timeStyle: .short) }

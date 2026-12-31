@@ -77,9 +77,11 @@ struct Turned: ViewModifier {
 
 /// The round button at the corner that turns a widget.
 struct TurnButton: View {
+    @Environment(\.style) private var style
+
     var body: some View {
-        Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 9, weight: .bold)).foregroundColor(.white)
-            .frame(width: 18, height: 18).background(Circle().fill(Color.accentColor)).overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+        Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 9, weight: .bold)).foregroundColor(style.onAccent)
+            .frame(width: 18, height: 18).background(Circle().fill(style.accentColor)).overlay(Circle().stroke(Color.white, lineWidth: 1.5))
             .padding(3).contentShape(Circle())
     }
 }

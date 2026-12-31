@@ -127,8 +127,11 @@ enum SelfTest {
     }
 
     static func run() -> Bool {
+        // So the last line is there when a check stops the app.
+        setlinebuf(stdout)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("widiko-test-\(UUID())")
         defer { try? FileManager.default.removeItem(at: folder) }
+        if CommandLine.arguments.contains("letters") { typography(folder); return failures == 0 }
         let file = folder.appendingPathComponent("widgets.json")
         func write(_ text: String) { try? Data(text.utf8).write(to: file) }
         func files(_ part: String) -> Int { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.contains(part) }.count }
@@ -576,6 +579,7 @@ enum SelfTest {
         check("a shared file always has a name that can be seen", Sharing.fileName("") == "Widiko" && Sharing.fileName(" ..a/b:c ") == "a-b-c" && Sharing.fileName("Work 2.0") == "Work 2.0")
 
         desktops(folder)
+        typography(folder)
         steps(folder)
         opening()
         ticking()
@@ -794,12 +798,12 @@ enum Snapshots {
             ("7-settings-no-icon", { AppSettings.shared.change { $0.showsMenuIcon = false } }),
             ("8-blur", { editor.tab = .widgets; look(.blur) }),
             ("9-aurora", { look(.aurora) }),
-            ("9a-small", { look(.standard, .light); window?.setContentSize(NSSize(width: 920, height: 640)) }),
+            ("9a-small", { look(.standard, .light); window?.setContentSize(NSSize(width: 920 + Sidebar.width, height: 640)) }),
             ("9a-small-plan", { editor.plan(); Planner.shared.goal = .study }),
             ("9a-small-plan-2", {}),
             ("9a-small-edit", { editor.isPlanning = false; editor.widgetID = Store.shared.document.widgets.last?.id; editor.isEditing = true }),
             ("9a-small-gallery", { editor.isEditing = false; editor.tab = .gallery }),
-            ("9b-empty", { editor.tab = .widgets; window?.setContentSize(NSSize(width: 1120, height: 728));  look(.standard); Store.shared.change { $0.widgets = [] } })
+            ("9b-empty", { editor.tab = .widgets; window?.setContentSize(NSSize(width: 1120 + Sidebar.width, height: 728));  look(.standard); Store.shared.change { $0.widgets = [] } })
         ]
         // Several widgets in one place, the list of tasks, the search for settings and the backup.
         let ids = { Store.shared.document.widgets.map(\.id) }, finder = Finder.shared
@@ -818,7 +822,30 @@ enum Snapshots {
             ("9c-backup", { finder.goToChosen() }),
             ("9c-backup-2", {})
         ]
-        if ProcessInfo.processInfo.environment["WIDIKO_PAGES"] == "grouped" { steps = grouped } else { steps += grouped }
+        let letters: [(String, () -> Void)] = [
+            ("9d-greeting", { look(.standard); editor.tab = .widgets; Store.shared.change { $0.widgets = [] }; for name in ["Month calendar", "To-do list", "Greeting"] { editor.add(Presets.widget(name)) }; Planner.shared.rearrange() }),
+            ("9d-greeting-more", { editor.isPlanning = false; editor.widgetID = ids().last; editor.opened = ["desktop"] }),
+            ("9d-letters-one", { editor.goToLetters(only: true) }),
+            ("9d-letters-pixel", { editor.use(Typography.all[1], for: editor.widgetID); Store.shared.changeWidget(editor.widgetID!) { $0.setLineGap(4) } }),
+            ("9d-letters-all", { editor.goToLetters(); editor.use(Typography.all[1], for: nil) }),
+            ("9d-letters-light", { look(.standard, .light); editor.use(Typography.all[5], for: nil) }),
+            ("9d-letters-desktop", { editor.goToDesktop() }),
+            ("9d-side-light", { editor.widgetID = ids().last }),
+            ("9d-edit-light", { editor.isEditing = true; editor.elementID = editor.widget?.elements.first?.id; editor.elementPage = .look }),
+            ("9d-look-light", { editor.isEditing = false; editor.tab = .look }),
+            ("9d-look-dark", { look(.standard) }),
+            ("9d-settings-light", { look(.standard, .light); editor.tab = .settings }),
+            ("9d-settings-theme", { look(.space); editor.tab = .settings }),
+            ("9d-side-theme", { look(.sunset); editor.goToDesktop() }),
+            ("9d-side-theme-light", { look(.sunset, .light); editor.goToDesktop() }),
+            ("9d-gallery-light", { look(.standard, .light); editor.tab = .gallery }),
+            ("9d-profiles-light", { editor.chooseDesktop() })
+        ]
+        switch ProcessInfo.processInfo.environment["WIDIKO_PAGES"] {
+        case "grouped": steps = grouped
+        case "letters": steps = letters
+        default: steps += grouped + letters
+        }
         func next() {
             guard !steps.isEmpty else { return NSApp.terminate(nil) }
             let (name, step) = steps.removeFirst()
@@ -870,7 +897,7 @@ enum MouseTest {
     static func run(in window: NSWindow) {
         guard ProcessInfo.processInfo.environment["WIDIKO_HOME"] != nil else { return print("Set WIDIKO_HOME first") }
         let store = Store.shared, editor = Editor.shared
-        window.setContentSize(NSSize(width: 1120, height: 728))
+        window.setContentSize(NSSize(width: 1120 + Sidebar.width, height: 728))
         // Someone may be using the Mac: the window does not have to be in front. Without this, the first click would only bring it there.
         let always: @convention(block) (AnyObject, NSEvent?) -> Bool = { _, _ in true }
         var kind: AnyClass? = window.contentView.flatMap { object_getClass($0) }
@@ -880,6 +907,7 @@ enum MouseTest {
         }
         // The places below belong to the Dutch texts: buttons are as wide as their words.
         AppSettings.shared.change { $0.language = "nl" }
+        setlinebuf(stdout)
         var failures = 0
         func check(_ name: String, _ ok: Bool) {
             print(ok ? "ok    " : "FAILED", name, ok ? "" : "(app in front: \(NSApp.isActive), window has the keyboard: \(window.isKeyWindow), mouse button down: \(NSEvent.pressedMouseButtons), drags seen: \(drags))")
@@ -889,17 +917,20 @@ enum MouseTest {
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { drags += 1; return $0 }
         /// Points from the top left corner of the window.
         func post(_ type: NSEvent.EventType, _ x: Double, _ y: Double, _ target: NSWindow? = nil, _ keys: NSEvent.ModifierFlags = []) {
-            let target = target ?? window, place = NSPoint(x: x, y: target.frame.height - y)
+            // Right of the sidebar, unless it is another window; what is in the sidebar itself is left of zero.
+            let place = NSPoint(x: target == nil ? x + Sidebar.width : x, y: (target ?? window).frame.height - y), target = target ?? window
             guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime,
                                                  windowNumber: target.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
             NSApp.postEvent(event, atStart: false)
         }
         func click(_ x: Double, _ y: Double, _ target: NSWindow? = nil, _ keys: NSEvent.ModifierFlags = []) { post(.leftMouseDown, x, y, target, keys); post(.leftMouseUp, x, y, target, keys) }
+        func sidebar(_ item: Int) { click(100 - Sidebar.width, 102 + Double(item) * 36) }
+        func sidebarBelow(_ item: Int) { click(100 - Sidebar.width, window.frame.height - 29 - Double(item) * 36) }
         /// The same places in the widget that fills the page, in points of that widget.
         func inside(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
             guard let widget = editor.widget else { return (0, 0) }
-            let size = CGSize(width: 774, height: 539), k = max(0.1, min((size.width - 80) / widget.width, (size.height - 80) / widget.height, 3))
-            return (20 + size.width / 2 + (x - widget.width / 2) * k, 91 + size.height / 2 + (y - widget.height / 2) * k)
+            let size = CGSize(width: 774, height: window.frame.height - 156), k = max(0.1, min((size.width - 80) / widget.width, (size.height - 80) / widget.height, 3))
+            return (20 + size.width / 2 + (x - widget.width / 2) * k, 58 + size.height / 2 + (y - widget.height / 2) * k)
         }
         func pull(_ x: Double, _ y: Double, _ toX: Double, _ toY: Double, _ keys: NSEvent.ModifierFlags = []) {
             let a = inside(x, y), b = inside(toX, toY)
@@ -924,8 +955,8 @@ enum MouseTest {
         /// The settings next to the preview.
         func scroll(_ distance: Double) {
             func all(_ view: NSView) -> [NSScrollView] { [view as? NSScrollView].compactMap { $0 } + view.subviews.flatMap(all) }
-            guard let view = window.contentView.map(all)?.first(where: { $0.convert($0.bounds, to: nil).minX > 780 && $0.frame.height > 300 }) else { return check("the settings can scroll", false) }
-            view.contentView.scroll(to: NSPoint(x: 0, y: distance))
+            guard let view = window.contentView.map(all)?.first(where: { $0.convert($0.bounds, to: nil).minX > 780 + Sidebar.width && $0.frame.height > 300 }) else { return check("the settings can scroll", false) }
+            view.contentView.scroll(to: NSPoint(x: 0, y: min(distance, max(0, (view.documentView?.frame.height ?? 0) - view.contentView.bounds.height))))
             view.reflectScrolledClipView(view.contentView)
         }
         /// In the middle of a turned widget.
@@ -966,8 +997,8 @@ enum MouseTest {
         }
         var before = store.document, frame = window.frame
         var steps: [(() -> Void, () -> Void)] = [
-            ({ click(627, 26) }, { check("click on the tab Look", editor.tab == .look) }),
-            ({ click(357, 26) }, { check("click on the tab Desktop", editor.tab == .widgets) }),
+            ({ sidebarBelow(1) }, { check("click on the tab Look", editor.tab == .look) }),
+            ({ sidebar(0) }, { check("click on the tab Desktop", editor.tab == .widgets) }),
             ({ before = store.document; drag(407, 180, 60, 90) }, {
                 let old = before.widgets[0], new = store.document.widgets[0]
                 check("drag the clock in the preview", new.centerX > old.centerX + 0.05 && new.centerY < old.centerY - 0.1 && editor.widgetID == new.id)
@@ -986,7 +1017,7 @@ enum MouseTest {
             }),
             ({ click(419, 607) }, { check("click on a card selects the widget", editor.widgetID == store.document.widgets[1].id) }),
             ({ click(187, 607) }, { check("the wand opens the page for a whole desktop", editor.isPlanning) }),
-            ({ click(105, 126) }, { check("click on a goal", Planner.shared.goal == .productive) }),
+            ({ click(105, 88) }, { check("click on a goal", Planner.shared.goal == .productive) }),
             ({ }, { check("ideas for this wallpaper", Planner.shared.page.count == 4) }),
             ({ click(390, 290) }, { check("click on an idea uses it", !editor.isPlanning && store.document.widgets != before.widgets && store.document.widgets.count > 2); store.undo(); check("and undo brings everything back", store.document.widgets == before.widgets) }),
             ({ click(72, 607) }, { check("the plus goes to the ready-made widgets", editor.tab == .gallery) }),
@@ -998,7 +1029,7 @@ enum MouseTest {
                 store.undo()
                 check("one undo puts the element back", store.document == before)
             }),
-            ({ drag(282, 413, 40, 30) }, {
+            ({ let part = store.document.widgets[2].elements[0].frame, corner = inside(part.maxX, part.maxY); drag(corner.x, corner.y, 40, 30) }, {
                 let old = before.widgets[2].elements[0], new = store.document.widgets[2].elements[0]
                 check("drag the corner of an element", new.width > old.width + 5 && new.height > old.height + 5 && new.x == old.x)
             }),
@@ -1028,12 +1059,14 @@ enum MouseTest {
             ({ let place = inside(-8, -8); click(place.x, place.y) }, { check("a click next to it chooses nothing", editor.chosen.isEmpty && editor.isEditing && store.document == before); store.undo() }),
             ({ click(1076, 699) }, { check("Done goes back", !editor.isEditing) }),
             ({ editor.widgetID = store.document.widgets[0].id; before = store.document }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("zij.png")) }),
-            ({ click(895, 554) }, { check("Match wallpaper gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
-            ({ click(895, 554) }, { check("Match wallpaper again gives another one", store.document != before && !editor.isEditing); before = store.document }),
-            ({ click(1028, 554) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); store.undo(); before = store.document }),
+            ({ scroll(.infinity) }, {}),
+            ({ click(954, 369) }, { check("Match wallpaper gives a look from the wallpaper", store.document.widgets[0].theme?.id == Theme.matchID); before = store.document }),
+            ({ scroll(.infinity); click(954, 369) }, { check("Match wallpaper again gives another one", store.document != before && !editor.isEditing); before = store.document }),
+            ({ scroll(.infinity); click(954, 405) }, { check("Surprise me", store.document != before && store.document.widgets[0].elements.map(\.frame.midX) != []); store.undo(); before = store.document }),
             // Back to the look from before: after some surprises there is a line more, and then everything below lies lower.
-            ({ scroll(216) }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("zij2.png")) }),
-            ({ click(865, 535) }, { check("click on another version changes to it", store.document.widgets[0].id == before.widgets[0].id && store.document.widgets[0].preset == before.widgets[0].versions[0].preset && store.document.widgets[0].centerX == before.widgets[0].centerX); store.undo(); store.undo(); store.undo(); editor.isEditing = true; editor.widgetPage = .background; editor.widgetID = store.document.widgets[2].id }),
+            ({ editor.opened = ["desktop"] }, {}),
+            ({ scroll(.infinity) }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("zij2.png")) }),
+            ({ click(865, 465) }, { check("click on another version changes to it", store.document.widgets[0].id == before.widgets[0].id && store.document.widgets[0].preset == before.widgets[0].versions[0].preset && store.document.widgets[0].centerX == before.widgets[0].centerX); store.undo(); store.undo(); store.undo(); editor.isEditing = true; editor.widgetPage = .background; editor.widgetID = store.document.widgets[2].id }),
             ({ store.changeWidget(editor.widgetID!) { $0.backdrop.shape = .hexagon; $0.fitShape() } }, {}),
             ({ click(866, 155) }, { check("the arrow next to a setting brings it back", editor.widget.map { $0.backdrop.shape == .rounded && $0.inset == 1 } == true); store.undo(); store.undo(); editor.isEditing = false; editor.widgetPage = .style; editor.widgetID = store.document.widgets[0].id; before = store.document }),
             ({ tool(2) }, { check("the bin on the preview removes the widget", store.document.widgets.count == before.widgets.count - 1 && !store.document.widgets.contains { $0.id == before.widgets[0].id }); store.undo(); editor.widgetID = nil }),
@@ -1186,12 +1219,13 @@ enum MouseTest {
                 check("one undo puts it straight", store.document == before)
             }),
             ({ let (x, y) = turner(); click(x, y) }, { check("a click on the button turns nothing", store.document == before) }),
-            ({ click(1065, 248) }, { (window.firstResponder as? NSTextView)?.selectAll(nil); type("270\r") }),
+            ({ editor.opened = ["desktop"] }, { scroll(.infinity); Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("graden.png")) }),
+            ({ click(1065, 271) }, { (window.firstResponder as? NSTextView)?.selectAll(nil); type("270\r") }),
             ({}, { check("type the degrees", store.document.widgets[0].rotation == -90); window.makeFirstResponder(nil) }),
             ({ store.change { $0.widgets = ["Three in a row", "Cat"].map { Presets.widget($0).copied() } } }, {}),
             ({ editor.tab = .widgets; editor.chooseNothing() }, {}),
-            ({ click(861, 700) }, { check("the page with desktops opens", editor.isChoosing) }),
-            ({ click(1008, 70) }, { check("keep this desktop", Desktops.shared.all.count == 1 && Desktops.shared.currentID != nil) }),
+            ({ sidebar(3) }, { check("the page with desktops opens", editor.isChoosing) }),
+            ({ click(1008, 70) }, { Snapshots.capture(window.contentView, AppInfo.support.appendingPathComponent("profielen.png")); check("keep this desktop", Desktops.shared.all.count == 1 && Desktops.shared.currentID != nil) }),
             ({ click(900, 70) }, { check("an empty desktop next to it", Desktops.shared.all.count == 2 && store.document.widgets.isEmpty) }),
             ({ click(200, 200) }, { check("one click changes the desktop", Desktops.shared.currentID == Desktops.shared.all[0].id && store.document.widgets.count == 2) }),
             ({ click(357, 342) }, {

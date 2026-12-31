@@ -760,6 +760,8 @@ struct Document: Codable, Equatable {
     var showsWidgets = true
     /// The colours change along with the wallpaper.
     var followsWallpaper = false
+    /// The letters all widgets have, also new ones; see `Typography.swift`. Empty: as each was designed.
+    var letters = ""
     /// Templates someone made.
     var looks: [OwnLook] = []
     /// Whole widgets that were kept, to use again.
@@ -774,7 +776,7 @@ struct Document: Codable, Equatable {
         schema = c.value(.schema, schema)
         theme = c.value(.theme, theme)
         widgets = try c.decode([Lenient<Widget>].self, forKey: .widgets).compactMap(\.value).withOwnNumbers
-        showsWidgets = c.value(.showsWidgets, showsWidgets); followsWallpaper = c.value(.followsWallpaper, followsWallpaper); looks = c.value(.looks, [Lenient<OwnLook>]()).compactMap(\.value); mine = c.value(.mine, [Lenient<Widget>]()).compactMap(\.value); desktop = c.value(.desktop, desktop)
+        showsWidgets = c.value(.showsWidgets, showsWidgets); followsWallpaper = c.value(.followsWallpaper, followsWallpaper); letters = c.value(.letters, letters).short(60); looks = c.value(.looks, [Lenient<OwnLook>]()).compactMap(\.value); mine = c.value(.mine, [Lenient<Widget>]()).compactMap(\.value); desktop = c.value(.desktop, desktop)
     }
 }
 

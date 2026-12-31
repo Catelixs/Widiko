@@ -124,8 +124,8 @@ struct ClickTarget: View {
         switch click.action {
         case .matching: EmptyView()
         case .app, .file:
-            Row(click.target.isEmpty ? L("Nothing chosen") : Element.name(ofTarget: click.target)) {
-                Button(L("Choose…")) { if let target = Element.chooseTarget(click.action) { click.target = target } }
+            Row(click.target.isEmpty ? L("Nothing chosen") : Element.name(ofTarget: click.target), hint: L("Which app, file or address it opens")) {
+                Button(L("Choose…")) { if let target = Element.chooseTarget(click.action) { click.target = target } }.explained(L("Pick the app or file on your Mac"))
             }
         case .website:
             TextField(L("Address"), text: $click.target, prompt: Text(verbatim: "example.com")).textFieldStyle(.roundedBorder)

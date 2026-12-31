@@ -229,17 +229,17 @@ struct VeliekoClockPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(L("Velieko's clock")).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Text(L("Velieko's clock")).familyHeading(16).lineLimit(1)
                 Spacer()
                 if neighbour.canEdit { Toggle(L("Show on desktop"), isOn: bind(\.isOn)).toggleStyle(.switch).labelsHidden().help(L("Show on desktop")) }
             }
             if neighbour.canEdit {
-                Text(L("This clock belongs to Velieko, but you can change it here like a widget.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(L("This clock belongs to Velieko, but you can change it here like a widget.")).font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
                 if clock.isOn { settings }
             } else {
                 VeliekoTooOld()
             }
-            Button(L("Open Velieko")) { neighbour.openVelieko() }
+            Button(L("Open Velieko")) { neighbour.openVelieko() }.explained(L("Opens the app this clock belongs to"))
         }
     }
 
@@ -266,7 +266,7 @@ struct VeliekoClockPanel: View {
         colour(L("Colour"), Binding(get: { clock.colour }, set: { new in neighbour.change("colour") { $0.colour = new } }), reset: back(\.colour))
         SwitchRow(L("Behind mountains or people"), bind(\.isBehind), reset: back(\.isBehind))
         if clock.isBehind, let key = Editor.shared.screen?.key, wallpaper.searched.contains(key), wallpaper.clockSkies[key] == nil {
-            Text(L("This wallpaper has no clear landscape or person, so the clock stays in front.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("This wallpaper has no clear landscape or person, so the clock stays in front.")).font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         }
         More("velieko", L("More about the clock")) {
             SwitchRow(L("Gradient"), Binding(get: { clock.fadesTo != nil }, set: { on in neighbour.change { $0.fadesTo = on ? "#FF5CA8" : nil } }))
@@ -281,10 +281,10 @@ struct VeliekoClockPanel: View {
             SwitchRow(L("Moves with the mouse"), bind(\.moves), reset: back(\.moves))
         }
         Divider()
-        SwitchRow(L("Date"), bind(\.showsDate), reset: back(\.showsDate))
+        SwitchRow(L("Date"), bind(\.showsDate), hint: L("Shows the date with the clock"), reset: back(\.showsDate))
         if clock.showsDate {
             MenuRow(L("Position"), bind(\.datePlace), [("above", L("Above the clock")), ("below", L("Below the clock")), ("own", L("Own place"))], reset: back(\.datePlace))
-            if clock.datePlace == "own" { Text(L("Drag the date in the preview.")).font(.system(size: 12)).foregroundColor(.secondary) }
+            if clock.datePlace == "own" { Text(L("Drag the date in the preview.")).font(.system(size: 12)).foregroundColor(.quiet) }
             More("veliekodate", L("More about the date")) {
                 MenuRow(L("Notation"), bind(\.dateForm), ["full", "short", "numbers", "weekday"].map { form in (form, { var other = clock; other.dateForm = form; return other.date }()) }, reset: back(\.dateForm), isWide: true)
                 Amount(title: L("Size of the date"), value: bind(\.dateSize), range: 0.5...3, percent: true, reset: back(\.dateSize))
@@ -302,7 +302,7 @@ struct VeliekoClockPanel: View {
     }
 
     private func colour(_ title: String, _ hex: Binding<String>, reset: (() -> Void)?) -> some View {
-        Row(title, reset: reset) {
+        Row(title, hint: title == L("Colour of the date") ? L("The colour of the date, apart from the clock") : nil, reset: reset) {
             ColorPicker(title, selection: Binding(get: { Color(hex: hex.wrappedValue) }, set: { hex.wrappedValue = String(NSColor($0).hex.prefix(7)) }), supportsOpacity: false)
         }
     }
@@ -314,12 +314,12 @@ struct VeliekoTooOld: View {
 
     var body: some View {
         if neighbour.isRestarting {
-            HStack(spacing: 8) { ProgressView().controlSize(.small); Text(L("Velieko is starting again…")).foregroundColor(.secondary) }
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text(L("Velieko is starting again…")).foregroundColor(.quiet) }
         } else if neighbour.hasNewerVelieko {
-            Text(L("Velieko was updated, but the old version is still open. Start it again once, and you can change its clock here.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
-            Button { neighbour.restartVelieko() } label: { Label(L("Start Velieko again"), systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent).controlSize(.large)
+            Text(L("Velieko was updated, but the old version is still open. Start it again once, and you can change its clock here.")).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
+            Button { neighbour.restartVelieko() } label: { Label(L("Start Velieko again"), systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }.buttonStyle(.familyMain).controlSize(.large).explained(L("Closes and opens Velieko once, your wallpaper comes back"))
         } else {
-            Text(L("This version of Velieko cannot be changed from here yet. Get the newest version of Velieko.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("This version of Velieko cannot be changed from here yet. Get the newest version of Velieko.")).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

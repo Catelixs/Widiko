@@ -145,7 +145,7 @@ private struct WidgetSettings: View {
             if used.isEmpty { Reason(L("Everything in this widget has a fixed colour. Change those at the parts.")) }
             if widget.theme != nil {
                 ForEach(Role.allCases, id: \.self) { role in
-                    Row(role.title) {
+                    Row(role.title, hint: L("One of the colours of the theme, everything that uses it changes along")) {
                         ColorPicker(role.title, selection: Binding(get: { Color(hex: theme[role]) }, set: { colour in
                             store.changeWidget(widget.id, group: "\(widget.id)\(role)") { $0.theme?[role] = NSColor(colour).hex; $0.theme?.id = Theme.customID }
                         }))
@@ -166,7 +166,7 @@ private struct WidgetSettings: View {
             SwitchRow(L("Behind mountains or people"), bind(\.isBehind), reset: back(\.isBehind)).blocked(why(\.isBehind))
             if widget.isBehind {
                 Text(Wallpaper.shared.canHide(on: widget.screen) ? L("The mountains, trees or person on your wallpaper cover a part of the widget.") : L("This wallpaper has no clear landscape or person that stays in its place, so the widget stays in front."))
-                    .font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
             }
             FrontButton(widget: widget)
             LockRow(widget: widget)
@@ -315,11 +315,11 @@ private struct ElementSettings: View {
         if element.kind.usesFont || element.kind == .analogClock { font }
         SettingsGroup(L("Colour")) {
             if !element.isCover, element.kind != .image || element.photos.isEmpty { TintPicker(title: L("Colour"), tint: bind(\.color), theme: theme, reset: back(\.color)).blocked(why(\.color)) }
-            if element.kind.usesFont, widget.isHardToRead(element, theme) { Text(L("Hard to read on this background.")).font(.caption).foregroundColor(.orange) }
+            if element.kind.usesFont, widget.isHardToRead(element, theme) { Text(L("Hard to read on this background.")).font(.caption).foregroundColor(.notice) }
             if element.usesSecondColour { TintPicker(title: L("Second colour"), tint: bind(\.color2), theme: theme, reset: back(\.color2)).blocked(why(\.color2)) }
             More("colour", L("More about the colour")) {
                 if let third {
-                    SwitchRow(third, Binding(get: { element.color3 != nil }, set: { on in editor.changeElement(element.id) { $0.color3 = on ? Tint(.muted) : nil } })).blocked(why(\.color3))
+                    SwitchRow(third, Binding(get: { element.color3 != nil }, set: { on in editor.changeElement(element.id) { $0.color3 = on ? Tint(.muted) : nil } }), hint: L("Gives this detail a colour of its own")).blocked(why(\.color3))
                     if element.color3 != nil, why(\.color3) == nil {
                         TintPicker(title: L("Colour"), tint: Binding(get: { bind(\.color3).wrappedValue ?? Tint(.muted) }, set: { bind(\.color3).wrappedValue = $0 }), theme: theme, reset: back(\.color3))
                     }
@@ -450,7 +450,7 @@ private struct ElementSettings: View {
             }), Formats.dates.map { ($0, Self.example($0)) } + [("custom", L("Your own notation"))], reset: back(\.dateFormat))
             if element.dateFormat == "custom" {
                 TextField(L("Your own notation"), text: bind(\.pattern)).textFieldStyle(.roundedBorder)
-                Text(L("EEEE = weekday, d = day, MMMM = month, yyyy = year, w = week, HH:mm = time. Put your own words between ' and '.")).font(.caption).foregroundColor(.secondary)
+                Text(L("EEEE = weekday, d = day, MMMM = month, yyyy = year, w = week, HH:mm = time. Put your own words between ' and '.")).font(.caption).foregroundColor(.quiet)
             }
             zone
         case .calendar:
@@ -499,15 +499,15 @@ private struct ElementSettings: View {
             SwitchRow(L("Day and time"), bind(\.showsWhen), reset: back(\.showsWhen)).blocked(why(\.showsWhen))
             Amount(title: L("Space between the lines"), value: bind(\.rowSpace), range: limits.rowSpace, percent: true, reset: back(\.rowSpace))
             if element.reminders { SwitchRow(L("Line to add a new one"), bind(\.canAdd), reset: back(\.canAdd)) }
-            if element.reminders { Text(L("Click a reminder on your desktop to tick it off. Another click right after takes it back.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if element.reminders { Text(L("Click a reminder on your desktop to tick it off. Another click right after takes it back.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true) }
             Watch(Agenda.shared) { agenda in
                 let sources = agenda.sources.filter { $0.isReminders == element.reminders }
                 if sources.count > 1 {
-                    Text(element.reminders ? L("From these lists") : L("From these calendars")).font(.system(size: 12, weight: .semibold)).foregroundColor(.secondary)
+                    Text(element.reminders ? L("From these lists") : L("From these calendars")).font(.system(size: 12, weight: .semibold)).foregroundColor(.quiet)
                     ForEach(sources) { source in
                         SwitchRow(source.title, Binding(get: { !element.hiddenCalendars.contains(source.id) }, set: { on in
                             editor.changeElement(element.id) { $0.hiddenCalendars = $0.hiddenCalendars.filter { $0 != source.id } + (on ? [] : [source.id]) }
-                        }))
+                        }), hint: L("Off leaves out everything from this list"))
                     }
                 }
                 if element.reminders, element.canAdd {
@@ -515,7 +515,7 @@ private struct ElementSettings: View {
                     if lists.count > 1 { MenuRow(L("New ones go to"), bind(\.newList), [("", L("The usual list of your Mac"))] + lists.map { ($0.id, $0.title) }, reset: back(\.newList)) }
                 }
                 if agenda.refused.contains(element.reminders ? .reminder : .event) {
-                    Text(L("macOS does not let Widiko read these yet.")).foregroundColor(.secondary)
+                    Text(L("macOS does not let Widiko read these yet.")).foregroundColor(.quiet)
                     Button(L("Open System Settings")) { Agenda.openPrivacy(element.reminders) }
                 }
             }
@@ -529,7 +529,7 @@ private struct ElementSettings: View {
         case .phrase:
             MenuRow(L("Shows"), bind(\.phrase), PhraseKind.allCases.map { ($0, $0.title) }, reset: back(\.phrase))
             if element.phrase == .own {
-                Text(L("One text per line. Every day shows the next one.")).foregroundColor(.secondary)
+                Text(L("One text per line. Every day shows the next one.")).foregroundColor(.quiet)
                 TextField(L("Your own texts"), text: bind(\.text), axis: .vertical).lineLimit(3...12).textFieldStyle(.roundedBorder)
             }
         case .text:
@@ -556,7 +556,7 @@ private struct ElementSettings: View {
         case .button:
             button
         case .note:
-            Text(L("Click the note on your desktop to write.")).foregroundColor(.secondary)
+            Text(L("Click the note on your desktop to write.")).foregroundColor(.quiet)
         case .timer:
             Amount(title: L("Minutes of focus"), value: bind(\.minutes), range: 1...180, reset: back(\.minutes))
             Amount(title: L("Minutes of break"), value: bind(\.breakMinutes), range: 1...60, reset: back(\.breakMinutes))
@@ -586,23 +586,23 @@ private struct ElementSettings: View {
         case .files: files
         case .clipboard: clipboard
         case .plant:
-            Text(L("Grows with every day you tick a habit in one of your widgets. After three weeks it has a flower.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Grows with every day you tick a habit in one of your widgets. After three weeks it has a flower.")).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         case .pet:
             MenuRow(L("Animal"), bind(\.pet), PetKind.allCases.map { ($0, $0.title) }, reset: back(\.pet))
-            Text(L("Click it on your desktop to stroke it. It sleeps from ten in the evening until seven.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Click it on your desktop to stroke it. It sleeps from ten in the evening until seven.")).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         case .folder:
             MenuRow(L("Shows"), bind(\.folderLook), FolderLook.allCases.map { ($0, $0.title) }, reset: back(\.folderLook))
             if element.folderLook == .symbol { symbols }
         case .game:
             SwitchRow(L("Score"), bind(\.showsTitle), reset: back(\.showsTitle))
         case .habit:
-            Row(L("Name")) { TextField(L("Name"), text: bind(\.text)).textFieldStyle(.roundedBorder).frame(maxWidth: 170) }
+            Row(L("Name"), hint: L("What you see above the days")) { TextField(L("Name"), text: bind(\.text)).textFieldStyle(.roundedBorder).frame(maxWidth: 170) }
             ticks
-            Text(L("Every day starts empty again. A new day begins at four in the morning, so a late evening still counts.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Every day starts empty again. A new day begins at four in the morning, so a late evening still counts.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
             SwitchRow(L("Last seven days"), bind(\.showsDays), reset: back(\.showsDays))
             SwitchRow(L("Days in a row"), bind(\.showsStreak), reset: back(\.showsStreak))
         case .todo:
-            Text(L("Type below the list on your desktop and press Enter. Click a task to tick it off. With the right mouse button you change, move or remove it.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Type below the list on your desktop and press Enter. Click a task to tick it off. With the right mouse button you change, move or remove it.")).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
             MenuRow(L("Finished"), bind(\.doneStyle), DoneStyle.allCases.map { ($0, $0.title) }, reset: back(\.doneStyle))
             Watch(Live.shared) { live in
                 Button(L("Remove finished tasks")) { live.removeDone(element.id) }.disabled(!live.tasks(element.id).contains(where: \.isDone))
@@ -611,7 +611,7 @@ private struct ElementSettings: View {
             ticks
             Amount(title: L("Space between the lines"), value: bind(\.rowSpace), range: limits.rowSpace, percent: true, reset: back(\.rowSpace))
         case .wheel:
-            Text(L("One choice per line")).foregroundColor(.secondary)
+            Text(L("One choice per line")).foregroundColor(.quiet)
             TextField(L("Choices"), text: bind(\.text), axis: .vertical).lineLimit(3...12).textFieldStyle(.roundedBorder)
         case .palette:
             MenuRow(L("Copy as"), bind(\.code), CodeStyle.allCases.map { ($0, $0.title) }, reset: back(\.code))
@@ -653,7 +653,7 @@ private struct ElementSettings: View {
         }
         MenuRow(L("Colours from the cover"), together(\.coverColours), CoverColours.allCases.map { ($0, $0.title) }, reset: allBack(\.coverColours))
         if leader.coverFills || leader.coverColours != .off {
-            Text(L("While nothing plays, the widget keeps its own background. Here you see an example then.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("While nothing plays, the widget keeps its own background. Here you see an example then.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -665,10 +665,10 @@ private struct ElementSettings: View {
         case .progress:
             SwitchRow(L("Show the times"), bind(\.showsValue), reset: back(\.showsValue))
             line
-            if element.player != .spotify { Text(L("Apple Music only tells this after you have allowed the buttons.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if element.player != .spotify { Text(L("Apple Music only tells this after you have allowed the buttons.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true) }
         case .volume:
             line
-            Text(L("This is the volume of the player, not of your Mac. It works after you have allowed the buttons.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("This is the volume of the player, not of your Mac. It works after you have allowed the buttons.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         case .buttons:
             MenuRow(L("Which"), bind(\.buttonSet), ButtonSet.allCases.map { ($0, $0.title) }, reset: back(\.buttonSet))
             MenuRow(L("Look"), bind(\.buttonLook), ButtonLook.allCases.map { ($0, $0.title) }, reset: back(\.buttonLook))
@@ -676,15 +676,15 @@ private struct ElementSettings: View {
                 SwitchRow(L("Arrows with a line"), bind(\.endIcons), reset: back(\.endIcons))
                 Amount(title: L("Space in between"), value: bind(\.rowSpace), range: 0.5...3, percent: true, reset: back(\.rowSpace))
             }
-            Text(L("Make this part larger and the buttons grow along. At the first click, macOS asks whether Widiko may use the player.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Make this part larger and the buttons grow along. At the first click, macOS asks whether Widiko may use the player.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         case .share:
             MenuRow(L("Look"), bind(\.buttonLook), ButtonLook.allCases.map { ($0, $0.title) }, reset: back(\.buttonLook))
-            Text(L("Opens the share menu of your Mac. From Spotify it shares a link, from Apple Music the title and the artist.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Opens the share menu of your Mac. From Spotify it shares a link, from Apple Music the title and the artist.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         case .waves:
             MenuRow(L("Look"), bind(\.waveLook), WaveLook.allCases.map { ($0, $0.title) }, reset: back(\.waveLook))
             count(L("Number of bars"), \.waveCount, 5...60)
             SwitchRow(L("Round ends"), bind(\.roundEnds), reset: back(\.roundEnds))
-            Text(L("Moves while a song plays. It is only for the look: Widiko never listens along.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Moves while a song plays. It is only for the look: Widiko never listens along.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         default: EmptyView()
         }
     }
@@ -701,7 +701,7 @@ private struct ElementSettings: View {
         if element.song == .all { wholeMusic } else {
             songPart
             Divider()
-            Text(L("For the whole widget")).font(.system(size: 12, weight: .semibold)).foregroundColor(.secondary)
+            Text(L("For the whole widget")).font(.system(size: 12, weight: .semibold)).foregroundColor(.quiet)
             MenuRow(L("Player"), together(\.player), MusicPlayer.allCases.map { ($0, $0.title) }, reset: allBack(\.player))
             SwitchRow(L("Cover over the whole widget"), together(\.coverFills), reset: allBack(\.coverFills))
             Amount(title: L("Light around the widget"), value: together(\.coverGlow), range: 0...1, percent: true, reset: allBack(\.coverGlow))
@@ -712,27 +712,27 @@ private struct ElementSettings: View {
 
     @ViewBuilder private var wholeMusic: some View {
         Button { editor.splitMusic(element) } label: { Label(L("Split into loose parts"), systemImage: "square.on.square.dashed") }
-        Text(L("Then you give the cover, title, artist and buttons each their own size, colour and place.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(L("Then you give the cover, title, artist and buttons each their own size, colour and place.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         MenuRow(L("Player"), bind(\.player), MusicPlayer.allCases.map { ($0, $0.title) }, reset: back(\.player))
-        Text(L("SoundCloud, Deezer and others do not tell a Mac what they play, so Widiko cannot show their songs. It can open them with one click.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(L("SoundCloud, Deezer and others do not tell a Mac what they play, so Widiko cannot show their songs. It can open them with one click.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         Button { editor.add(Presets.widget("Music on the web")); editor.isEditing = false } label: { Label(L("Add buttons for those"), systemImage: "plus") }
         MenuRow(L("Cover"), bind(\.coverPlace), CoverPlace.allCases.map { ($0, $0.title) }, reset: back(\.coverPlace))
         behind
         Amount(title: L("Rounding"), value: bind(\.cornerRadius), range: 0...40, reset: back(\.cornerRadius)).blocked(why(\.cornerRadius))
         SwitchRow(L("Artist"), bind(\.showsTitle), reset: back(\.showsTitle))
-        Text(L("At the first click on a button, macOS asks whether Widiko may use the player; Apple Music needs that for the cover too. The cover of Spotify comes from the internet, from Spotify itself; without the cover nothing is loaded.")).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(L("At the first click on a button, macOS asks whether Widiko may use the player; Apple Music needs that for the cover too. The cover of Spotify comes from the internet, from Spotify itself; without the cover nothing is loaded.")).font(.caption).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         if element.coverPlace != .none, element.player != .music { OfflineNotice(.other(en: "The cover of Spotify comes back as soon as you are online again.", nl: "De hoes van Spotify komt terug zodra je weer online bent."), dutch: L("language code") == "nl") }
         if !Music.shared.refused.isEmpty { Button(L("Open System Settings")) { Music.openPrivacy() } }
     }
 
     @ViewBuilder private var files: some View {
-        Text(L("Drop files or folders on the widget on your desktop. They stay in their own folder.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(L("Drop files or folders on the widget on your desktop. They stay in their own folder.")).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         Amount(title: L("Size of the icons"), value: bind(\.iconSize), range: limits.fileIcon, percent: true, reset: back(\.iconSize)).blocked(why(\.iconSize))
         SwitchRow(L("Names"), bind(\.showsTitle), reset: back(\.showsTitle)).blocked(why(\.showsTitle))
     }
 
     @ViewBuilder private var clipboard: some View {
-        Text(L("Click a text to copy it again. The list is only kept in memory, and is empty after a restart. Passwords from password apps are left out.")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(L("Click a text to copy it again. The list is only kept in memory, and is empty after a restart. Passwords from password apps are left out.")).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         Amount(title: L("Space between the lines"), value: bind(\.rowSpace), range: limits.rowSpace, percent: true, reset: back(\.rowSpace))
     }
 
@@ -760,7 +760,7 @@ private struct ElementSettings: View {
                     // Only names that exist, otherwise there is nothing to see.
                     if NSImage(systemSymbolName: new, accessibilityDescription: nil) != nil { editor.changeElement(element.id) { $0.symbol = new } }
                 })).textFieldStyle(.roundedBorder)
-                Text(L("Every name from Apple's free app SF Symbols works.")).font(.caption).foregroundColor(.secondary)
+                Text(L("Every name from Apple's free app SF Symbols works.")).font(.caption).foregroundColor(.quiet)
             }
         }
     }
@@ -855,7 +855,7 @@ struct PlacePicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Row(L("City")) { Text(settings.values.place?.name ?? L("Of your time zone")).foregroundColor(.secondary) }
+            Row(L("City")) { Text(settings.values.place?.name ?? L("Of your time zone")).foregroundColor(.quiet) }
             HStack {
                 TextField(L("Search a city"), text: $query).textFieldStyle(.roundedBorder).onSubmit(search)
                 Button(L("Search"), action: search).disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -868,23 +868,23 @@ struct PlacePicker: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(place.name)
-                        Text(place.detail ?? "").font(.caption).foregroundColor(.secondary)
+                        Text(place.detail ?? "").font(.caption).foregroundColor(.quiet)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            if nothing { Text(L("Nothing found")).foregroundColor(.secondary) }
-            if failed, online.isOnline { Text(L("Searching did not work. Try again in a moment.")).foregroundColor(.secondary) }
+            if nothing { Text(L("Nothing found")).foregroundColor(.quiet) }
+            if failed, online.isOnline { Text(L("Searching did not work. Try again in a moment.")).foregroundColor(.quiet) }
             OfflineNotice(.weather, dutch: L("language code") == "nl")
-            if let problem = weather.problem, online.isOnline { Text(problem).font(.caption).foregroundColor(.orange) }
+            if let problem = weather.problem, online.isOnline { Text(problem).font(.caption).foregroundColor(.notice) }
             // The licences ask for these links.
             HStack(spacing: 10) {
                 Link(L("Weather data by Open-Meteo.com"), destination: Weather.site)
                 Link("CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
                 Link(L("Places: GeoNames"), destination: URL(string: "https://www.geonames.org/")!)
             }
-            .font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+            .buttonStyle(.link).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 

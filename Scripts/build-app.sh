@@ -33,6 +33,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BINARY" "$APP/Contents/MacOS/Widiko"
 strip -S -x "$APP/Contents/MacOS/Widiko"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+# The fonts with their licences.
+cp -R Resources/Fonts "$APP/Contents/Resources/"
 
 cat > "$APP/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>

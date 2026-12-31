@@ -262,7 +262,7 @@ private struct ArrangeBar: View {
                 Text(L("Drag to move, a corner to resize or rotate, double-click to edit")).font(.callout).foregroundColor(.white)
                 Text(L("Click with Shift to choose several. Next time you can also hold Option (⌥) above a widget.")).font(.caption).foregroundColor(.white.opacity(0.75))
             }
-            Button(L("Done"), action: done).buttonStyle(.borderedProminent)
+            Button(L("Done"), action: done).buttonStyle(.familyMain)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.black.opacity(0.8)))

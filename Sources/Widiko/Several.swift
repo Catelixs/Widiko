@@ -148,10 +148,10 @@ struct SeveralSettings: View {
             if parts.contains(where: { $0.kind.usesFont && $0.withoutLetters == nil }) { TextsTogether(title: L("Text"), all: parts) }
             colours(reference)
             VStack(alignment: .leading, spacing: 8) {
-                if editor.copiedLook != nil { Button { editor.pasteLook() } label: { Label(L("Use the copied look"), systemImage: "paintbrush.fill") } }
+                if editor.copiedLook != nil { Button { editor.pasteLook() } label: { Label(L("Use the copied look"), systemImage: "paintbrush.fill") }.explained(L("Gives these parts the colours and letters you copied")) }
                 HStack {
-                    Button { editor.duplicateElement() } label: { Label(L("Duplicate"), systemImage: "plus.square.on.square") }
-                    Button { editor.removeElement() } label: { Label(L("Remove"), systemImage: "trash") }
+                    Button { editor.duplicateElement() } label: { Label(L("Duplicate"), systemImage: "plus.square.on.square") }.explained(L("Makes a second one next to it"))
+                    Button { editor.removeElement() } label: { Label(L("Remove"), systemImage: "trash") }.explained(L("Takes them out of the widget, Undo brings them back"))
                 }
             }
         }
@@ -218,7 +218,7 @@ struct TextsTogether: View {
     var body: some View {
         SettingsGroup(title) {
             let texts = all.filter { $0.kind.usesFont && $0.withoutLetters == nil }, fonts = Set(texts.map(\.font))
-            if texts.isEmpty { Text(L("This widget has no text.")).foregroundColor(.secondary) } else {
+            if texts.isEmpty { Text(L("This widget has no text.")).foregroundColor(.quiet) } else {
                 Row(L("Font")) {
                     Picker(L("Font"), selection: Binding(get: { fonts.count == 1 ? fonts.first! : "" }, set: { new in if !new.isEmpty { Editor.shared.changeTexts("allfont") { $0.font = new } } })) {
                         if fonts.count > 1 { Text(L("Different")).tag("") }

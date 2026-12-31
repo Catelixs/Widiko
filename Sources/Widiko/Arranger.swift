@@ -479,14 +479,8 @@ struct PlanPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Button { editor.isPlanning = false } label: { Label(L("Back"), systemImage: "chevron.left") }
-                if planner.goal == nil || NSScreen.choices.count < 2 { Text(L("What do you use this desktop for?")).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8) }
-                Spacer(minLength: 0)
-                if planner.goal != nil { options }
-            }
             HStack(spacing: 10) { ForEach(Goal.allCases + (editor.screen.map { !Planner.here($0).isEmpty } == true ? [.own] : []), id: \.self) { button($0) } }
-            if !planner.page.isEmpty, !planner.isLooking { Text(L("Click the desktop you like. You can change everything afterwards.")).foregroundColor(.secondary) }
+            if !planner.page.isEmpty, !planner.isLooking { Text(L("Click the desktop you like. You can change everything afterwards.")).foregroundColor(.onWindow) }
             result.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(.horizontal, 20).padding(.top, 6)
@@ -513,25 +507,11 @@ struct PlanPage: View {
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private var options: some View {
-        HStack(spacing: 14) {
-            if planner.goal != .own { Picker(L("How many widgets"), selection: $planner.amount) { ForEach(0..<3) { Text([L("A few"), L("Normal"), L("Many")][$0]).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().fixedSize() }
-            if NSScreen.choices.count > 1 {
-                Picker(L("Screen"), selection: Binding(get: { editor.screen?.key ?? "" }, set: { editor.screenKey = $0 })) { ForEach(NSScreen.choices, id: \.key) { Text($0.name).tag($0.key) } }
-                    .labelsHidden().frame(maxWidth: 190).modifier(FreshColours())
-            }
-            if planner.goal != .own, let screen = editor.screen, !Planner.here(screen).isEmpty { Toggle(L("Keep the widgets I have"), isOn: $planner.keepsOwn).toggleStyle(.checkbox).fixedSize() }
-            Button { planner.more() } label: { Label(L("Other ideas"), systemImage: "arrow.triangle.2.circlepath") }.fixedSize().disabled(!planner.hasMore || planner.isLooking)
-        }
-        .frame(height: 26)
-    }
-
     @ViewBuilder private var result: some View {
         if planner.isLooking {
-            VStack(spacing: 10) { ProgressView().controlSize(.small); Text(L("Looking at your wallpaper…")).foregroundColor(.secondary) }
+            VStack(spacing: 10) { ProgressView().controlSize(.small); Text(L("Looking at your wallpaper…")).foregroundColor(.onWindow) }
         } else if planner.ideas.isEmpty {
-            Text(planner.goal == .own ? L("There is no better place for all of these together. Make them smaller, or remove one.") : L("There is no room for this. Choose fewer widgets, or do not keep the ones you have.")).foregroundColor(.secondary)
+            Text(planner.goal == .own ? L("There is no better place for all of these together. Make them smaller, or remove one.") : L("There is no room for this. Choose fewer widgets, or do not keep the ones you have.")).foregroundColor(.quiet)
         } else {
             GeometryReader { space in
                 // Two by two, as large as fits.
@@ -573,5 +553,27 @@ private struct IdeaCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { isHovered = $0 }.help(L("Use this desktop"))
+    }
+}
+
+/// The screen, whether your own widgets stay, and more ideas; next to the title.
+struct PlanOptions: View {
+    @ObservedObject var editor: Editor
+    @ObservedObject private var planner = Planner.shared
+
+    var body: some View { if planner.goal != nil { options } }
+
+    private var options: some View {
+        HStack(spacing: 14) {
+            if planner.goal != .own { Picker(L("How many widgets"), selection: $planner.amount) { ForEach(0..<3) { Text([L("A few"), L("Normal"), L("Many")][$0]).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().fixedSize() }
+            if NSScreen.choices.count > 1 {
+                Picker(L("Screen"), selection: Binding(get: { editor.screen?.key ?? "" }, set: { editor.screenKey = $0 })) { ForEach(NSScreen.choices, id: \.key) { Text($0.name).tag($0.key) } }
+                    .labelsHidden().frame(maxWidth: 190).modifier(FreshColours())
+            }
+            if planner.goal != .own, let screen = editor.screen, !Planner.here(screen).isEmpty { Toggle(L("Keep the widgets I have"), isOn: $planner.keepsOwn).toggleStyle(.checkbox).fixedSize() }
+            Button { planner.more() } label: { Label(L("Other ideas"), systemImage: "arrow.triangle.2.circlepath") }.fixedSize().disabled(!planner.hasMore || planner.isLooking).explained(L("Shows other widgets and places for the same use"))
+        }
+        .frame(height: 26)
     }
 }

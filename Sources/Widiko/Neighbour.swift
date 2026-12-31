@@ -398,7 +398,7 @@ struct CloseButton: View {
     let what: String
     var body: some View {
         Button { AppSettings.shared.change { $0.quiet.insert(what) } } label: {
-            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary).frame(width: 20, height: 20).contentShape(Rectangle())
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundColor(.quiet).frame(width: 20, height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(L("Do not show this again")).accessibilityLabel(L("Do not show this again"))
     }

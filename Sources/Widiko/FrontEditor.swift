@@ -350,7 +350,7 @@ struct FrontButton: View {
 
     var body: some View {
         if wallpaper.canPaint(on: widget.screen) {
-            Button { Editor.shared.paintFront(for: widget.id) } label: { Label(L("Put wallpaper in front…"), systemImage: "paintbrush.pointed") }
+            Button { Editor.shared.paintFront(for: widget.id) } label: { Label(L("Put wallpaper in front…"), systemImage: "paintbrush.pointed") }.explained(L("Choose which mountains or people stand in front of your widgets"))
                 .buttonStyle(.link).help(L("Paint yourself which part of your wallpaper covers the widget."))
         } else if let key = NSScreen.with(key: widget.screen)?.key, wallpaper.leaning.contains(key), !settings.values.quiet.contains("leaning") {
             HStack(alignment: .top) {
@@ -373,8 +373,8 @@ struct FrontFooter: View {
     var body: some View {
         Button { painting.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!painting.canUndo).help(L("Undo")).accessibilityLabel(L("Undo"))
         Button { painting.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!painting.canRedo).help(L("Redo")).accessibilityLabel(L("Redo"))
-        Button(L("Cancel")) { editor.cancelFront() }
-        Button(L("Done")) { editor.finishFront() }.buttonStyle(.borderedProminent).disabled(!painting.canFinish)
+        Button(L("Cancel")) { editor.cancelFront() }.explained(L("Closes this without keeping it"))
+        Button(L("Done")) { editor.finishFront() }.buttonStyle(.familyMain).disabled(!painting.canFinish).explained(L("Keeps this for this wallpaper"))
     }
 }
 
@@ -386,7 +386,6 @@ struct FrontPage: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(L("What stands in front?")).font(.system(size: 16, weight: .semibold)).frame(height: 24)
                 CanvasHolder(painting: painting, accent: style.accent, shows: painting.showsColour, version: painting.version, brush: painting.brush, tool: painting.tool)
                     .overlay { if !painting.isReady && !painting.hasFailed { ProgressView() } }
                     .overlay(alignment: .bottomTrailing) { zoom.padding(10) }
@@ -394,7 +393,7 @@ struct FrontPage: View {
                     .overlay(style.shape().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
                 HStack(spacing: 6) {
                     Text(painting.status)
-                    if painting.isReady, painting.hasEdges, painting.note == nil { Text(L("The darker edges do not fit on your screen.")).foregroundColor(.secondary) }
+                    if painting.isReady, painting.hasEdges, painting.note == nil { Text(L("The darker edges do not fit on your screen.")).foregroundColor(.quiet) }
                 }
                 .font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8).frame(height: 18)
             }
@@ -421,7 +420,7 @@ struct FrontPage: View {
     private var settings: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(L("The coloured part covers your widget. Add what stands in front, and take away what does not.") + (painting.isVideo ? " " + L("In a video this only works when the camera stands still.") : ""))
-                .font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
             SettingsGroup(L("Tool")) {
                 HStack(spacing: 8) { ForEach(FrontPainting.Tool.allCases, id: \.self, content: choice) }
                 if !Fronts.findsObjects { Reason(L("Choosing an object needs macOS 14 or newer.")) }
@@ -436,9 +435,9 @@ struct FrontPage: View {
                 case .brush:
                     Amount(title: L("Size"), value: $painting.brush, range: 0.01...0.15, percent: true, reset: painting.brush == 0.04 ? nil : { painting.brush = 0.04 })
                 case .object:
-                    Text(painting.tool.help).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(painting.tool.help).font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
                 case .wand:
-                    Text(painting.tool.help).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(painting.tool.help).font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
                     Amount(title: L("Tolerance"), value: $painting.tolerance, range: 0.02...0.5, percent: true, reset: painting.tolerance == 0.15 ? nil : { painting.tolerance = 0.15 })
                         .help(L("Low: only the same colour. High: also colours that look like it."))
                     SwitchRow(L("Only what touches"), $painting.touching, reset: painting.touching ? nil : { painting.touching = true })
@@ -447,7 +446,7 @@ struct FrontPage: View {
             }
             Panel {
                 SwitchRow(L("Show the colour"), $painting.showsColour)
-                Button { painting.analyse() } label: { Label(L("Analyse"), systemImage: "wand.and.stars").frame(maxWidth: .infinity) }
+                Button { painting.analyse() } label: { Label(L("Analyse"), systemImage: "wand.and.stars").frame(maxWidth: .infinity) }.explained(L("Lets your Mac look for people, animals and things, nothing leaves your Mac"))
                     .disabled(!painting.isReady).help(L("Puts back what Widiko finds itself. Undo brings your painting back."))
             }
             Reason(L("Zoom with a pinch, the mouse wheel or ⌘+ and ⌘-. Two fingers move the picture."))

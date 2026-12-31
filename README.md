@@ -65,6 +65,7 @@ These are called **Profiles**. Each keeps its own widgets, and you choose the da
 - Seven styles with one click, 14 templates, and templates of your own.
 - Colours, fonts, sizes, shapes, glass, gradients and layers, within limits that keep it looking good.
 - Themes that recolour all widgets at once.
+- **Typography:** give one widget or all of them other letters with one click: pixels, handwriting, a poster and more. Any font on your Mac works too.
 - Turn a widget with the round button at its corner, or type the degrees.
 - Choose several widgets with Shift, and move, line up or restyle them together.
 - Look for any setting with ⌘F: Widiko opens the right page and shows you where it is.
@@ -151,4 +152,4 @@ Your widgets are kept in `~/Library/Application Support/Widiko`.
 MIT, see [LICENSE](LICENSE). Not affiliated with Apple.
 
 Weather data by [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), rounded for display. Place names by [GeoNames](https://www.geonames.org/) (CC BY 4.0).
-All ready-made widgets and the wallpapers in the pictures are our own designs. The pictures show example data. Sources and licences: [docs/BRONNEN.md](docs/BRONNEN.md) (Dutch).
+All ready-made widgets and the wallpapers in the pictures are our own designs. The pictures show example data. The six fonts that come along have the SIL Open Font License. Sources and licences: [docs/BRONNEN.md](docs/BRONNEN.md) (Dutch).

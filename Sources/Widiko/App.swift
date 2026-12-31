@@ -186,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return
         }
         if window == nil {
-            let new = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 740),
+            let new = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060 + Sidebar.width, height: 760),
                                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             new.title = AppInfo.name
             new.titleVisibility = .hidden // the page has its own, next to the tabs
@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             new.delegate = self
             new.appearance = settings.values.uiAppearance.appearance
             new.contentView = NSHostingView(rootView: MainView())
-            new.contentMinSize = NSSize(width: 920, height: 640)
+            new.contentMinSize = NSSize(width: 920 + Sidebar.width, height: 640)
             new.center()
             new.setFrameAutosaveName("Main")
             window = new

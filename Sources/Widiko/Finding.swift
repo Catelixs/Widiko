@@ -121,7 +121,7 @@ final class Finder: ObservableObject {
     static func pages(for widget: Widget?, first: UUID? = nil) -> [Page] {
         let parts = widget?.elements.map(\.id) ?? [], sorted = parts.filter { $0 == first } + parts.filter { $0 != first }
         func all(_ ids: [UUID]) -> [Page] { ids.flatMap { id in ElementPage.allCases.map { .part(id, $0) } } }
-        return all(sorted.filter { $0 == first }) + (widget == nil ? [] : WidgetPage.allCases.map { .widget($0) }) + all(sorted.filter { $0 != first }) + [.app(.settings), .app(.look)]
+        return all(sorted.filter { $0 == first }) + (widget == nil ? [] : WidgetPage.allCases.map { .widget($0) }) + all(sorted.filter { $0 != first }) + [.app(.letters), .app(.settings), .app(.look)]
     }
 
     static func items(on page: Page, of widget: Widget?) -> [Item] {
@@ -271,10 +271,10 @@ struct FinderPanel: View {
             Color.black.opacity(0.25).contentShape(Rectangle()).onTapGesture { finder.close() }.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                    Image(systemName: "magnifyingglass").foregroundColor(.quiet)
                     TextField(L("Search settings"), text: $finder.query).textFieldStyle(.plain).font(.system(size: 16)).focused($isTyping)
                         .onSubmit { finder.goToChosen() }.onExitCommand { finder.close() }
-                    Button { finder.close() } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                    Button { finder.close() } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.quiet) }
                         .buttonStyle(.plain).help(L("Close")).accessibilityLabel(L("Close"))
                 }
                 .padding(.horizontal, 14).frame(height: 46)
@@ -293,7 +293,7 @@ struct FinderPanel: View {
     private func hint(_ isEmpty: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(isEmpty ? L("For example: shadow, font, transparent or language") : finder.isLooking ? L("Searching…") : L("No setting found for “%@”", finder.query))
-            Text(editor.widget.map { L("Searches the settings of “%@” and of Widiko.", $0.name) } ?? L("Click a widget first to search its settings too.")).foregroundColor(.secondary)
+            Text(editor.widget.map { L("Searches the settings of “%@” and of Widiko.", $0.name) } ?? L("Click a widget first to search its settings too.")).foregroundColor(.quiet)
         }
         .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
     }
@@ -306,10 +306,10 @@ struct FinderPanel: View {
                         let isChosen = index == finder.chosen
                         Button { finder.go(to: item) } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: icon(item.page)).frame(width: 18).foregroundColor(isChosen ? style.onAccent : .secondary)
+                                Image(systemName: icon(item.page)).frame(width: 18).foregroundColor(isChosen ? style.onAccent : .quiet)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                    Text(item.path).font(.system(size: 11)).foregroundColor(isChosen ? style.onAccent.opacity(0.85) : .secondary).lineLimit(1).truncationMode(.middle)
+                                    Text(item.path).font(.system(size: 11)).foregroundColor(isChosen ? style.onAccent.opacity(0.85) : .quiet).lineLimit(1).truncationMode(.middle)
                                 }
                                 Spacer(minLength: 0)
                             }

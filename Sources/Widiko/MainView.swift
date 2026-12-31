@@ -2,19 +2,20 @@ import ServiceManagement
 import SwiftUI
 
 enum Tab: String, CaseIterable {
-    case widgets, gallery, look, settings
+    case widgets, gallery, letters, look, settings
 
     var title: String {
         switch self {
         case .widgets: return L("Desktop")
         case .gallery: return L("Add widgets")
+        case .letters: return L("Typography")
         case .look: return L("App style")
         case .settings: return L("Settings")
         }
     }
 }
 
-/// The window: a name, the tabs, the page and a row with the actions that always apply.
+/// The window: a sidebar with the pages, the page with its title, and a row with the actions that always apply.
 struct MainView: View {
     @ObservedObject private var store = Store.shared
     @ObservedObject private var editor = Editor.shared
@@ -29,55 +30,77 @@ struct MainView: View {
 
     var body: some View {
         let style = Style(settings.values, dark: colorScheme == .dark, mood: wallpaper.mood)
-        VStack(spacing: 0) {
-            header(style).frame(height: 52).zIndex(1)
+        HStack(spacing: 0) {
+            Sidebar(editor: editor).frame(width: Sidebar.width)
+            VStack(spacing: 0) {
+            header.frame(height: 52).zIndex(1)
             Group {
                 switch editor.tab {
                 case .widgets:
                     if let front = editor.front { FrontPage(painting: front) } else if editor.isEditing, let widget = editor.widget { EditPage(widget: widget, store: store, editor: editor) } else if editor.isPlanning { PlanPage(store: store, editor: editor) } else if editor.isChoosing { DesktopsPage(store: store, editor: editor) } else if editor.isReplacing { ReplacePage(store: store, editor: editor) } else { DesktopPage(store: store, editor: editor) }
                 case .gallery: GalleryPage(store: store, editor: editor)
+                case .letters: TypographyPage(store: store, editor: editor)
                 case .look: LookPage(settings: settings)
                 case .settings: SettingsPage(settings: settings, store: store)
                 }
             }
-            // A page that scrolls would go on below the tabs.
+            // A page that scrolls would go on below its title.
             .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
             footer.padding(.horizontal, 20).frame(height: 56)
+            }
         }
         .accessibilityHidden(tour.step != nil || finder.isOpen)
         .overlay { if finder.isOpen { FinderPanel(finder: finder, editor: editor) } }
         .onChange(of: tour.isWaiting && showsDesktop && !store.document.widgets.isEmpty) { if $0 { tour.goOn() } }
         .overlayPreferenceValue(TourSpots.self) { TourView(spots: $0) }
-        .frame(minWidth: 920, minHeight: 640)
+        .frame(minWidth: 920 + Sidebar.width, minHeight: 640)
         .background(ThemeBackground(style: style))
         .environment(\.style, style)
+        .familyLook(style.family)
         .tint(style.accentColor)
-        .fontDesign(settings.values.uiLook.letters.design)
+        // Nothing for the standard letters: a design here would also undo the round headings.
+        .fontDesign(settings.values.uiLook.letters == .standard ? nil : settings.values.uiLook.letters.design)
         .ignoresSafeArea()
         // Every text is made again in the new language.
         .id(settings.values.language)
     }
 
-    private func header(_ style: Style) -> some View {
-        ZStack {
-            HStack(spacing: 7) {
-                Text(AppInfo.name).font(.system(size: 13, weight: .semibold))
-                Text("Beta").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(style.accentColor.opacity(0.28)))
-                Spacer()
+    private var header: some View {
+        HStack(spacing: 12) {
+            if let back { Button(action: back) { Label(L("Back"), systemImage: "chevron.left") }.explained(editor.isEditing ? L("Back to your desktop, everything is kept") : L("Back to your desktop, nothing changes")) }
+            Text(title).familyHeading(22).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if editor.tab == .widgets, editor.front == nil {
+                if editor.isEditing, let widget = editor.widget { StepButtons(widget: widget).fixedSize() } else if editor.isPlanning { PlanOptions(editor: editor) }
             }
-            .padding(.leading, 86).allowsHitTesting(false)
-            Picker(L("Page"), selection: $editor.tab) { ForEach(Tab.allCases, id: \.self) { Text($0.title).tag($0) } }
-                .pickerStyle(.segmented).labelsHidden().controlSize(.large).fixedSize()
-            HStack {
-                Spacer()
-                // While adding widgets, ⌘F looks for widgets.
-                Button { finder.open() } label: { Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).frame(width: 30, height: 28).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).keyboardShortcut(editor.tab == .gallery ? nil : KeyboardShortcut("f")).disabled(editor.front != nil)
-                    .help(editor.tab == .gallery ? L("Search settings") : L("Search settings") + " (⌘F)").accessibilityLabel(L("Search settings"))
-            }
-            .padding(.trailing, 16)
+            // While adding widgets, ⌘F looks for widgets.
+            Button { finder.open() } label: { Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).frame(width: 30, height: 28).contentShape(Rectangle()) }
+                .buttonStyle(.plain).keyboardShortcut(editor.tab == .gallery ? nil : KeyboardShortcut("f")).disabled(editor.front != nil)
+                .explained(editor.tab == .gallery ? L("Search settings") : L("Search settings") + " (⌘F)").accessibilityLabel(L("Search settings"))
         }
+        .padding(.leading, 20).padding(.trailing, 16).padding(.top, 6)
+    }
+
+    /// How things stand, instead of only the name of the page.
+    private var title: String {
+        guard editor.tab == .widgets else { return editor.tab.title }
+        if editor.front != nil { return L("What stands in front?") }
+        if editor.isEditing, let widget = editor.widget { return widget.name }
+        if editor.isPlanning { return L("What do you use this desktop for?") }
+        if editor.isReplacing { return L("Widgets of macOS") }
+        if editor.isChoosing { return L("Profiles") }
+        let count = store.document.widgets.count
+        if count == 0 { return L("Your desktop is still empty") }
+        if !store.document.showsWidgets { return L("Your widgets are hidden") }
+        return count == 1 ? L("1 widget on your desktop") : L("%d widgets on your desktop", count)
+    }
+
+    /// From a page of the desktop to the desktop itself.
+    private var back: (() -> Void)? {
+        guard editor.tab == .widgets, editor.front == nil else { return nil }
+        if editor.isEditing, editor.widget != nil { return { editor.isEditing = false } }
+        if editor.isPlanning { return { editor.isPlanning = false } }
+        return editor.isReplacing ? { editor.isReplacing = false } : nil
     }
 
     /// The preview of the desktop, and nothing else on that page.
@@ -92,10 +115,11 @@ struct MainView: View {
     private var footer: some View {
         HStack(spacing: 10) {
             if let message = store.message {
-                Text(message).foregroundColor(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.notice).accessibilityHidden(true)
+                Text(message).foregroundColor(.onWindow)
                 Button(L("OK")) { store.message = nil }.controlSize(.small)
             } else if asksForLogin {
-                Text(L("Your widgets back after a restart?")).font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
+                Text(L("Your widgets back after a restart?")).font(.system(size: 12)).foregroundColor(.onWindow).lineLimit(1)
                 Button(L("Open at login")) {
                     LoginItem.set(true)
                     // Switched off in the settings of macOS: only there it can be switched on again.
@@ -103,30 +127,76 @@ struct MainView: View {
                 }.controlSize(.small)
                 Button(L("No thanks")) { settings.change { $0.declinedLogin = true } }.buttonStyle(.link).font(.system(size: 12))
             } else if editor.tab == .widgets, editor.front != nil {
-                Text(L("This belongs to this wallpaper: all your widgets use it")).font(.system(size: 12)).foregroundColor(.secondary)
+                Text(L("This belongs to this wallpaper: all your widgets use it")).font(.system(size: 12)).foregroundColor(.onWindow)
             } else {
-                Text(L("Everything is saved automatically")).font(.system(size: 12)).foregroundColor(.secondary)
+                Text(L("Everything is saved automatically")).font(.system(size: 12)).foregroundColor(.onWindow)
                 if let release = updates.available { Button(L("Version %@ is available", release.version)) { editor.tab = .settings }.buttonStyle(.link).font(.system(size: 12)) }
                 else if !editor.isEditing { CoffeeNote(dutch: L("language code") == "nl").font(.system(size: 12)).lineLimit(1) }
             }
             Spacer()
-            if editor.tab == .widgets, let front = editor.front { FrontFooter(painting: front, editor: editor) } else if [.widgets, .gallery].contains(editor.tab) {
+            if editor.tab == .widgets, let front = editor.front { FrontFooter(painting: front, editor: editor) } else if [.widgets, .gallery, .letters].contains(editor.tab) {
                 Button { editor.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                     .disabled(!editor.canUndo).help(L("Undo")).accessibilityLabel(L("Undo"))
                 Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                     .disabled(!editor.canRedo).help(L("Redo")).accessibilityLabel(L("Redo"))
                 if editor.tab == .gallery {
-                    Button { editor.addEmpty() } label: { Label(L("Make your own widget"), systemImage: "plus") }
+                    Button { editor.addEmpty() } label: { Label(L("Make your own widget"), systemImage: "plus") }.explained(L("Starts with an empty widget, you add the parts yourself"))
+                } else if editor.tab == .letters {
+                    EmptyView()
                 } else if editor.isEditing {
-                    Button(L("Done")) { editor.isEditing = false }.buttonStyle(.borderedProminent)
+                    Button(L("Done")) { editor.isEditing = false }.buttonStyle(.familyMain).explained(L("Back to your desktop, everything is kept"))
                 } else if !editor.isPlanning, !editor.isChoosing, !editor.isReplacing {
-                    Button { editor.chooseDesktop() } label: { Label(L("Profiles"), systemImage: "rectangle.stack") }.help(L("Profiles for work, the weekend and more, each with its own widgets"))
                     Button(L("Drag on desktop")) { (NSApp.delegate as? AppDelegate)?.startArranging() }.disabled(store.document.widgets.isEmpty)
                         .help(L("Or hold Option (⌥) above a widget on the desktop: drag it, or use the right mouse button"))
                 }
             }
         }
         .controlSize(.large)
+    }
+}
+
+/// The pages of Widiko; the settings are at the bottom, as in the other apps of the family.
+struct Sidebar: View {
+    static let width = 184.0
+    @ObservedObject var editor: Editor
+    @ObservedObject private var updates = Updates.shared
+    @Environment(\.style) private var style
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 7) {
+                Text(AppInfo.name).familyHeading(18)
+                Text("Beta").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(style.accentColor.opacity(0.28)))
+            }
+            .padding(.horizontal, 10).padding(.top, 48).padding(.bottom, 14)
+            item(L("Desktop"), "macwindow.on.rectangle", editor.tab == .widgets && !editor.isChoosing, L("Your widgets on your wallpaper: drag them, click one to change it")) { editor.goToDesktop() }
+            item(Tab.gallery.title, "plus.square.on.square", editor.tab == .gallery, L("All ready-made widgets, and those you kept")) { editor.tab = .gallery }
+            item(Tab.letters.title, "textformat", editor.tab == .letters, L("The letters of your widgets, and the space between the texts")) { editor.goToLetters() }
+            item(L("Profiles"), "rectangle.stack", editor.tab == .widgets && editor.isChoosing, L("Profiles for work, the weekend and more, each with its own widgets")) { editor.chooseDesktop() }
+            Spacer()
+            item(Tab.look.title, "paintpalette", editor.tab == .look, L("The colours and shapes of this window, not of your widgets")) { editor.tab = .look }
+            item(Tab.settings.title, "gearshape", editor.tab == .settings, L("Language, menu bar, weather, backup and updates"), dot: updates.available != nil) { editor.tab = .settings }
+                .padding(.bottom, 12)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxHeight: .infinity)
+        .background(style.tintsCards ? (FamilyColour.app("widiko") ?? .clear).opacity(style.dark ? 0.08 : 0.07) : Color(nsColor: style.box).opacity(0.6))
+    }
+
+    private func item(_ title: String, _ icon: String, _ isOn: Bool, _ help: String, dot: Bool = false, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            HStack(spacing: 9) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold)).foregroundColor(isOn ? style.accentColor : .quiet).frame(width: 18)
+                Text(title).font(.system(size: 13, weight: isOn ? .bold : .medium, design: style.headings)).lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                if dot { Circle().fill(style.accentColor).frame(width: 8, height: 8) }
+            }
+            .padding(.horizontal, 10).frame(height: 34)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(isOn ? style.chosen : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).explained(help).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -168,7 +238,7 @@ private struct DesktopPage: View {
     private var first: some View {
         VStack(spacing: 10) {
             Button { editor.plan() } label: {
-                Label(L("Let Widiko set up my desktop"), systemImage: "wand.and.stars").font(.system(size: 14, weight: .semibold))
+                Label(L("Let Widiko set up my desktop"), systemImage: "wand.and.stars").familyHeading(14)
                     .foregroundColor(style.onAccent).padding(.horizontal, 18).frame(height: 40).background(Capsule().fill(style.accentColor)).contentShape(Capsule())
             }
             Button { editor.tab = .gallery } label: {
@@ -224,9 +294,9 @@ private struct DesktopPage: View {
             if let screen = editor.screen, wallpaper.changed.contains(screen.key), !Planner.here(screen).isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L("You have another wallpaper")).font(.system(size: 13, weight: .semibold))
-                    Text(L("Widiko can look for places on it that suit your widgets better.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(L("Widiko can look for places on it that suit your widgets better.")).font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
                     HStack {
-                        Button(L("Look for places")) { Planner.shared.rearrange() }.buttonStyle(.borderedProminent)
+                        Button(L("Look for places")) { Planner.shared.rearrange() }.buttonStyle(.familyMain).explained(L("Moves your widgets to calm places, one click undoes it"))
                         Button(L("No")) { wallpaper.knowsChange(asksAgain: false) }
                     }
                 }
@@ -234,10 +304,10 @@ private struct DesktopPage: View {
             }
             if editor.isClock { VeliekoClockPanel() } else if editor.chosenWidgets.count > 1 { SeveralWidgets(widgets: editor.chosenWidgets, store: store, editor: editor) } else if let widget = editor.widget {
                 HStack {
-                    Text(widget.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    Text(widget.name).familyHeading(16).lineLimit(1)
                     AboutButton(widget: widget)
                     Spacer()
-                    Text(widget.visible ? L("Visible") : L("Hidden")).font(.system(size: 12)).foregroundColor(.secondary).accessibilityHidden(true)
+                    Text(widget.visible ? L("Visible") : L("Hidden")).font(.system(size: 12)).foregroundColor(.quiet).accessibilityHidden(true)
                     Toggle(L("Show on desktop"), isOn: Binding(get: { widget.visible }, set: { on in store.changeWidget(widget.id) { $0.visible = on } }))
                         .toggleStyle(.switch).labelsHidden().help(L("Show on desktop"))
                 }
@@ -248,31 +318,39 @@ private struct DesktopPage: View {
                     PhotoList(element: photo, widget: widget, editor: editor)
                     AlbumSettings(element: photo, widget: widget, standard: widget.original(of: photo, in: widget.reference))
                 }
-                Button { editor.isEditing = true } label: { Label(L("Edit widget"), systemImage: "slider.horizontal.3").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
-                LockRow(widget: widget)
+                Button { editor.isEditing = true } label: { Label(L("Edit widget"), systemImage: "slider.horizontal.3").frame(maxWidth: .infinity) }.explained(L("Change every part of this widget: letters, colours, place and more"))
+                    .buttonStyle(.familyMain).controlSize(.large)
+                // Locked: then this is the way back.
+                if widget.isLocked { LockRow(widget: widget) }
                 Together(why: widget.isLocked ? L("This widget is locked in place.") : nil) {
                     Amount(title: L("Size on desktop"), value: Binding(get: { widget.scale }, set: { new in store.changeWidget(widget.id, group: "scale\(widget.id)") { $0.scale = new } }),
                            range: widget.scaleRange, percent: true)
-                    RotationAmount(widget: widget)
                 }
-                LayerButtons(widget: widget, store: store)
-                if !widget.isFolder { WidgetClick(widget: widget, store: store) }
-                if wallpaper.canHide(on: widget.screen) {
-                    SwitchRow(L("Behind mountains or people"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
-                        .help(L("The mountains, trees or person on your wallpaper cover a part of the widget."))
+                LineGapAmount(widget: widget, store: store)
+                if !widget.lettered.isEmpty {
+                    Button { editor.goToLetters(only: true) } label: { Label(L("Typography"), systemImage: "textformat").frame(maxWidth: .infinity) }
+                        .explained(L("Other letters for this widget: pixels, handwriting, a poster and more"))
                 }
-                // Only when there is something in front to choose; otherwise it is in the editor, under More.
-                if wallpaper.canHide(on: widget.screen) || !wallpaper.canPaint(on: widget.screen) { FrontButton(widget: widget) }
                 LookPicker(widget: widget, store: store, savesSteps: true)
-                VersionPicker(widget: widget, store: store)
-                Button { editor.chooseNothing() } label: { Label(L("Colours of all widgets"), systemImage: "paintpalette") }.buttonStyle(.link)
+                More("desktop", L("Rotate, lock, order and clicks")) {
+                    if !widget.isLocked { LockRow(widget: widget) }
+                    Together(why: widget.isLocked ? L("This widget is locked in place.") : nil) { RotationAmount(widget: widget) }
+                    LayerButtons(widget: widget, store: store)
+                    if !widget.isFolder { WidgetClick(widget: widget, store: store) }
+                    if wallpaper.canHide(on: widget.screen) {
+                        SwitchRow(L("Behind mountains or people"), Binding(get: { widget.isBehind }, set: { on in store.changeWidget(widget.id) { $0.isBehind = on } }))
+                    }
+                    // Only when there is something in front to choose; otherwise it is in the editor, under More.
+                    if wallpaper.canHide(on: widget.screen) || !wallpaper.canPaint(on: widget.screen) { FrontButton(widget: widget) }
+                    VersionPicker(widget: widget, store: store)
+                }
+                Button { editor.chooseNothing() } label: { Label(L("Colours of all widgets"), systemImage: "paintpalette") }.buttonStyle(.link).explained(L("Lets go of this widget and shows what counts for all of them"))
             } else {
                 if store.document.widgets.isEmpty {
                     Heading(L("No widgets yet"))
                     Note(L("Choose on the left how you want to begin. After that you change their colours, look and size here."))
                 } else {
-                    Text(L("Click a widget to change it")).foregroundColor(.secondary)
+                    Text(L("Click a widget to change it")).foregroundColor(.quiet)
                     WidgetColours(store: store)
                     VStack(alignment: .leading, spacing: 10) {
                         MagicButtons(title: L("All widgets"), match: { editor.matchAll() }, surprise: { editor.surpriseAll() })
@@ -280,7 +358,7 @@ private struct DesktopPage: View {
                             store.change { $0.followsWallpaper = on }
                             editor.followWallpaper()
                         }))
-                        Text(L("Another wallpaper? Then your widgets change colour along with it.")).font(.system(size: 12)).foregroundColor(.secondary)
+                        Text(L("Another wallpaper? Then your widgets change colour along with it.")).font(.system(size: 12)).foregroundColor(.quiet)
                         Button { Planner.shared.rearrange() } label: { Label(L("Find better places"), systemImage: "wand.and.stars").frame(maxWidth: .infinity) }.help(L("Puts your widgets on the calmest places of your wallpaper"))
                     }
                 }
@@ -323,9 +401,9 @@ private struct GalleryPage: View {
                     if !mine.isEmpty { own }
                     if presets.isEmpty, mine.isEmpty {
                         VStack(spacing: 10) {
-                            Text(L("No widgets found for “%@”", editor.query)).font(.system(size: 14, weight: .semibold))
+                            Text(L("No widgets found for “%@”", editor.query)).familyHeading(14)
                             HStack {
-                                Button(L("Show all widgets")) { (editor.query, editor.category) = ("", nil) }
+                                Button(L("Show all widgets")) { (editor.query, editor.category) = ("", nil) }.explained(L("Clears the search and the category"))
                                 Button(L("Make your own widget")) { editor.addEmpty() }
                             }
                         }
@@ -346,10 +424,10 @@ private struct GalleryPage: View {
     private var filter: some View {
         Lines(gap: 6) {
             HStack(spacing: 5) {
-                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                Image(systemName: "magnifyingglass").foregroundColor(.quiet)
                 TextField(L("Search widgets"), text: $editor.query).textFieldStyle(.plain).focused($isSearching).onExitCommand { editor.query = "" }
                 if !editor.query.isEmpty {
-                    Button { editor.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                    Button { editor.query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.quiet) }
                         .buttonStyle(.plain).help(L("Clear search")).accessibilityLabel(L("Clear search"))
                 }
             }
@@ -455,7 +533,7 @@ private struct WidgetColours: View {
                     .buttonStyle(.plain).accessibilityLabel(theme.title)
                 }
             }
-            Button(L("Own colours…")) { showsOwn = true }
+            Button(L("Own colours…")) { showsOwn = true }.explained(L("Choose each colour of the theme yourself"))
                 .popover(isPresented: $showsOwn, arrowEdge: .bottom) { own.padding(16).frame(width: 250) }
         }
     }
@@ -463,7 +541,7 @@ private struct WidgetColours: View {
     private var own: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Role.allCases, id: \.self) { role in
-                Row(role.title) {
+                Row(role.title, hint: L("One of the colours of the theme, everything that uses it changes along")) {
                     ColorPicker(role.title, selection: Binding(
                         get: { Color(hex: store.document.theme[role]) },
                         set: { colour in store.change(group: "theme\(role)") { $0.theme[role] = NSColor(colour).hex; $0.theme.id = Theme.customID; $0.followsWallpaper = false } }
@@ -637,13 +715,6 @@ private struct EditPage: View {
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Button { editor.isEditing = false } label: { Label(L("Back"), systemImage: "chevron.left") }
-                    Text(widget.name).font(.system(size: 16, weight: .semibold)).lineLimit(1).padding(.leading, 6)
-                    Spacer(minLength: 12)
-                    StepButtons(widget: widget).fixedSize()
-                }
-                .frame(height: 28)
                 CanvasView(widget: widget, theme: store.document.theme, editor: editor).id(widget.id)
                     .clipShape(style.shape())
                     .overlay(style.shape().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
@@ -657,8 +728,8 @@ private struct EditPage: View {
     /// What the widget consists of: click one to change it.
     private var parts: some View {
         HStack(spacing: 10) {
-            Button { editor.isAdding = true } label: { Label(L("Add a part"), systemImage: "plus") }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+            Button { editor.isAdding = true } label: { Label(L("Add a part"), systemImage: "plus") }.explained(L("A text, a clock, a photo, a line and much more"))
+                .buttonStyle(.familyMain).controlSize(.large)
                 .popover(isPresented: $editor.isAdding, arrowEdge: .top) { AddPart(editor: editor) }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -710,7 +781,7 @@ struct AddPart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Self.groups, id: \.0) { title, kinds in
-                Text(L(title)).font(.system(size: 12, weight: .semibold)).foregroundColor(.secondary).padding(.top, 4)
+                Text(L(title)).font(.system(size: 12, weight: .semibold)).foregroundColor(.quiet).padding(.top, 4)
                 // Not a lazy grid: the popover has to know the height at once.
                 HStack(spacing: 6) { ForEach(kinds, id: \.self) { AddTile(kind: $0, editor: editor) } }
             }
@@ -747,7 +818,11 @@ private struct AddTile: View {
 /// The pages of the app itself, for `Finder`.
 enum AppPages {
     static func page(_ tab: Tab) -> AnyView {
-        tab == .look ? AnyView(LookPage(settings: .shared)) : AnyView(SettingsPage(settings: .shared, store: .shared))
+        switch tab {
+        case .look: return AnyView(LookPage(settings: .shared))
+        case .letters: return AnyView(TypographyPage(store: .shared, editor: .shared))
+        default: return AnyView(SettingsPage(settings: .shared, store: .shared))
+        }
     }
 }
 
@@ -793,7 +868,7 @@ private struct LookPage: View {
         }
         HStack {
             VStack(alignment: .leading, spacing: 1) {
-                Text(L("Surprise me")).font(.system(size: 14, weight: .semibold))
+                Text(L("Surprise me")).familyHeading(14)
                 Text(L("A new look with one click")).font(.system(size: 12))
             }
             Spacer()
@@ -823,7 +898,7 @@ private struct LookPage: View {
 
     @ViewBuilder private var own: some View {
         let look = settings.values.uiLook
-        Heading(title: L("Make it your own")) { Button(L("Reset")) { settings.change { $0.uiLook = UILook() } }.controlSize(.small) }
+        Heading(title: L("Make it your own")) { Button(L("Reset")) { settings.change { $0.uiLook = UILook() } }.controlSize(.small) }.explained(L("Back to how this theme was made"))
         Panel {
             SettingTitle(title: L("Colour of buttons"), reset: nil)
             HStack(spacing: 4) {
@@ -910,7 +985,7 @@ private struct SettingsPage: View {
                     }))
                     SwitchRow(L("Icon in the menu bar"), Binding(get: { settings.values.showsMenuIcon }, set: { on in settings.change { $0.showsMenuIcon = on } }))
                     if !settings.values.showsMenuIcon {
-                        Text(L("Your widgets stay when you close this window. Want to change something? Open Widiko again from Applications or with Spotlight.")).font(.system(size: 12)).foregroundColor(.secondary)
+                        Text(L("Your widgets stay when you close this window. Want to change something? Open Widiko again from Applications or with Spotlight.")).font(.system(size: 12)).foregroundColor(.quiet)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     SwitchRow(L("Show widgets"), Binding(get: { store.document.showsWidgets }, set: { on in store.change { $0.showsWidgets = on } }))
@@ -931,6 +1006,10 @@ private struct SettingsPage: View {
                     UpdateSettings()
                     Row(L("Your widgets and images")) {
                         Button(L("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([AppInfo.support]) }
+                    }
+                    if let fonts = Fonts.folder {
+                        Row(L("Fonts that come along")) { Button(L("Show licences")) { NSWorkspace.shared.open(fonts) } }
+                        Note(Fonts.makers)
                     }
                     Row(L("Like Widiko?")) { CoffeeButton(dutch: L("language code") == "nl") }
                 }
@@ -966,10 +1045,10 @@ private struct VeliekoStatus: View {
 
     var body: some View {
         Row(L("Works together")) {
-            Label(neighbour.isRunning ? L("Connected") : L("Velieko is not running"), systemImage: neighbour.isRunning ? "checkmark.circle.fill" : "circle").foregroundColor(.secondary)
+            Label(neighbour.isRunning ? L("Connected") : L("Velieko is not running"), systemImage: neighbour.isRunning ? "checkmark.circle.fill" : "circle").foregroundColor(.quiet)
         }
         if neighbour.isRunning, !neighbour.canEdit { VeliekoTooOld() } else {
-            Text(L("Its clock is between your widgets, new widgets keep clear of it, and Match wallpaper looks at the wallpaper Velieko shows.")).font(.system(size: 12)).foregroundColor(.secondary)
+            Text(L("Its clock is between your widgets, new widgets keep clear of it, and Match wallpaper looks at the wallpaper Velieko shows.")).font(.system(size: 12)).foregroundColor(.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

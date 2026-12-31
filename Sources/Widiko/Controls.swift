@@ -20,7 +20,7 @@ struct Heading<Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        HStack { Text(title).font(.system(size: 14, weight: .semibold)).modifier(Findable(title: title)); Spacer(); trailing }.frame(minHeight: 24)
+        HStack { Text(title).familyHeading(15).modifier(Findable(title: title)); Spacer(); trailing }.frame(minHeight: 24)
     }
 }
 
@@ -50,13 +50,14 @@ struct SettingsGroup<Content: View>: View {
 struct SettingTitle: View {
     let title: String
     let reset: (() -> Void)?
+    @Environment(\.style) private var style
 
     var body: some View {
         HStack(spacing: 2) {
             Text(title).modifier(Findable(title: title))
             // Always there: a slider that is being dragged must not get other views around it.
             Button { reset?() } label: {
-                Image(systemName: "arrow.counterclockwise").font(.system(size: 10, weight: .semibold)).foregroundColor(.accentColor).frame(width: 18, height: 16).contentShape(Rectangle())
+                Image(systemName: "arrow.counterclockwise").font(.system(size: 10, weight: .semibold)).foregroundColor(style.accentColor).frame(width: 18, height: 16).contentShape(Rectangle())
             }
             .buttonStyle(.plain).opacity(reset == nil ? 0 : 1).disabled(reset == nil).accessibilityHidden(reset == nil)
             .help(L("Back to the standard")).accessibilityLabel(L("%@: back to the standard", title))
@@ -74,33 +75,36 @@ struct FreshColours: ViewModifier {
 struct Row<Control: View>: View {
     let title: String
     let reset: (() -> Void)?
+    /// What it does, when the name is not one of the fixed ones in `Hints`.
+    let hint: String?
     @ViewBuilder let control: Control
 
-    init(_ title: String, reset: (() -> Void)? = nil, @ViewBuilder control: () -> Control) {
-        (self.title, self.reset) = (title, reset)
+    init(_ title: String, hint: String? = nil, reset: (() -> Void)? = nil, @ViewBuilder control: () -> Control) {
+        (self.title, self.hint, self.reset) = (title, hint, reset)
         self.control = control()
     }
 
     var body: some View {
-        HStack(spacing: 6) { SettingTitle(title: title, reset: reset); Spacer(minLength: 8); control.labelsHidden().modifier(FreshColours()) }.frame(minHeight: 22)
+        HStack(spacing: 6) { SettingTitle(title: title, reset: reset); Spacer(minLength: 8); control.labelsHidden().modifier(FreshColours()) }.frame(minHeight: 22).modifier(Hinted(title: title, own: hint))
     }
 }
 
 struct SwitchRow: View {
     let title: String
     let reset: (() -> Void)?
+    let hint: String?
     @Binding var isOn: Bool
 
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, _ isOn: Binding<Bool>, reset: (() -> Void)? = nil) {
-        (self.title, self.reset) = (title, reset)
+    init(_ title: String, _ isOn: Binding<Bool>, hint: String? = nil, reset: (() -> Void)? = nil) {
+        (self.title, self.hint, self.reset) = (title, hint, reset)
         _isOn = isOn
     }
 
     var body: some View {
         let _ = Probe.note(title, isEnabled, [{ isOn.toggle() }])
-        Row(title, reset: reset) { Toggle(title, isOn: $isOn).toggleStyle(.switch).controlSize(.small) }
+        Row(title, hint: hint, reset: reset) { Toggle(title, isOn: $isOn).toggleStyle(.switch).controlSize(.small) }
     }
 }
 
@@ -128,10 +132,10 @@ struct MenuRow<Value: Hashable>: View {
         // The choices are words to find it with as well.
         let _ = spot.notes?.add(title, spot, words: options.map(\.1).joined(separator: " "))
         VStack(alignment: .leading, spacing: 3) {
-            if isWide {
+            if isWide { Group {
                 SettingTitle(title: title, reset: reset)
                 Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.labelsHidden().frame(maxWidth: .infinity)
-            } else { Row(title, reset: reset) {
+            }.modifier(Hinted(title: title)) } else { Row(title, reset: reset) {
                 if closed.isEmpty { Picker(title, selection: $selection) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } }.fixedSize() } else {
                     // A picker cannot have grey choices.
                     Menu(options.first { $0.0 == selection }?.1 ?? "") {
@@ -176,8 +180,8 @@ struct Amount: View {
                     set: { value = degrees ? $0 : min(max($0 / factor, range.lowerBound), range.upperBound) }
                 ), format: .number)
                 .textFieldStyle(.plain).multilineTextAlignment(.trailing).frame(width: 60)
-                .foregroundColor(.secondary).monospacedDigit().accessibilityLabel(title)
-                if percent || degrees { Text(degrees ? "°" : "%").foregroundColor(.secondary) }
+                .foregroundColor(.quiet).monospacedDigit().accessibilityLabel(title)
+                if percent || degrees { Text(degrees ? "°" : "%").foregroundColor(.quiet) }
             }
             Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) },
                                   set: { value = percent ? ($0 * 100).rounded() / 100 : min(small ? ($0 * 10).rounded() / 10 : $0.rounded(), range.upperBound) }), in: range)
@@ -185,6 +189,7 @@ struct Amount: View {
             if isEnabled, !atMaximum.isEmpty, value >= range.upperBound - (range.upperBound > 12 ? 0.5 : 0.05) { Reason(atMaximum) }
             else if isEnabled, !atMinimum.isEmpty, value <= range.lowerBound { Reason(atMinimum) }
         }
+        .modifier(Hinted(title: title))
     }
 }
 
@@ -231,6 +236,7 @@ struct TintPicker: View {
                     .labelsHidden().help(L("Own colour"))
             }
         }
+        .modifier(Hinted(title: title))
     }
 }
 

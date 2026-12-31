@@ -1,6 +1,9 @@
 // Where Widiko starts.
 import AppKit
 
+// Before anything asks which fonts there are.
+Fonts.register()
+
 #if DEBUG
 // A test without a folder of its own gets one, so it never writes in the real widgets and notes.
 var ownFolder: URL?

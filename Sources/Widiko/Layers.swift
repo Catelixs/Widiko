@@ -65,12 +65,13 @@ struct LayerButtons: View {
         if above != nil || below != nil {
             VStack(alignment: .leading, spacing: 8) {
                 Text(L("Overlaps another widget")).font(.system(size: 13, weight: .semibold))
-                HStack {
-                    Button { Layers.move(widget.id, up: true) } label: { Label(L("Bring forward"), systemImage: "square.2.layers.3d.top.filled") }.disabled(above == nil)
-                    Button { Layers.move(widget.id, up: false) } label: { Label(L("Send backward"), systemImage: "square.2.layers.3d.bottom.filled") }.disabled(below == nil)
+                let buttons = Group {
+                    Button { Layers.move(widget.id, up: true) } label: { Label(L("Bring forward"), systemImage: "square.2.layers.3d.top.filled") }.disabled(above == nil).explained(L("Over the widget that lies on top of it now"))
+                    Button { Layers.move(widget.id, up: false) } label: { Label(L("Send backward"), systemImage: "square.2.layers.3d.bottom.filled") }.disabled(below == nil).explained(L("Under the widget that lies below it now"))
                 }
+                ViewThatFits(in: .horizontal) { HStack { buttons }; VStack(alignment: .leading) { buttons } }
                 if widget.isInteractive, let above, above.isInteractive {
-                    Text(L("“%@” lies on top. Where they overlap, a click goes to that one.", above.name)).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(L("“%@” lies on top. Where they overlap, a click goes to that one.", above.name)).font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

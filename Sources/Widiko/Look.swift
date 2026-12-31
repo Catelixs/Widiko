@@ -248,6 +248,10 @@ struct Style {
     var corners = 14.0
     var pictures = 138.0
     var showsNames = true
+    /// Soft colours behind the sidebar; only in the standard theme.
+    var tintsCards = false
+    /// Rounded, unless someone chose other letters.
+    var headings = Font.Design.rounded
 
     private static func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> NSColor {
         NSColor(calibratedRed: r, green: g, blue: b, alpha: a)
@@ -261,6 +265,8 @@ struct Style {
         corners = look.corners
         pictures = look.pictures
         showsNames = look.showsNames
+        if look.letters != .standard { headings = look.letters.design }
+        if look.background != .theme { tintsCards = false }
         if look.background == .colour || (look.background == .wallpaper && mood != nil) {
             isTranslucent = false
             box = dark ? c(1, 1, 1, 0.08) : c(1, 1, 1, 0.62)
@@ -295,9 +301,12 @@ struct Style {
         }
         switch theme {
         case .standard:
-            colours = [dark ? c(0.110, 0.110, 0.128, 1) : c(0.950, 0.953, 0.968, 1)]
-            box = dark ? c(1, 1, 1, 0.055) : c(1, 1, 1, 0.85)
-            border = dark ? c(1, 1, 1, 0.085) : c(0, 0, 0, 0.07)
+            colours = [dark ? c(0.082, 0.090, 0.129, 1) : c(0.953, 0.961, 0.976, 1)]
+            box = dark ? c(1, 1, 1, 0.07) : c(1, 1, 1, 0.92)
+            // Calm: soft areas without lines around them.
+            border = .clear
+            tintsCards = true
+            accent = FamilyColour.fixed(FamilyColour.blue, dark: dark)
         case .blur:
             colours = [dark ? c(0.08, 0.10, 0.16, 1) : c(0.92, 0.94, 0.98, 1)]
             box = dark ? c(0.04, 0.05, 0.10, 0.42) : c(1, 1, 1, 0.52)
@@ -348,10 +357,17 @@ struct Style {
     /// Worked out here: menus show the system's own accent colour in red when it is passed on as it is.
     var accentColor: Color { Color(nsColor: accent.usingColorSpace(.sRGB) ?? accent) }
     /// Text on top of the accent colour.
-    var onAccent: Color { accent.brightnessForEye > 0.36 ? Color(white: 0.08) : .white }
+    /// Halfway between light and dark, only real black can still be read.
+    var onAccent: Color {
+        let light = accent.brightnessForEye
+        return (light + 0.05) / 0.057 >= 4.5 ? Color(white: 0.08) : 1.05 / (light + 0.05) >= 4.5 ? .white : .black
+    }
     func gradient(_ colours: [NSColor]? = nil) -> LinearGradient {
         LinearGradient(colors: (colours ?? self.colours).map { Color(nsColor: $0) }, startPoint: .top, endPoint: .bottom)
     }
+    var family: FamilyLook { FamilyLook(accent: accentColor, onAccent: onAccent, headings: headings) }
+    /// What is chosen in the sidebar.
+    var chosen: Color { Color.white.opacity(dark ? 0.14 : 0.9) }
     func shape(_ part: Double = 1) -> RoundedRectangle { RoundedRectangle(cornerRadius: corners * part, style: .continuous) }
 }
 
@@ -505,4 +521,9 @@ private extension NSWindow {
            unsafeBitCast(blur, to: Blur.self)(unsafeBitCast(connection, to: Connection.self)(), Int32(windowNumber), on ? 20 : 0) == 0 { return }
         if on { backgroundColor = backgroundColor.withAlphaComponent(0.92) }
     }
+}
+
+extension Color {
+    /// Small text straight on the window: some themes are too bright there for the usual grey, which belongs in a box.
+    static let onWindow = Color.primary.opacity(0.95)
 }

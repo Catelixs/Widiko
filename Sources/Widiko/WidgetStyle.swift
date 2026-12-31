@@ -193,7 +193,7 @@ struct More<Content: View>: View {
                 Text(title).font(.system(size: 12)).modifier(Findable(title: title))
                 Spacer()
             }
-            .foregroundColor(.secondary).contentShape(Rectangle())
+            .foregroundColor(.quiet).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityValue(isOpen ? L("Open") : L("Closed"))
         if isOpen || spot.notes != nil { content().environment(\.settingSpot.more, key).environment(\.settingSpot.moreTitle, title) }

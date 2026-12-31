@@ -7,6 +7,7 @@ struct SavedDesktop: Codable, Equatable, Identifiable {
     var name = ""
     var theme = Theme()
     var followsWallpaper = false
+    var letters = ""
     var widgets: [Widget] = []
     /// Appears by itself at this time, in minutes after midnight.
     var starts: Int?
@@ -21,7 +22,7 @@ struct SavedDesktop: Codable, Equatable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = c.value(.id, id); name = c.value(.name, name); theme = c.value(.theme, theme); followsWallpaper = c.value(.followsWallpaper, followsWallpaper)
+        id = c.value(.id, id); name = c.value(.name, name); theme = c.value(.theme, theme); followsWallpaper = c.value(.followsWallpaper, followsWallpaper); letters = c.value(.letters, letters).short(60)
         widgets = try c.decode([Lenient<Widget>].self, forKey: .widgets).compactMap(\.value).withOwnNumbers
         starts = c.value(.starts, starts).flatMap { (0..<1440).contains($0) ? $0 : nil }
         days = Self.tidy(c.value(.days, days))
@@ -29,7 +30,7 @@ struct SavedDesktop: Codable, Equatable, Identifiable {
         endDay = c.value(.endDay, endDay).flatMap { (1...7).contains($0) ? $0 : nil }
     }
 
-    mutating func take(from document: Document) { (theme, followsWallpaper, widgets) = (document.theme, document.followsWallpaper, document.widgets) }
+    mutating func take(from document: Document) { (theme, followsWallpaper, letters, widgets) = (document.theme, document.followsWallpaper, document.letters, document.widgets) }
 
     /// All seven is the same as every day.
     static func tidy(_ days: Set<Int>) -> Set<Int> {
@@ -170,7 +171,7 @@ final class Desktops: ObservableObject {
 
     private func put(_ id: UUID, _ byItself: Bool) {
         guard let new = all.first(where: { $0.id == id }) else { return }
-        let body: (inout Document) -> Void = { ($0.theme, $0.followsWallpaper, $0.widgets, $0.desktop) = (new.theme, new.followsWallpaper, new.widgets, new.id) }
+        let body: (inout Document) -> Void = { ($0.theme, $0.followsWallpaper, $0.letters, $0.widgets, $0.desktop) = (new.theme, new.followsWallpaper, new.letters, new.widgets, new.id) }
         // Nobody asked for this one, so there is no step to undo.
         if byItself { store.adapt(body); store.forgetHistory() } else { store.change { body(&$0); $0.showsWidgets = true } }
         checked = max(checked, Date())
@@ -194,7 +195,7 @@ final class Desktops: ObservableObject {
                 if store === Store.shared { for (a, b) in zip(old.elements, copy.elements) { Live.shared.copy(a.id, to: b.id) } }
                 return copy
             }
-        } else { (new.theme, new.followsWallpaper) = (store.document.theme, store.document.followsWallpaper) }
+        } else { (new.theme, new.followsWallpaper, new.letters) = (store.document.theme, store.document.followsWallpaper, store.document.letters) }
         all.append(new)
         show(new.id)
     }
@@ -374,23 +375,21 @@ struct DesktopsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Button { editor.isChoosing = false } label: { Label(L("Back"), systemImage: "chevron.left") }
-                Text(L("Profiles")).font(.system(size: 16, weight: .semibold)).lineLimit(1).padding(.leading, 2)
                 Spacer(minLength: 0)
                 Button { Sharing.choose() } label: { Label(L("Open a file…"), systemImage: "square.and.arrow.down") }.help(L("A profile or widget that someone shared with you"))
                 if desktops.currentID == nil, !store.document.widgets.isEmpty {
-                    Button { desktops.saveCurrent() } label: { Label(L("Keep as a profile"), systemImage: "plus") }.buttonStyle(.borderedProminent)
+                    Button { desktops.saveCurrent() } label: { Label(L("Keep as a profile"), systemImage: "plus") }.buttonStyle(.familyMain).explained(L("Saves your desktop as it is now, under a name"))
                 } else {
-                    Button { desktops.add(copy: false) } label: { Label(L("Empty profile"), systemImage: "plus") }
-                    if !store.document.widgets.isEmpty { Button { desktops.add(copy: true) } label: { Label(L("Copy of this one"), systemImage: "plus.square.on.square") }.buttonStyle(.borderedProminent) }
+                    Button { desktops.add(copy: false) } label: { Label(L("Empty profile"), systemImage: "plus") }.explained(L("Starts with an empty desktop, this one is kept"))
+                    if !store.document.widgets.isEmpty { Button { desktops.add(copy: true) } label: { Label(L("Copy of this one"), systemImage: "plus.square.on.square") }.buttonStyle(.familyMain).explained(L("The same widgets again, so you can change them safely")) }
                 }
             }
             .frame(height: 26)
             if desktops.all.isEmpty { empty } else { list }
             if let removed = desktops.removed {
                 HStack(spacing: 10) {
-                    Text(L("“%@” was removed.", removed.desktop.name)).foregroundColor(.secondary).lineLimit(1)
-                    Button(L("Bring back")) { desktops.bringBack() }.buttonStyle(.link)
+                    Text(L("“%@” was removed.", removed.desktop.name)).foregroundColor(.quiet).lineLimit(1)
+                    Button(L("Bring back")) { desktops.bringBack() }.buttonStyle(.link).explained(L("Puts the removed profile back"))
                 }
                 .font(.system(size: 12))
             }
@@ -402,7 +401,7 @@ struct DesktopsPage: View {
     private var empty: some View {
         VStack(spacing: 8) {
             Image(systemName: "rectangle.stack").font(.system(size: 30, weight: .light)).foregroundColor(style.accentColor)
-            Text(L("A profile is a complete desktop with its own widgets, one for work and one for the weekend. Change between them with one click, or let it happen by itself, at the time and on the days you choose.")).foregroundColor(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
+            Text(L("A profile is a complete desktop with its own widgets, one for work and one for the weekend. Change between them with one click, or let it happen by itself, at the time and on the days you choose.")).foregroundColor(.quiet).multilineTextAlignment(.center).frame(maxWidth: 380)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -449,7 +448,7 @@ private struct DesktopCard: View {
             }
             if let starts = desktop.starts {
                 let text = Self.span(desktop, starts)
-                Label(text, systemImage: "clock").font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1).help(text)
+                Label(text, systemImage: "clock").font(.system(size: 11)).foregroundColor(.quiet).lineLimit(1).help(text)
             }
         }
     }
@@ -499,7 +498,7 @@ struct DesktopOptions: View {
                             .buttonStyle(.plain).help(Weekdays.name(day)).accessibilityLabel(Weekdays.name(day)).accessibilityAddTraits(isOn ? .isSelected : [])
                         }
                     }
-                    Text(Weekdays.text(desktop.days)).font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(Weekdays.text(desktop.days)).font(.system(size: 11)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
                 }
                 SwitchRow(L("Has an end time"), Binding(get: { desktop.ends != nil }, set: { Desktops.shared.setEnd(desktop.id, $0 ? (starts + 8 * 60) % 1440 : nil) }))
                 if let ends = desktop.ends {
@@ -521,9 +520,9 @@ struct DesktopOptions: View {
             }
             Divider()
             HStack {
-                Button { isOpen = false; DispatchQueue.main.async { Sharing.share(content) } } label: { Label(L("Share…"), systemImage: "square.and.arrow.up") }
+                Button { isOpen = false; DispatchQueue.main.async { Sharing.share(content) } } label: { Label(L("Share…"), systemImage: "square.and.arrow.up") }.explained(L("Makes a file of this profile that others can open"))
                 Spacer()
-                Button { isOpen = false; Desktops.shared.remove(desktop.id) } label: { Label(L("Remove"), systemImage: "trash") }
+                Button { isOpen = false; Desktops.shared.remove(desktop.id) } label: { Label(L("Remove"), systemImage: "trash") }.explained(L("Removes this profile, you can bring it back right after"))
             }
         }
     }

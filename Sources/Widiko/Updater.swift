@@ -244,17 +244,17 @@ struct UpdateSettings: View {
                 }
                 Text("\(AppInfo.version) Beta")
             }
-            .foregroundColor(.secondary)
+            .foregroundColor(.quiet)
         }
         Row(L("New versions")) {
             if let release = updates.available {
-                Button(Updater.canInstall ? L("Update now") : L("Go to download")) { updates.install(release) }.buttonStyle(.borderedProminent).disabled(!online.isOnline)
+                Button(Updater.canInstall ? L("Update now") : L("Go to download")) { updates.install(release) }.buttonStyle(.familyMain).disabled(!online.isOnline)
             } else {
                 Button(L("Check now")) { updates.check() }.disabled(updates.state == .checking || updates.state == .installing)
             }
         }
         if updates.state == .offline || updates.available != nil { OfflineNotice(.updates, dutch: L("language code") == "nl") }
         SwitchRow(L("Check once a day"), Binding(get: { settings.values.checksForUpdates }, set: { on in settings.change { $0.checksForUpdates = on } }))
-        Text(L("Widiko then asks GitHub for the newest version. Nothing about you or your widgets is sent.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(L("Widiko then asks GitHub for the newest version. Nothing about you or your widgets is sent.")).font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
     }
 }

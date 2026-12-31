@@ -65,10 +65,7 @@ struct ReplacePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Button { editor.isReplacing = false } label: { Label(L("Back"), systemImage: "chevron.left") }
-                Text(isPlaced ? L("Hide the widgets of macOS") : L("Which widgets of macOS do you have?")).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            }
+            Text(isPlaced ? L("Hide the widgets of macOS") : L("Which widgets of macOS do you have?")).familyHeading(16).lineLimit(1).minimumScaleFactor(0.8)
             if isPlaced { hide } else { choose }
         }
         .padding(.horizontal, 20).padding(.top, 6).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -95,7 +92,7 @@ struct ReplacePage: View {
                 missing = MacWidgets.replace(MacWidgets.kinds.map(\.preset).filter(chosen.contains))
                 isPlaced = true
             }
-            .buttonStyle(.borderedProminent).controlSize(.large).disabled(chosen.isEmpty)
+            .buttonStyle(.familyMain).controlSize(.large).disabled(chosen.isEmpty)
         }
     }
 
@@ -114,7 +111,7 @@ struct ReplacePage: View {
     private var hide: some View {
         VStack(alignment: .leading, spacing: 14) {
             if missing < chosen.count { Label(L("Your new widgets are on your desktop."), systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .medium)) }
-            if missing > 0 { Label(L("No room for %d of them. Make other widgets smaller or remove one, and try again.", missing), systemImage: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .medium)).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
+            if missing > 0 { Label(L("No room for %d of them. Make other widgets smaller or remove one, and try again.", missing), systemImage: "exclamationmark.triangle.fill").font(.system(size: 13, weight: .medium)).foregroundColor(.notice).fixedSize(horizontal: false, vertical: true) }
             if areHidden {
                 Label(L("The widgets of macOS are hidden."), systemImage: "checkmark.circle.fill").font(.system(size: 13, weight: .medium))
                 Note(L("Do you want them back? Switch “On Desktop” on again in the same place."))
@@ -127,7 +124,7 @@ struct ReplacePage: View {
                 Note(L("They are only hidden, not removed. With the same switch they come back."))
             }
             HStack {
-                Button(L("Open the setting")) { MacWidgets.openSettings() }.modifier(Prominent(isOn: !areHidden))
+                Button(L("Open the setting")) { MacWidgets.openSettings() }.modifier(Prominent(isOn: !areHidden)).explained(L("Goes to the right page of System Settings"))
                 Button(L("To my desktop")) { editor.isReplacing = false }.modifier(Prominent(isOn: areHidden))
             }
             .controlSize(.large)
@@ -146,5 +143,5 @@ struct ReplacePage: View {
 
 private struct Prominent: ViewModifier {
     let isOn: Bool
-    func body(content: Content) -> some View { if isOn { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) } }
+    func body(content: Content) -> some View { if isOn { content.buttonStyle(.familyMain) } else { content.buttonStyle(.bordered) } }
 }

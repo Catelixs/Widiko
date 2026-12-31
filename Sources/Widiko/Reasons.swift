@@ -264,7 +264,7 @@ struct Reason: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Label(text, systemImage: "info.circle").labelStyle(Close()).font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Label(text, systemImage: "info.circle").labelStyle(Close()).font(.system(size: 11)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
     }
 
     private struct Close: LabelStyle {

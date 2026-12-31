@@ -125,7 +125,7 @@ struct LookPicker: View {
 struct Note: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
+    var body: some View { Text(text).font(.system(size: 12)).foregroundColor(.onWindow).fixedSize(horizontal: false, vertical: true) }
 }
 
 struct TemplatePicker: View {
@@ -144,7 +144,7 @@ struct TemplatePicker: View {
                 }
                 ForEach(Template.all) { card($0.title, $0.look.applied(to: widget)) }
             }
-            Button { Editor.shared.useLookForAll(widget) } label: { Label(L("This look for all widgets"), systemImage: "square.on.square") }
+            Button { Editor.shared.useLookForAll(widget) } label: { Label(L("This look for all widgets"), systemImage: "square.on.square") }.explained(L("Gives all your widgets this background and these colours"))
                 .buttonStyle(.link).disabled(store.document.widgets.count < 2)
         }
     }

@@ -245,10 +245,10 @@ struct SeveralWidgets: View {
                 StylePicker(widget: widgets[0], store: store, columns: 4, ids: ids)
             }
             HStack {
-                Button { editor.duplicate(ids) } label: { Label(L("Duplicate"), systemImage: "plus.square.on.square") }
-                Button { editor.remove(ids) } label: { Label(L("Remove"), systemImage: "trash") }
+                Button { editor.duplicate(ids) } label: { Label(L("Duplicate"), systemImage: "plus.square.on.square") }.explained(L("Makes a second one next to it"))
+                Button { editor.remove(ids) } label: { Label(L("Remove"), systemImage: "trash") }.explained(L("Takes them off your desktop, Undo brings them back"))
             }
-            Button(L("Choose nothing")) { editor.chooseNothing() }.buttonStyle(.link)
+            Button(L("Choose nothing")) { editor.chooseNothing() }.buttonStyle(.link).explained(L("Lets go of the chosen widgets, nothing changes"))
         }
     }
 

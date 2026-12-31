@@ -367,7 +367,7 @@ struct BackupSettings: View {
             }
             Row(L("Put a backup back")) { Button(L("Choose…")) { backups.choose() }.disabled(backups.isBusy) }
             if backups.canGoBack { Row(L("How it was before the last backup")) { Button(L("Go back…")) { backups.goBack() }.disabled(backups.isBusy) } }
-            Text(L("Your widgets, profiles, photos, notes, tasks and settings. Handy for a new Mac, or to try something big.")).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Your widgets, profiles, photos, notes, tasks and settings. Handy for a new Mac, or to try something big.")).font(.system(size: 12)).foregroundColor(.quiet).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

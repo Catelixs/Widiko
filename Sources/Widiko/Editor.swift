@@ -15,6 +15,8 @@ final class Editor: ObservableObject {
     /// Chosen together with it, see `Several.swift`.
     @Published var others: Set<UUID> = []
     @Published var tab = Tab.widgets
+    /// Typography for the chosen widget only, instead of all.
+    @Published var typesOne = false
     /// Which settings are open, for a part and for the whole widget.
     @Published var elementPage = ElementPage.content
     @Published var widgetPage = WidgetPage.style
@@ -47,6 +49,8 @@ final class Editor: ObservableObject {
 
     func add(_ preset: Widget) {
         var widget = preset.copied()
+        // The same letters as the others.
+        if let letters = Typography.all.first(where: { $0.id == store.document.letters }), letters != .designed, store.document.letters != "", !store.document.mine.contains(where: { $0.id == preset.id }) { widget = letters.applied(to: widget) }
         widget.screen = screen?.key ?? ""
         // Never on top of another widget or Velieko's clock, as long as there is room.
         if let place = Desktop.freePlace(for: widget, among: store.document.widgets) { Desktop.place(&widget, at: place) }
@@ -77,6 +81,17 @@ final class Editor: ObservableObject {
         if [nil, .own].contains(Planner.shared.goal) { Planner.shared.goal = .glance }
         chooseNothing()
         isPlanning = true
+    }
+
+    /// From another page back to where someone was; a second click goes all the way back to the desktop.
+    func goToDesktop() {
+        if tab == .widgets { show() } else { (tab, isChoosing) = (.widgets, false) }
+    }
+
+    /// The page with letters, for the chosen widget or for all.
+    func goToLetters(only: Bool = false) {
+        finishFront()
+        (typesOne, tab) = (only && widget != nil, .letters)
     }
 
     func chooseDesktop() {

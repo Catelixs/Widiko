@@ -226,12 +226,14 @@ struct MagicButtons: View {
     let surprise: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        ViewThatFits(in: .horizontal) { HStack(spacing: 8) { both }; VStack(spacing: 8) { both } }
+            .lineLimit(1).font(.system(size: 12)).accessibilityElement(children: .contain).accessibilityLabel(title)
+    }
+
+    @ViewBuilder private var both: some View {
             Button(action: match) { Label(L("Match wallpaper"), systemImage: "sparkle.magnifyingglass").fixedSize().frame(maxWidth: .infinity) }
                 .help(L("Colours that suit your wallpaper. Click again for another idea."))
             Button(action: surprise) { Label(L("Surprise me"), systemImage: "wand.and.stars").fixedSize().frame(maxWidth: .infinity) }
                 .help(L("A new look by chance"))
-        }
-        .lineLimit(1).font(.system(size: 12)).controlSize(.large).accessibilityElement(children: .contain).accessibilityLabel(title)
     }
 }

@@ -484,7 +484,7 @@ struct PhotoList: View {
             }
             .controlSize(.large)
             if photos.isEmpty {
-                Text(L("Choose more than one, and they take turns.")).font(.system(size: 12)).foregroundColor(.secondary)
+                Text(L("Choose more than one, and they take turns.")).font(.system(size: 12)).foregroundColor(.quiet)
             } else {
                 // Not a lazy grid: some of these places have to know the height at once.
                 let shown = Array(photos.prefix(24).enumerated())
@@ -493,7 +493,7 @@ struct PhotoList: View {
                         HStack(spacing: 6) { ForEach(shown[row..<min(row + 4, shown.count)], id: \.offset) { index, name in tile(name, index, photos.count) } }
                     }
                 }
-                if photos.count > shown.count { Text(L("and %@ more", String(photos.count - shown.count))).font(.system(size: 12)).foregroundColor(.secondary) }
+                if photos.count > shown.count { Text(L("and %@ more", String(photos.count - shown.count))).font(.system(size: 12)).foregroundColor(.quiet) }
             }
         }
     }

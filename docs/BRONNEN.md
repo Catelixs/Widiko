@@ -21,7 +21,8 @@ Uitgezocht in december 2026. Dit is geen juridisch advies; controleer de voorwaa
 | Symbolen | SF Symbols van Apple | Alleen in apps voor Apple-apparaten, niet in een logo of app-icoon ([Xcode and Apple SDKs Agreement](https://www.apple.com/legal/sla/docs/xcode.pdf), artikel 2.10). Het app-icoon van Widiko is zelf getekend |
 | Iconen op appknoppen | De apps op de Mac zelf | Widiko levert er geen mee, het toont alleen wat er al staat |
 | Foto op de schermafbeelding `venster.png` | [Sunrise at Swiftcurrent Lake](https://commons.wikimedia.org/wiki/File:Sunrise_at_Swiftcurrent_Lake_%2826145798446%29.webm), Glacier National Park (NPS) | Publiek domein. De parkdienst heeft niets met Widiko te maken |
-| Lettertypen | Die op de Mac staan | Widiko levert er geen mee |
+| Lettertypen | Die op de Mac staan | Die levert Widiko niet mee |
+| Meegeleverde lettertypen (`Resources/Fonts`) | [Google Fonts](https://github.com/google/fonts): Pixelify Sans (Stefie Justprince), VT323 (Peter Hull), Playfair Display (Claus Eggers Sørensen), Bebas Neue (Dharma Type), Caveat (Pablo Impallari), Orbitron (Matt McInerney) | SIL Open Font License 1.1: gratis meeleveren mag, met de licentie erbij (staat naast elk bestand, ook in de app). Ongewijzigd. Niet los verkopen, en een aangepaste versie mag niet dezelfde naam houden |
 
 De naam Open-Meteo.com staat op de kant-en-klare weerwidgets en een klik op zo'n widget opent de site. Alle links staan ook bij de instellingen van het weer.
 Widiko rondt de getallen af; dat is de enige bewerking.
