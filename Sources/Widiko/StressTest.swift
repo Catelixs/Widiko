@@ -215,7 +215,8 @@ enum StressTest {
             let time = slowest(300) { _ in Bundles.shared.step(stack, by: 1) }
             check("a stack of thirty turned 300 times", Bundles.top(of: stack, in: store.document.widgets)?.id == store.document.widgets[0].id && time < 60, ms(time))
         }
-        step(1) {
+        // On a busy Mac the windows of a closed folder take up to two seconds to fade away.
+        step(3) {
             check("and one of them shows", shown() == 1, "(\(shown()))")
             let ids = store.document.widgets.map(\.id)
             store.change { document in for index in document.widgets.indices { document.widgets[index].stack = nil } }
@@ -256,6 +257,7 @@ enum StressTest {
         func next(_ index: Int) {
             guard index < steps.count else {
                 print(failed == 0 ? "All good" : "\(failed) failed")
+                if failed > 0 { exit(1) }
                 return NSApp.terminate(nil)
             }
             steps[index].body()
