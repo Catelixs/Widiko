@@ -253,6 +253,6 @@ struct SeveralWidgets: View {
     }
 
     private func button(_ way: LineUp, _ ids: Set<UUID>) -> some View {
-        Button { way.use(ids) } label: { Image(systemName: way.icon).frame(width: 20) }.controlSize(.small).help(way.title).accessibilityLabel(way.title)
+        Button { way.use(ids) } label: { Image(systemName: way.icon).frame(width: 12) }.controlSize(.small).help(way.title).accessibilityLabel(way.title)
     }
 }

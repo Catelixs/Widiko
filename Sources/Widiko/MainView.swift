@@ -26,6 +26,7 @@ struct MainView: View {
     @ObservedObject private var tour = Tour.shared
     @ObservedObject private var login = LoginState.shared
     @ObservedObject private var finder = Finder.shared
+    @ObservedObject private var planner = Planner.shared
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -86,7 +87,7 @@ struct MainView: View {
         guard editor.tab == .widgets else { return editor.tab.title }
         if editor.front != nil { return L("What stands in front?") }
         if editor.isEditing, let widget = editor.widget { return widget.name }
-        if editor.isPlanning { return L("What do you use this desktop for?") }
+        if editor.isPlanning { return Planner.shared.goal == nil ? L("What do you use this desktop for?") : L("Set up for me") }
         if editor.isReplacing { return L("Widgets of macOS") }
         if editor.isChoosing { return L("Profiles") }
         let count = store.document.widgets.count

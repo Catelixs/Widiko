@@ -410,7 +410,7 @@ struct DesktopsPage: View {
         GeometryReader { space in
             let shape = (editor.screen?.frame.width ?? 16) / max(1, editor.screen?.frame.height ?? 10), columns = max(2, Int((space.size.width + 16) / 316)), wide = (space.size.width - Double(columns - 1) * 16) / Double(columns)
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(wide), spacing: 16), count: columns), alignment: .leading, spacing: 16) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(wide), spacing: 16, alignment: .top), count: columns), alignment: .leading, spacing: 16) {
                     ForEach(desktops.all) { DesktopCard(desktop: $0, content: desktops.content(of: $0), isCurrent: $0.id == desktops.currentID, screen: editor.screen, size: CGSize(width: wide, height: wide / shape)) }
                 }
                 .padding(.bottom, 8)

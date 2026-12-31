@@ -18,6 +18,8 @@ enum Translations {
     }
 
     static let dutch: [String: String] = [
+        "Over the part that covers it now": "Over het onderdeel dat er nu voor ligt",
+        "Under the part that lies below it now": "Onder het onderdeel dat er nu achter ligt",
         "Fonts that come along": "Meegeleverde lettertypes",
         "Show licences": "Toon licenties",
         "Free fonts by other makers, only used inside Widiko": "Gratis lettertypes van andere makers, alleen gebruikt in Widiko",
@@ -917,7 +919,7 @@ enum Translations {
         "Choose on the left how you want to begin. After that you change their colours, look and size here.": "Kies links hoe je wilt beginnen. Daarna verander je hier hun kleuren, uiterlijk en grootte.",
         "Click the desktop you like. You can change everything afterwards.": "Klik op het bureaublad dat je mooi vindt. Daarna kun je alles nog aanpassen.",
         "Put clocks, photos, the weather and much more on your desktop, exactly the way you like it. How do you want to begin?": "Zet klokken, foto's, het weer en nog veel meer op je bureaublad, precies zoals jij het wilt. Hoe wil je beginnen?",
-        "Drag a widget to its place. With the white dot you make it larger, with the blue one you turn it. Click it, and on the right you change its look.": "Sleep een widget naar zijn plek. Met het witte rondje maak je hem groter, met het blauwe draai je hem. Klik erop, en rechts verander je zijn uiterlijk.",
+        "Drag a widget to its place. With the white dot you make it larger, with the arrows you turn it. Click it, and on the right you change its look.": "Sleep een widget naar zijn plek. Met het witte rondje maak je hem groter, met de pijltjes draai je hem. Klik erop, en rechts verander je zijn uiterlijk.",
         "km/h": "km/u",
         "Language": "Taal",
         "Last quarter": "Laatste kwartier",

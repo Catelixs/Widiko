@@ -186,7 +186,7 @@ struct SeveralSettings: View {
     }
 
     private func button(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).frame(width: 20) }.controlSize(.small).help(title).accessibilityLabel(title)
+        Button(action: action) { Image(systemName: icon).frame(width: 14) }.controlSize(.small).help(title).accessibilityLabel(title)
     }
 
     @ViewBuilder private func colours(_ reference: Widget?) -> some View {

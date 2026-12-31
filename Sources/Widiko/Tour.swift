@@ -29,7 +29,7 @@ final class Tour: ObservableObject {
             switch self {
             case .welcome where Store.shared.document.widgets.isEmpty: return L("Put clocks, photos, the weather and much more on your desktop, exactly the way you like it. How do you want to begin?")
             case .welcome: return L("Put clocks, photos, the weather and much more on your desktop, exactly the way you like it.")
-            case .change: return L("Drag a widget to its place. With the white dot you make it larger, with the blue one you turn it. Click it, and on the right you change its look.")
+            case .change: return L("Drag a widget to its place. With the white dot you make it larger, with the arrows you turn it. Click it, and on the right you change its look.")
             case .close where !AppSettings.shared.values.showsMenuIcon: return L("Your widgets stay when you close this window. Want to change something? Open Widiko again from Applications or with Spotlight.")
             case .close: return L("Open Widiko again with the squares at the top right of your screen, in the menu bar. Everything is saved automatically.")
             }

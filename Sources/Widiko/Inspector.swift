@@ -379,10 +379,13 @@ private struct ElementSettings: View {
             Amount(title: L("Rotation"), value: bind(\.rotation), range: -180...180, reset: back(\.rotation)).blocked(why(\.rotation))
         }
         SettingsGroup(L("When parts overlap")) {
-            HStack {
+            let buttons = Group {
                 Button { editor.moveElement(element.id, by: 1) } label: { Label(L("Bring forward"), systemImage: "square.2.layers.3d.top.filled") }
+                    .explained(L("Over the part that covers it now"))
                 Button { editor.moveElement(element.id, by: -1) } label: { Label(L("Send backward"), systemImage: "square.2.layers.3d.bottom.filled") }
+                    .explained(L("Under the part that lies below it now"))
             }
+            ViewThatFits(in: .horizontal) { HStack { buttons }; VStack(alignment: .leading) { buttons } }
         }
         if widget.elements.count > 1 { Reason(L("More parts at once? Hold Shift and click them, or drag a box around them.")) }
     }
@@ -429,7 +432,7 @@ private struct ElementSettings: View {
     }
 
     private func alignment(_ icon: String, _ title: String, x: Double? = nil, y: Double? = nil) -> some View {
-        Button { editor.align(x: x, y: y) } label: { Image(systemName: icon).frame(width: 20) }.controlSize(.small).help(title).accessibilityLabel(title)
+        Button { editor.align(x: x, y: y) } label: { Image(systemName: icon).frame(width: 14) }.controlSize(.small).help(title).accessibilityLabel(title)
     }
 
     @ViewBuilder private var content: some View {

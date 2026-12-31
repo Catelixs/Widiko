@@ -839,7 +839,13 @@ enum Snapshots {
             ("9d-side-theme", { look(.sunset); editor.goToDesktop() }),
             ("9d-side-theme-light", { look(.sunset, .light); editor.goToDesktop() }),
             ("9d-gallery-light", { look(.standard, .light); editor.tab = .gallery }),
-            ("9d-profiles-light", { editor.chooseDesktop() })
+            ("9d-profiles-light", { editor.chooseDesktop() }),
+            ("9d-profiles-two", { Desktops.shared.saveCurrent(); Desktops.shared.add(copy: true); Desktops.shared.setStart(Desktops.shared.all[0].id, 540) }),
+            ("9d-several", { editor.goToDesktop(); editor.pickWidgets(Set(ids())) }),
+            ("9d-place", { editor.chooseNothing(); editor.widgetID = ids().last; editor.isEditing = true; editor.elementID = editor.widget?.elements.first?.id; editor.elementPage = .place }),
+            ("9d-parts", { editor.pickAll() }),
+            ("9d-plan", { editor.isEditing = false; window?.setContentSize(NSSize(width: 920 + Sidebar.width, height: 640)); editor.plan(); Planner.shared.goal = .study }),
+            ("9d-about", { editor.isPlanning = false; editor.tab = .settings; if let part = Finder.items(on: .app(.settings), of: nil).first(where: { $0.title == L("Fonts that come along") }) { Finder.shared.go(to: part) } })
         ]
         switch ProcessInfo.processInfo.environment["WIDIKO_PAGES"] {
         case "grouped": steps = grouped
