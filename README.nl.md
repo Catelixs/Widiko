@@ -53,6 +53,8 @@ Dit heet **Profielen**. Elk profiel bewaart zijn eigen widgets, en jij kiest op 
 <details>
 <summary><b>Wat hij nog meer kan</b></summary>
 
+<img src="docs/images/readme/window-nl.webp" width="100%" alt="Het venster van Widiko: een zijbalk met Bureaublad, Widgets toevoegen, Typografie en Profielen, en een voorbeeld van het bureaublad met vijf widgets">
+
 **Je bureaublad**
 - **Achter je wallpaper:** widgets kunnen achter het landschap of de persoon op je wallpaper staan. Widiko zoekt zelf wat vooraan staat, of je kiest het met een kwast, een klik op een object of een toverstaf.
 - **Profielen:** complete bureaubladen voor je werk en voor het weekend. Wissel met één klik, of vanzelf vanaf en tot de tijd en dag die je kiest.
@@ -61,10 +63,13 @@ Dit heet **Profielen**. Elk profiel bewaart zijn eigen widgets, en jij kiest op 
 - **Op het bureaublad zelf:** houd Option (⌥) boven een widget om hem te verplaatsen, of om hem met de rechtermuisknop te veranderen. Zet een widget vast, en hij blijft waar hij is.
 - **Een klik opent** de app die bij een widget hoort, of je eigen app, bestand, website of opdracht.
 
+<img src="docs/images/readme/typography-nl.webp" width="100%" alt="De pagina Typografie: Goedemorgen in elf soorten letters, met Pixel gekozen voor alle widgets">
+
 **Helemaal van jou**
 - Zeven stijlen met één klik, 14 sjablonen, en je eigen sjablonen.
 - Kleuren, lettertypes, maten, vormen, glas, verlopen en lagen, binnen grenzen waarin het mooi blijft.
 - Thema's die al je widgets tegelijk een andere kleur geven.
+- **Typografie:** geef één widget of allemaal andere letters met één klik: pixels, handschrift, een poster en meer. Elk lettertype op je Mac kan ook.
 - Draai een widget met de ronde knop op de hoek, of typ het aantal graden.
 - Kies meerdere widgets met Shift, en verplaats ze, lijn ze uit of verander ze samen.
 - Zoek elke instelling met ⌘F: Widiko opent de goede pagina en laat zien waar hij staat.
@@ -151,4 +156,4 @@ Je widgets staan in `~/Library/Application Support/Widiko`.
 MIT, zie [LICENSE](LICENSE). Niet verbonden aan Apple.
 
 Weergegevens van [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), afgerond getoond. Plaatsnamen van [GeoNames](https://www.geonames.org/) (CC BY 4.0).
-Alle kant-en-klare widgets en de wallpapers op de plaatjes zijn ons eigen ontwerp. Op de plaatjes staan voorbeeldgegevens. Bronnen en licenties: [docs/BRONNEN.md](docs/BRONNEN.md).
+Alle kant-en-klare widgets en de wallpapers op de plaatjes zijn ons eigen ontwerp. Op de plaatjes staan voorbeeldgegevens. De zes meegeleverde lettertypen hebben de SIL Open Font License. Bronnen en licenties: [docs/BRONNEN.md](docs/BRONNEN.md).

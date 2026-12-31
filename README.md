@@ -53,6 +53,8 @@ These are called **Profiles**. Each keeps its own widgets, and you choose the da
 <details>
 <summary><b>Everything else it can do</b></summary>
 
+<img src="docs/images/readme/window-en.webp" width="100%" alt="The window of Widiko: a sidebar with Desktop, Add widgets, Typography and Profiles, and a preview of the desktop with five widgets">
+
 **Your desktop**
 - **Behind your wallpaper:** widgets can stand behind the landscape or the person on your wallpaper. Widiko looks for what is in front, or you choose it yourself with a brush, a click on an object or a magic wand.
 - **Profiles:** complete desktops for work and for the weekend. Change with one click, or by itself from and until the time and day you choose.
@@ -60,6 +62,8 @@ These are called **Profiles**. Each keeps its own widgets, and you choose the da
 - **Stacks and folders:** put several widgets in one place and scroll through them, or keep them in a folder that opens with a click.
 - **On the desktop itself:** hold Option (⌥) above a widget to move it, or to change it with the right mouse button. Lock a widget, and it stays where it is.
 - **A click opens** the app that belongs to a widget, or your own app, file, website or shortcut.
+
+<img src="docs/images/readme/typography-en.webp" width="100%" alt="The page Typography: Good morning in eleven kinds of letters, with Pixel chosen for all widgets">
 
 **Making it yours**
 - Seven styles with one click, 14 templates, and templates of your own.
